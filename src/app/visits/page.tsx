@@ -1,0 +1,624 @@
+"use client";
+
+import React, { useState, useMemo } from "react";
+import { config } from "@fortawesome/fontawesome-svg-core";
+import "@fortawesome/fontawesome-svg-core/styles.css";
+config.autoAddCss = false;
+
+import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import {
+  faMagnifyingGlass,
+  faChevronDown,
+  faPlus,
+  faPen,
+  faTrashCan,
+  faXmark,
+  faCheck,
+  faMicrophone,
+} from "@fortawesome/free-solid-svg-icons";
+import styles from "./visits.module.css";
+
+interface VisitItem {
+  id: string;
+  date: string;
+  monthYear: string;
+  center: string;
+  device: string;
+  visitType:
+    | "First Time"
+    | "Check Device"
+    | "Collection"
+    | "Presentation Demo"
+    | "Follow-up";
+  engineer: {
+    name: string;
+    initials: string;
+    bg: string;
+  };
+  notes: string;
+}
+
+const initialVisits: VisitItem[] = [
+  {
+    id: "visit-1",
+    date: "Oct 29, 2026",
+    monthYear: "October 2026",
+    center: "Al Watany Eye Hospital",
+    device: "SlideKerat Topographer",
+    visitType: "First Time",
+    engineer: {
+      name: "Sara Adel",
+      initials: "SA",
+      bg: "#be123c",
+    },
+    notes: "Topographer install after demo approval.",
+  },
+  {
+    id: "visit-2",
+    date: "Oct 27, 2026",
+    monthYear: "October 2026",
+    center: "Magrabi Eye Center",
+    device: "NovaVision OCT-V8",
+    visitType: "Check Device",
+    engineer: {
+      name: "Ahmed Mahmoud",
+      initials: "AM",
+      bg: "#059669",
+    },
+    notes:
+      "OCT error E-204 — waiting for mainboard from Cairo s...",
+  },
+
+];
+
+const centerList = [
+  "Magrabi Eye Center — Heliopolis",
+  "Al Watany Eye Hospital",
+  "Dar El Oyoun",
+  "Mansoura University Eye Hospital",
+  "Nour El Horreya Eye Clinic",
+  "Tanta Eye Care Center",
+  "Rod El Farag Eye Hospital",
+  "Alexandria Eye Hospital",
+];
+
+const deviceList = [
+  "NovaVision OCT-V8",
+  "PhacoSurg Pro X",
+  "UltraScan Biometer",
+  "ClearLine Perimeter",
+  "SlideKerat Topographer",
+  "RetinaCam Duo",
+];
+
+const engineerList = [
+  { name: "Ahmed Mahmoud (you)", raw: "Ahmed Mahmoud", initials: "AM", bg: "#059669" },
+  { name: "Sara Adel", raw: "Sara Adel", initials: "SA", bg: "#be123c" },
+  { name: "Mostafa Elsayed", raw: "Mostafa Elsayed", initials: "ME", bg: "#475569" },
+];
+
+const visitTypeList: VisitItem["visitType"][] = [
+  "First Time",
+  "Check Device",
+  "Collection",
+  "Presentation Demo",
+  "Follow-up",
+];
+
+const monthList = ["October 2026", "September 2026", "August 2026"];
+
+export default function VisitsPage() {
+  const [visits, setVisits] = useState<VisitItem[]>(initialVisits);
+  const [searchTerm, setSearchTerm] = useState("");
+  const [selectedType, setSelectedType] = useState("all");
+  const [selectedEngineer, setSelectedEngineer] = useState("all");
+  const [selectedMonth, setSelectedMonth] = useState("all");
+
+  // Modal State
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editingVisitId, setEditingVisitId] = useState<string | null>(null);
+
+  // Form Fields
+  const [formCenter, setFormCenter] = useState(centerList[0]);
+  const [formDevice, setFormDevice] = useState(deviceList[0]);
+  const [formEngineerName, setFormEngineerName] = useState(engineerList[0].name);
+  const [formDate, setFormDate] = useState("2026-10-27");
+  const [formType, setFormType] = useState<VisitItem["visitType"]>("First Time");
+  const [formNotes, setFormNotes] = useState("");
+
+  const handleOpenAddModal = () => {
+    setEditingVisitId(null);
+    setFormCenter(centerList[0]);
+    setFormDevice(deviceList[0]);
+    setFormEngineerName(engineerList[0].name);
+    setFormDate("2026-10-27");
+    setFormType("First Time");
+    setFormNotes("");
+    setIsModalOpen(true);
+  };
+
+  const handleOpenEditModal = (visit: VisitItem) => {
+    setEditingVisitId(visit.id);
+    setFormCenter(
+      centerList.find((c) => c.includes(visit.center)) || visit.center
+    );
+    setFormDevice(visit.device);
+    const eng = engineerList.find((e) => e.raw === visit.engineer.name);
+    setFormEngineerName(eng ? eng.name : engineerList[0].name);
+    setFormDate("2026-10-27");
+    setFormType(visit.visitType);
+    setFormNotes(visit.notes);
+    setIsModalOpen(true);
+  };
+
+  const handleDeleteVisit = (id: string) => {
+    if (confirm("Are you sure you want to remove this visit?")) {
+      setVisits(visits.filter((v) => v.id !== id));
+    }
+  };
+
+  const handleSaveVisit = (e: React.FormEvent) => {
+    e.preventDefault();
+
+    const formatDateStr = (dateInput: string) => {
+      try {
+        const d = new Date(dateInput);
+        if (isNaN(d.getTime())) return "Oct 27, 2026";
+        return d.toLocaleDateString("en-US", {
+          month: "short",
+          day: "numeric",
+          year: "numeric",
+        });
+      } catch {
+        return "Oct 27, 2026";
+      }
+    };
+
+    const selectedEngObj =
+      engineerList.find((e) => e.name === formEngineerName) || engineerList[0];
+
+    if (editingVisitId) {
+      setVisits((prev) =>
+        prev.map((v) =>
+          v.id === editingVisitId
+            ? {
+                ...v,
+                center: formCenter,
+                device: formDevice,
+                date: formatDateStr(formDate),
+                visitType: formType,
+                engineer: {
+                  name: selectedEngObj.raw,
+                  initials: selectedEngObj.initials,
+                  bg: selectedEngObj.bg,
+                },
+                notes: formNotes,
+              }
+            : v
+        )
+      );
+    } else {
+      const newVisit: VisitItem = {
+        id: "visit-" + Date.now(),
+        date: formatDateStr(formDate),
+        monthYear: "October 2026",
+        center: formCenter,
+        device: formDevice,
+        visitType: formType,
+        engineer: {
+          name: selectedEngObj.raw,
+          initials: selectedEngObj.initials,
+          bg: selectedEngObj.bg,
+        },
+        notes: formNotes || "Visit logged successfully.",
+      };
+      setVisits([newVisit, ...visits]);
+    }
+
+    setIsModalOpen(false);
+  };
+
+  // Filtered Visits
+  const filteredVisits = useMemo(() => {
+    return visits.filter((v) => {
+      const search = searchTerm.toLowerCase().trim();
+      const matchSearch =
+        !search ||
+        v.center.toLowerCase().includes(search) ||
+        v.device.toLowerCase().includes(search) ||
+        v.notes.toLowerCase().includes(search);
+
+      const matchType = selectedType === "all" || v.visitType === selectedType;
+
+      const matchEngineer =
+        selectedEngineer === "all" || v.engineer.name === selectedEngineer;
+
+      const matchMonth =
+        selectedMonth === "all" || v.monthYear === selectedMonth;
+
+      return matchSearch && matchType && matchEngineer && matchMonth;
+    });
+  }, [visits, searchTerm, selectedType, selectedEngineer, selectedMonth]);
+
+  const getVisitTypeClass = (type: VisitItem["visitType"]) => {
+    switch (type) {
+      case "First Time":
+        return styles.typeFirstTime;
+      case "Check Device":
+        return styles.typeCheckDevice;
+      case "Collection":
+        return styles.typeCollection;
+      case "Presentation Demo":
+        return styles.typePresentation;
+      case "Follow-up":
+        return styles.typeFollowUp;
+      default:
+        return styles.typeFirstTime;
+    }
+  };
+
+  return (
+    <div className={styles.container}>
+      {/* Page Header */}
+      <div className={styles.pageHeader}>
+        <div className={styles.headerLeft}>
+          <h1 className={styles.pageTitle}>Visits</h1>
+          <p className={styles.pageSubtitle}>
+            Record first visits, follow-ups, device checks, collections and demos
+            for every account in the field.
+          </p>
+        </div>
+
+        <div className={styles.headerActions}>
+          <button
+            type="button"
+            className={styles.logBtn}
+            onClick={handleOpenAddModal}
+          >
+            <FontAwesomeIcon icon={faPlus} />
+            <span>Log Visit</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Filter and Search Bar */}
+      <div className={styles.filterBar}>
+        <div className={styles.filterControls}>
+          {/* Search box */}
+          <div className={styles.searchBox}>
+            <FontAwesomeIcon
+              icon={faMagnifyingGlass}
+              className={styles.searchIcon}
+            />
+            <input
+              type="text"
+              placeholder="Search center or device..."
+              className={styles.searchInput}
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+            />
+          </div>
+
+          {/* Visit Type Dropdown */}
+          <div className={styles.filterSelectWrapper}>
+            <select
+              className={styles.filterSelect}
+              value={selectedType}
+              onChange={(e) => setSelectedType(e.target.value)}
+            >
+              <option value="all">All visit types</option>
+              {visitTypeList.map((t) => (
+                <option key={t} value={t}>
+                  {t}
+                </option>
+              ))}
+            </select>
+            <FontAwesomeIcon
+              icon={faChevronDown}
+              className={styles.selectChevron}
+            />
+          </div>
+
+          {/* Engineer Dropdown */}
+          <div className={styles.filterSelectWrapper}>
+            <select
+              className={styles.filterSelect}
+              value={selectedEngineer}
+              onChange={(e) => setSelectedEngineer(e.target.value)}
+            >
+              <option value="all">All engineers</option>
+              {engineerList.map((eng) => (
+                <option key={eng.raw} value={eng.raw}>
+                  {eng.raw}
+                </option>
+              ))}
+            </select>
+            <FontAwesomeIcon
+              icon={faChevronDown}
+              className={styles.selectChevron}
+            />
+          </div>
+
+          {/* Month Dropdown */}
+          <div className={styles.filterSelectWrapper}>
+            <select
+              className={styles.filterSelect}
+              value={selectedMonth}
+              onChange={(e) => setSelectedMonth(e.target.value)}
+            >
+              <option value="all">All months</option>
+              {monthList.map((m) => (
+                <option key={m} value={m}>
+                  {m}
+                </option>
+              ))}
+            </select>
+            <FontAwesomeIcon
+              icon={faChevronDown}
+              className={styles.selectChevron}
+            />
+          </div>
+        </div>
+
+        <div className={styles.countText}>{filteredVisits.length} visits</div>
+      </div>
+
+      {/* Table Card */}
+      <div className={styles.tableCard}>
+        <table className={styles.table}>
+          <thead className={styles.thead}>
+            <tr>
+              <th className={styles.th} style={{ width: "12%" }}>
+                DATE
+              </th>
+              <th className={styles.th} style={{ width: "22%" }}>
+                CENTER
+              </th>
+              <th className={styles.th} style={{ width: "16%" }}>
+                DEVICE
+              </th>
+              <th className={styles.th} style={{ width: "14%" }}>
+                VISIT TYPE
+              </th>
+              <th className={styles.th} style={{ width: "14%" }}>
+                ENGINEER
+              </th>
+              <th className={styles.th} style={{ width: "14%" }}>
+                NOTES
+              </th>
+              <th
+                className={`${styles.th} ${styles.thAction}`}
+                style={{ width: "8%" }}
+              >
+                ACTIONS
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {filteredVisits.map((visit) => (
+              <tr key={visit.id} className={styles.tr}>
+                {/* Date */}
+                <td className={styles.td}>
+                  <span className={styles.dateBold}>{visit.date}</span>
+                </td>
+
+                {/* Center */}
+                <td className={styles.td}>
+                  <div className={styles.centerNameCell}>{visit.center}</div>
+                </td>
+
+                {/* Device */}
+                <td className={styles.td}>
+                  <span className={styles.deviceCell}>{visit.device}</span>
+                </td>
+
+                {/* Visit Type */}
+                <td className={styles.td}>
+                  <span
+                    className={`${styles.typeBadge} ${getVisitTypeClass(
+                      visit.visitType
+                    )}`}
+                  >
+                    {visit.visitType}
+                  </span>
+                </td>
+
+                {/* Engineer */}
+                <td className={styles.td}>
+                  <div className={styles.engineerCell}>
+                  
+                    <span className={styles.engineerName}>
+                      {visit.engineer.name}
+                    </span>
+                  </div>
+                </td>
+
+                {/* Notes */}
+                <td className={styles.td}>
+                  <div className={styles.notesCell}>{visit.notes}</div>
+                </td>
+
+                {/* Actions */}
+                <td className={styles.td}>
+                  <div className={styles.actionsCell}>
+                    <button
+                      type="button"
+                      className={styles.actionBtn}
+                      title="Edit Visit"
+                      onClick={() => handleOpenEditModal(visit)}
+                    >
+                      <FontAwesomeIcon icon={faPen} />
+                    </button>
+                    <button
+                      type="button"
+                      className={`${styles.actionBtn} ${styles.deleteBtn}`}
+                      title="Delete Visit"
+                      onClick={() => handleDeleteVisit(visit.id)}
+                    >
+                      <FontAwesomeIcon icon={faTrashCan} />
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {/* ================= LOG VISIT MODAL (Matching Image 2) ================= */}
+      {isModalOpen && (
+        <div
+          className={styles.modalOverlay}
+          onClick={() => setIsModalOpen(false)}
+        >
+          <div
+            className={styles.modalContent}
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Modal Header */}
+            <div className={styles.modalHeader}>
+              <div>
+                <h2 className={styles.modalTitle}>
+                  {editingVisitId ? "Edit Visit" : "Log Visit"}
+                </h2>
+                <p className={styles.modalSubtitle}>
+                  Record a first visit, follow-up, device check, collection or
+                  demo.
+                </p>
+              </div>
+              <button
+                type="button"
+                className={styles.closeBtn}
+                onClick={() => setIsModalOpen(false)}
+              >
+                <FontAwesomeIcon icon={faXmark} />
+              </button>
+            </div>
+
+            {/* Form */}
+            <form onSubmit={handleSaveVisit}>
+              <div className={styles.formGrid}>
+                {/* Center * */}
+                <div className={styles.formField}>
+                  <label className={styles.formLabel}>
+                    Center <span className={styles.requiredStar}>*</span>
+                  </label>
+                  <select
+                    className={styles.input}
+                    value={formCenter}
+                    onChange={(e) => setFormCenter(e.target.value)}
+                  >
+                    {centerList.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Device * */}
+                <div className={styles.formField}>
+                  <label className={styles.formLabel}>
+                    Device <span className={styles.requiredStar}>*</span>
+                  </label>
+                  <select
+                    className={styles.input}
+                    value={formDevice}
+                    onChange={(e) => setFormDevice(e.target.value)}
+                  >
+                    {deviceList.map((d) => (
+                      <option key={d} value={d}>
+                        {d}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Engineer */}
+                <div className={styles.formField}>
+                  <label className={styles.formLabel}>Engineer</label>
+                  <select
+                    className={styles.input}
+                    value={formEngineerName}
+                    onChange={(e) => setFormEngineerName(e.target.value)}
+                  >
+                    {engineerList.map((eng) => (
+                      <option key={eng.name} value={eng.name}>
+                        {eng.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Date * */}
+                <div className={styles.formField}>
+                  <label className={styles.formLabel}>
+                    Date <span className={styles.requiredStar}>*</span>
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    className={styles.input}
+                    value={formDate}
+                    onChange={(e) => setFormDate(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              {/* Visit type */}
+              <div className={styles.formField} style={{ marginTop: "16px" }}>
+                <label className={styles.formLabel}>Visit type</label>
+                <select
+                  className={styles.input}
+                  value={formType}
+                  onChange={(e) =>
+                    setFormType(e.target.value as VisitItem["visitType"])
+                  }
+                >
+                  {visitTypeList.map((vt) => (
+                    <option key={vt} value={vt}>
+                      {vt}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Findings & notes */}
+              <div className={styles.formField} style={{ marginTop: "16px" }}>
+                <label className={styles.formLabel}>Findings & notes</label>
+                <div className={styles.notesWrapper}>
+                  <textarea
+                    placeholder="Error codes, parts needed, outcome..."
+                    className={styles.textarea}
+                    value={formNotes}
+                    onChange={(e) => setFormNotes(e.target.value)}
+                  />
+                  <FontAwesomeIcon
+                    icon={faMicrophone}
+                    className={styles.micIcon}
+                    title="Voice input"
+                  />
+                </div>
+              </div>
+
+              {/* Modal Footer */}
+              <div className={styles.modalFooter}>
+                <button
+                  type="button"
+                  className={styles.cancelBtn}
+                  onClick={() => setIsModalOpen(false)}
+                >
+                  Cancel
+                </button>
+                <button type="submit" className={styles.saveBtn}>
+                  <FontAwesomeIcon icon={faCheck} />
+                  <span>Save visit</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

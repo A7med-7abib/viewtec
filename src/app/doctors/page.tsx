@@ -1,0 +1,732 @@
+"use client";
+
+import React, { useState, useMemo } from "react";
+import { config } from "@fortawesome/fontawesome-svg-core";
+import "@fortawesome/fontawesome-svg-core/styles.css";
+config.autoAddCss = false;
+
+import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import {
+  faMagnifyingGlass,
+  faChevronDown,
+  faPlus,
+  faFileExport,
+  faPen,
+  faTrashCan,
+  faXmark,
+  faCheck,
+  faMicrophone,
+} from "@fortawesome/free-solid-svg-icons";
+import styles from "./doctors.module.css";
+
+interface WorkplaceEntry {
+  name: string;
+  days: string[];
+}
+
+interface Doctor {
+  id: string;
+  name: string;
+  initials: string;
+ 
+  location: string;
+  governorate: string;
+  specialization: string;
+  phone: string;
+  workplaces: WorkplaceEntry[];
+  notes: string;
+}
+
+const initialDoctors: Doctor[] = [
+  {
+    id: "doc-1",
+    name: "Dr. Hossam El-Din Tarek",
+    initials: "HT",
+    
+    location: "Cairo · Giza",
+    governorate: "Cairo",
+    specialization: "Cataract & Refractive",
+    phone: "+20 100 771 2345",
+    workplaces: [
+      {
+        name: "Magrabi Eye Center — Heliopolis",
+        days: ["Sa", "Mo", "We"],
+      },
+      {
+        name: "Nour El Horreya Eye Clinic",
+        days: ["Su", "Tu"],
+      },
+    ],
+    notes: "Key opinion leader. Prefers morning visits b...",
+  },
+  {
+    id: "doc-2",
+    name: "Dr. Amira Shawky",
+    initials: "AS",
+   
+    location: "Cairo",
+    governorate: "Cairo",
+    specialization: "Retina",
+    phone: "+20 101 448 9021",
+    workplaces: [
+      {
+        name: "Magrabi Eye Center — Heliopolis",
+        days: ["Su", "Th"],
+      },
+      {
+        name: "Horus Laser & Eye Center",
+        days: ["Mo"],
+      },
+    ],
+    notes: "Interested in OCT angiography features.",
+  },
+
+];
+
+const availableSpecializations = [
+  "Cataract & Refractive",
+  "Retina",
+  "Glaucoma",
+  "Pediatric Ophthalmology",
+  "Cornea",
+  "Oculoplastics",
+];
+
+const allWeekDays = ["Sa", "Su", "Mo", "Tu", "We", "Th", "Fr"];
+
+function getSpecBadgeStyle(spec: string) {
+  switch (spec) {
+    case "Cataract & Refractive":
+      return {
+        backgroundColor: "#e8f8f0",
+        color: "#059669",
+        border: "1px solid #bbf7d0",
+      };
+    case "Retina":
+      return {
+        backgroundColor: "#f5f3ff",
+        color: "#7c3aed",
+        border: "1px solid #ddd6fe",
+      };
+    case "Glaucoma":
+      return {
+        backgroundColor: "#fff7ed",
+        color: "#ea580c",
+        border: "1px solid #fed7aa",
+      };
+    case "Pediatric Ophthalmology":
+      return {
+        backgroundColor: "#eff6ff",
+        color: "#2563eb",
+        border: "1px solid #bfdbfe",
+      };
+    case "Cornea":
+      return {
+        backgroundColor: "#ecfeff",
+        color: "#0891b2",
+        border: "1px solid #a5f3fc",
+      };
+    case "Oculoplastics":
+      return {
+        backgroundColor: "#fff1f2",
+        color: "#e11d48",
+        border: "1px solid #fecdd3",
+      };
+    default:
+      return {
+        backgroundColor: "#f1f5f9",
+        color: "#475569",
+        border: "1px solid #e2e8f0",
+      };
+  }
+}
+
+export default function DoctorsPage() {
+  const [doctors, setDoctors] = useState<Doctor[]>(initialDoctors);
+  const [searchTerm, setSearchTerm] = useState("");
+  const [selectedGov, setSelectedGov] = useState("all");
+  const [selectedSpec, setSelectedSpec] = useState("all");
+  const [selectedWorkplace, setSelectedWorkplace] = useState("all");
+
+  // Modal State
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [formName, setFormName] = useState("");
+  const [formSpec, setFormSpec] = useState(availableSpecializations[0]);
+  const [formPhone, setFormPhone] = useState("");
+  const [formWorkplaces, setFormWorkplaces] = useState<WorkplaceEntry[]>([
+    { name: "", days: ["Sa", "Mo"] },
+  ]);
+  const [formNotes, setFormNotes] = useState("");
+
+  // Derived Governorates
+  const derivedGovernorates = useMemo(() => {
+    const list: string[] = [];
+    formWorkplaces.forEach((wp) => {
+      const lower = wp.name.toLowerCase();
+      if (lower.includes("heliopolis") || lower.includes("cairo") || lower.includes("as-salam")) {
+        if (!list.includes("Cairo")) list.push("Cairo");
+      }
+      if (lower.includes("giza") || lower.includes("nour el horreya") || lower.includes("roayah")) {
+        if (!list.includes("Giza")) list.push("Giza");
+      }
+      if (lower.includes("alexandria")) {
+        if (!list.includes("Alexandria")) list.push("Alexandria");
+      }
+      if (lower.includes("tanta") || lower.includes("gharbia")) {
+        if (!list.includes("Gharbia")) list.push("Gharbia");
+      }
+      if (lower.includes("mansoura") || lower.includes("dakahlia")) {
+        if (!list.includes("Dakahlia")) list.push("Dakahlia");
+      }
+    });
+    return list.length > 0 ? list.join(" · ") : "";
+  }, [formWorkplaces]);
+
+  // Unique workplaces for dropdown filter
+  const allUniqueWorkplaces = useMemo(() => {
+    const set = new Set<string>();
+    doctors.forEach((d) => d.workplaces.forEach((w) => set.add(w.name)));
+    return Array.from(set);
+  }, [doctors]);
+
+  // Filtered Doctors list
+  const filteredDoctors = useMemo(() => {
+    return doctors.filter((doc) => {
+      const search = searchTerm.toLowerCase().trim();
+      const matchSearch =
+        !search ||
+        doc.name.toLowerCase().includes(search) ||
+        doc.phone.includes(search) ||
+        doc.specialization.toLowerCase().includes(search) ||
+        doc.workplaces.some((w) => w.name.toLowerCase().includes(search));
+
+      const matchGov =
+        selectedGov === "all" ||
+        doc.governorate.toLowerCase() === selectedGov.toLowerCase() ||
+        doc.location.toLowerCase().includes(selectedGov.toLowerCase());
+
+      const matchSpec =
+        selectedSpec === "all" || doc.specialization === selectedSpec;
+
+      const matchWp =
+        selectedWorkplace === "all" ||
+        doc.workplaces.some((w) => w.name === selectedWorkplace);
+
+      return matchSearch && matchGov && matchSpec && matchWp;
+    });
+  }, [doctors, searchTerm, selectedGov, selectedSpec, selectedWorkplace]);
+
+  const handleAddWorkplace = () => {
+    setFormWorkplaces([...formWorkplaces, { name: "", days: ["Sa", "Mo"] }]);
+  };
+
+  const handleRemoveWorkplace = (index: number) => {
+    if (formWorkplaces.length > 1) {
+      setFormWorkplaces(formWorkplaces.filter((_, i) => i !== index));
+    }
+  };
+
+  const handleWorkplaceNameChange = (index: number, val: string) => {
+    const updated = [...formWorkplaces];
+    updated[index].name = val;
+    setFormWorkplaces(updated);
+  };
+
+  const handleToggleDay = (index: number, day: string) => {
+    const updated = [...formWorkplaces];
+    const curDays = updated[index].days;
+    if (curDays.includes(day)) {
+      updated[index].days = curDays.filter((d) => d !== day);
+    } else {
+      updated[index].days = [...curDays, day];
+    }
+    setFormWorkplaces(updated);
+  };
+
+  const handleSaveDoctor = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!formName.trim()) return;
+
+    // generate initials
+    const words = formName.replace("Dr.", "").trim().split(" ");
+    let inits = "DR";
+    if (words.length >= 2) {
+      inits = (words[0][0] + words[1][0]).toUpperCase();
+    } else if (words.length === 1 && words[0].length >= 2) {
+      inits = words[0].slice(0, 2).toUpperCase();
+    }
+
+   
+
+    const cleanWorkplaces = formWorkplaces.filter((w) => w.name.trim() !== "");
+    const finalWorkplaces =
+      cleanWorkplaces.length > 0
+        ? cleanWorkplaces
+        : [{ name: "Private Clinic", days: ["Sa", "Mo"] }];
+
+    const newDoc: Doctor = {
+      id: "doc-" + Date.now(),
+      name: formName.startsWith("Dr.") ? formName : `Dr. ${formName}`,
+      initials: inits,
+      
+      location: derivedGovernorates || "Cairo",
+      governorate: derivedGovernorates ? derivedGovernorates.split(" · ")[0] : "Cairo",
+      specialization: formSpec,
+      phone: formPhone || "+20 100 000 0000",
+      workplaces: finalWorkplaces,
+      notes: formNotes || "Recently registered doctor.",
+    };
+
+    setDoctors([newDoc, ...doctors]);
+    setIsModalOpen(false);
+
+    // Reset Form
+    setFormName("");
+    setFormPhone("");
+    setFormNotes("");
+    setFormWorkplaces([{ name: "", days: [] }]);
+  };
+
+  const handleDeleteDoctor = (id: string) => {
+    if (confirm("Are you sure you want to remove this doctor?")) {
+      setDoctors(doctors.filter((d) => d.id !== id));
+    }
+  };
+
+  const handleExport = () => {
+    const csvContent =
+      "data:text/csv;charset=utf-8," +
+      ["Doctor,Specialization,Phone,Location,Workplaces,Notes"]
+        .concat(
+          doctors.map(
+            (d) =>
+              `"${d.name}","${d.specialization}","${d.phone}","${d.location}","${d.workplaces
+                .map((w) => `${w.name} (${w.days.join(" ")})`)
+                .join("; ")}","${d.notes}"`
+          )
+        )
+        .join("\n");
+    const encodedUri = encodeURI(csvContent);
+    const link = document.createElement("a");
+    link.setAttribute("href", encodedUri);
+    link.setAttribute("download", "doctors_data.csv");
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+
+  return (
+    <div className={styles.container}>
+      {/* Page Header */}
+      <div className={styles.pageHeader}>
+        <div className={styles.headerLeft}>
+          <h1 className={styles.pageTitle}>Doctor Data</h1>
+        </div>
+
+        <div className={styles.headerActions}>
+          <button
+            type="button"
+            className={styles.exportBtn}
+            onClick={handleExport}
+          >
+            <FontAwesomeIcon icon={faFileExport} />
+            <span>Export</span>
+          </button>
+          <button
+            type="button"
+            className={styles.addBtn}
+            onClick={() => setIsModalOpen(true)}
+          >
+            <FontAwesomeIcon icon={faPlus} />
+            <span>Add Doctor</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Filter and Search Bar */}
+      <div className={styles.filterBar}>
+        <div className={styles.filterControls}>
+          {/* Search box */}
+          <div className={styles.searchBox}>
+            <FontAwesomeIcon
+              icon={faMagnifyingGlass}
+              className={styles.searchIcon}
+            />
+            <input
+              type="text"
+              placeholder="Search doctors, phones, workplaces..."
+              className={styles.searchInput}
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+            />
+          </div>
+
+          {/* Governorate Dropdown */}
+          <div className={styles.filterSelectWrapper}>
+            <select
+              className={styles.filterSelect}
+              value={selectedGov}
+              onChange={(e) => setSelectedGov(e.target.value)}
+            >
+              <option value="all">All governorates</option>
+              <option value="Cairo">Cairo</option>
+              <option value="Giza">Giza</option>
+              <option value="Alexandria">Alexandria</option>
+              <option value="Gharbia">Gharbia</option>
+              <option value="Dakahlia">Dakahlia</option>
+            </select>
+            <FontAwesomeIcon
+              icon={faChevronDown}
+              className={styles.selectChevron}
+            />
+          </div>
+
+          {/* Specialization Dropdown */}
+          <div className={styles.filterSelectWrapper}>
+            <select
+              className={styles.filterSelect}
+              value={selectedSpec}
+              onChange={(e) => setSelectedSpec(e.target.value)}
+            >
+              <option value="all">All specializations</option>
+              {availableSpecializations.map((spec) => (
+                <option key={spec} value={spec}>
+                  {spec}
+                </option>
+              ))}
+            </select>
+            <FontAwesomeIcon
+              icon={faChevronDown}
+              className={styles.selectChevron}
+            />
+          </div>
+
+          {/* Workplaces Dropdown */}
+          <div className={styles.filterSelectWrapper}>
+            <select
+              className={styles.filterSelect}
+              value={selectedWorkplace}
+              onChange={(e) => setSelectedWorkplace(e.target.value)}
+            >
+              <option value="all">All workplaces</option>
+              {allUniqueWorkplaces.map((wp) => (
+                <option key={wp} value={wp}>
+                  {wp}
+                </option>
+              ))}
+            </select>
+            <FontAwesomeIcon
+              icon={faChevronDown}
+              className={styles.selectChevron}
+            />
+          </div>
+        </div>
+
+        <div className={styles.countText}>
+          {filteredDoctors.length} doctors
+        </div>
+      </div>
+
+      {/* Table Card */}
+      <div className={styles.tableCard}>
+        <table className={styles.table}>
+          <thead className={styles.thead}>
+            <tr>
+              <th className={styles.th} style={{ width: "22%" }}>
+                DOCTOR
+              </th>
+              <th className={styles.th} style={{ width: "16%" }}>
+                SPECIALIZATION
+              </th>
+              <th className={styles.th} style={{ width: "14%" }}>
+                PHONE
+              </th>
+              <th className={styles.th} style={{ width: "24%" }}>
+                WORKPLACES & DAYS
+              </th>
+              <th className={styles.th} style={{ width: "16%" }}>
+                NOTES
+              </th>
+              <th
+                className={`${styles.th} ${styles.thAction}`}
+                style={{ width: "8%" }}
+              >
+                ACTIONS
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {filteredDoctors.map((doc) => (
+              <tr key={doc.id} className={styles.tr}>
+                {/* Doctor Name & Initials */}
+                <td className={styles.td}>
+                  <div className={styles.doctorCell}>
+                   
+                    <div className={styles.doctorMeta}>
+                      <span className={styles.doctorName}>{doc.name}</span>
+                      <span className={styles.doctorLocation}>
+                        {doc.location}
+                      </span>
+                    </div>
+                  </div>
+                </td>
+
+                {/* Specialization */}
+                <td className={styles.td}>
+                  <span
+                    className={styles.specBadge}
+                    style={getSpecBadgeStyle(doc.specialization)}
+                  >
+                    {doc.specialization}
+                  </span>
+                </td>
+
+                {/* Phone */}
+                <td className={styles.td}>
+                  <span className={styles.phoneCell}>{doc.phone}</span>
+                </td>
+
+                {/* Workplaces & Days */}
+                <td className={styles.td}>
+                  <div className={styles.workplacesList}>
+                    {doc.workplaces.map((wp, idx) => (
+                      <div key={idx} className={styles.workplaceCard}>
+                        <span className={styles.workplaceTitle}>{wp.name}</span>
+                        <div className={styles.daysGroup}>
+                          {wp.days.map((day) => (
+                            <span key={day} className={styles.dayPill}>
+                              {day}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </td>
+
+                {/* Notes */}
+                <td className={styles.td}>
+                  <div className={styles.notesCell}>{doc.notes}</div>
+                </td>
+
+                {/* Actions */}
+                <td className={styles.td}>
+                  <div className={styles.actionsCell}>
+                    <button
+                      type="button"
+                      className={styles.actionBtn}
+                      title="Edit Doctor"
+                    >
+                      <FontAwesomeIcon icon={faPen} />
+                    </button>
+                    <button
+                      type="button"
+                      className={`${styles.actionBtn} ${styles.deleteBtn}`}
+                      title="Delete Doctor"
+                      onClick={() => handleDeleteDoctor(doc.id)}
+                    >
+                      <FontAwesomeIcon icon={faTrashCan} />
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {/* ADD DOCTOR MODAL (Matching Image 2) */}
+      {isModalOpen && (
+        <div
+          className={styles.modalOverlay}
+          onClick={() => setIsModalOpen(false)}
+        >
+          <div
+            className={styles.modalContent}
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Modal Header */}
+            <div className={styles.modalHeader}>
+              <div>
+                <h2 className={styles.modalTitle}>Add Doctor</h2>
+                <p className={styles.modalSubtitle}>
+                  Register a doctor and assign every workplace they practice at,
+                  with visiting days.
+                </p>
+              </div>
+              <button
+                type="button"
+                className={styles.closeBtn}
+                onClick={() => setIsModalOpen(false)}
+              >
+                <FontAwesomeIcon icon={faXmark} />
+              </button>
+            </div>
+
+            {/* Modal Form */}
+            <form onSubmit={handleSaveDoctor}>
+              <div className={styles.formGrid}>
+                {/* Full name */}
+                <div className={styles.formField}>
+                  <label className={styles.formLabel}>
+                    Full name <span className={styles.requiredStar}>*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="Dr. First Last"
+                    className={styles.input}
+                    value={formName}
+                    onChange={(e) => setFormName(e.target.value)}
+                  />
+                </div>
+
+                {/* Specialization */}
+                <div className={styles.formField}>
+                  <label className={styles.formLabel}>
+                    Specialization <span className={styles.requiredStar}>*</span>
+                  </label>
+                  <select
+                    className={styles.input}
+                    value={formSpec}
+                    onChange={(e) => setFormSpec(e.target.value)}
+                  >
+                    {availableSpecializations.map((spec) => (
+                      <option key={spec} value={spec}>
+                        {spec}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Phone */}
+                <div className={styles.formField}>
+                  <label className={styles.formLabel}>Phone</label>
+                  <input
+                    type="text"
+                    placeholder="+20 1xx xxx xxxx"
+                    className={styles.input}
+                    value={formPhone}
+                    onChange={(e) => setFormPhone(e.target.value)}
+                  />
+                </div>
+
+                {/* Governorates */}
+                <div className={styles.formField}>
+                  <label className={styles.formLabel}>Governorates</label>
+                  <input
+                    type="text"
+                    disabled
+                    placeholder="—"
+                    value={derivedGovernorates || "—"}
+                    className={`${styles.input} ${styles.inputDisabled}`}
+                  />
+                  <span className={styles.helperText}>
+                    Derived automatically from the workplaces below.
+                  </span>
+                </div>
+              </div>
+
+              {/* Workplaces & Visiting Days */}
+              <div className={styles.workplacesSection} style={{ marginTop: "20px" }}>
+                <div className={styles.sectionHeaderRow}>
+                  <span className={styles.sectionHeading}>
+                    WORKPLACES & VISITING DAYS
+                  </span>
+                  <button
+                    type="button"
+                    className={styles.addWorkplaceBtn}
+                    onClick={handleAddWorkplace}
+                  >
+                    + Add another workplace
+                  </button>
+                </div>
+
+                <div className={styles.workplaceFormList}>
+                  {formWorkplaces.map((wp, idx) => (
+                    <div key={idx} className={styles.workplaceFormItem}>
+                      <div className={styles.workplaceInputRow}>
+                        <input
+                          type="text"
+                          placeholder="e.g. Magrabi Eye Center — Heliopolis"
+                          className={styles.input}
+                          style={{ flex: 1 }}
+                          value={wp.name}
+                          onChange={(e) =>
+                            handleWorkplaceNameChange(idx, e.target.value)
+                          }
+                        />
+                        {formWorkplaces.length > 1 && (
+                          <button
+                            type="button"
+                            className={styles.removeWorkplaceBtn}
+                            onClick={() => handleRemoveWorkplace(idx)}
+                            title="Remove workplace"
+                          >
+                            <FontAwesomeIcon icon={faTrashCan} />
+                          </button>
+                        )}
+                      </div>
+
+                      {/* Day Toggles */}
+                      <div className={styles.daySelector}>
+                        {allWeekDays.map((day) => {
+                          const isActive = wp.days.includes(day);
+                          return (
+                            <button
+                              key={day}
+                              type="button"
+                              className={`${styles.dayButton} ${
+                                isActive ? styles.dayButtonActive : ""
+                              }`}
+                              onClick={() => handleToggleDay(idx, day)}
+                            >
+                              {day}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Notes */}
+              <div className={styles.formField} style={{ marginTop: "18px" }}>
+                <label className={styles.formLabel}>Notes</label>
+                <div className={styles.notesWrapper}>
+                  <textarea
+                    placeholder="Preferences, best visit times, decision influence..."
+                    className={styles.textarea}
+                    value={formNotes}
+                    onChange={(e) => setFormNotes(e.target.value)}
+                  />
+                  <FontAwesomeIcon
+                    icon={faMicrophone}
+                    className={styles.micIcon}
+                    title="Voice input"
+                  />
+                </div>
+              </div>
+
+              {/* Modal Footer */}
+              <div className={styles.modalFooter}>
+                <button
+                  type="button"
+                  className={styles.cancelBtn}
+                  onClick={() => setIsModalOpen(false)}
+                >
+                  Cancel
+                </button>
+                <button type="submit" className={styles.saveBtn}>
+                  <FontAwesomeIcon icon={faCheck} />
+                  <span>Save doctor</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

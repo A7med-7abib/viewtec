@@ -1,0 +1,668 @@
+"use client";
+
+import React, { useState, useMemo } from "react";
+import { config } from "@fortawesome/fontawesome-svg-core";
+import "@fortawesome/fontawesome-svg-core/styles.css";
+config.autoAddCss = false;
+
+import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import {
+  faMagnifyingGlass,
+  faChevronDown,
+  faPlus,
+  faClock,
+ 
+  faPen,
+  faTrashCan,
+  faXmark,
+  faCheck,
+  faMicrophone,
+} from "@fortawesome/free-solid-svg-icons";
+import styles from "./demo.module.css";
+
+interface DemoItem {
+  id: string;
+  startDate: string;
+  startTime: string;
+  endDate: string;
+  center: string;
+  doctor: string;
+  product: string;
+  engineer: string;
+  salesman: string;
+  status: "Scheduled" | "Completed" | "Postponed" | "Cancelled";
+  notes: string;
+}
+
+const initialDemos: DemoItem[] = [
+  {
+    id: "demo-1",
+    startDate: "Oct 28, 2026",
+    startTime: "11:00",
+    endDate: "Oct 28, 2026",
+    center: "Magrabi Eye Center — Heliopolis",
+    doctor: "Dr. Hossam El-Din Tarek",
+    product: "PhacoSurg Pro X",
+    engineer: "Ahmed Mahmoud (you)",
+    salesman: "Dina Samir",
+    status: "Scheduled",
+    notes: "Live phaco demo during cataract list.",
+  },
+  {
+    id: "demo-2",
+    startDate: "Oct 27, 2026",
+    startTime: "11:00",
+    endDate: "Oct 27, 2026",
+    center: "Magrabi Eye Center — Heliopolis",
+    doctor: "Dr. Amira Shawky",
+    product: "NovaVision OCT-V8",
+    engineer: "Ahmed Mahmoud (you)",
+    salesman: "Laila Mounib",
+    status: "Scheduled",
+    notes: "OCT-A walkthrough for the retina unit.",
+  },
+
+];
+
+const centerOptions = [
+  "Magrabi Eye Center — Heliopolis",
+  "Al Watany Eye Hospital",
+  "Horus Laser & Eye Center",
+  "Nour El Horreya Eye Clinic",
+  "Dar El Oyoun",
+  "Alexandria Eye Hospital",
+  "Tanta Eye Care Center",
+];
+
+const doctorOptions = [
+  "— None —",
+  "Dr. Hossam El-Din Tarek",
+  "Dr. Amira Shawky",
+  "Dr. Nourhan Kamal",
+  "Dr. Mona Farid",
+  "Dr. Yasser Abdel Ghani",
+  "Dr. Mona El-Sayed",
+];
+
+const engineerOptions = [
+  "Ahmed Mahmoud (you)",
+  "Tamer Hosny",
+  "Kareem Fathy",
+];
+
+
+const productOptions = [
+  "NovaVision OCT-V8",
+  "PhacoSurg Pro X",
+  "UltraScan Biometer",
+  "RetinaCam Duo",
+  "ClearLine Perimeter",
+  "SlideKerat Topographer",
+];
+
+const statusOptions: DemoItem["status"][] = [
+  "Scheduled",
+  "Completed",
+  "Postponed",
+  "Cancelled",
+];
+
+export default function DemoPage() {
+  const [demos, setDemos] = useState<DemoItem[]>(initialDemos);
+  const [searchTerm, setSearchTerm] = useState("");
+  const [selectedStatus, setSelectedStatus] = useState("all");
+  const [selectedEngineer, setSelectedEngineer] = useState("all");
+
+  // Modal State
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editingDemoId, setEditingDemoId] = useState<string | null>(null);
+
+  // Form Fields
+  const [formCenter, setFormCenter] = useState(centerOptions[0]);
+  const [formDoctor, setFormDoctor] = useState(doctorOptions[0]);
+  const [formEngineer, setFormEngineer] = useState(engineerOptions[0]);
+  const [formProduct, setFormProduct] = useState(productOptions[0]);
+  const [formStartDate, setFormStartDate] = useState("2026-10-28");
+  const [formEndDate, setFormEndDate] = useState("2026-10-29");
+  const [formTime, setFormTime] = useState("10:30");
+  const [formStatus, setFormStatus] = useState<DemoItem["status"]>("Scheduled");
+  const [formNotes, setFormNotes] = useState("");
+
+  const handleOpenAddModal = () => {
+    setEditingDemoId(null);
+    setFormCenter(centerOptions[0]);
+    setFormDoctor(doctorOptions[0]);
+    setFormEngineer(engineerOptions[0]);
+ 
+    setFormProduct(productOptions[0]);
+    setFormStartDate("2026-10-28");
+    setFormEndDate("2026-10-29");
+    setFormTime("10:30");
+    setFormStatus("Scheduled");
+    setFormNotes("");
+    setIsModalOpen(true);
+  };
+
+  const handleOpenEditModal = (demo: DemoItem) => {
+    setEditingDemoId(demo.id);
+    setFormCenter(demo.center);
+    setFormDoctor(demo.doctor || doctorOptions[0]);
+    setFormEngineer(demo.engineer);
+    setFormProduct(demo.product);
+    setFormStartDate("2026-10-28");
+    setFormEndDate("2026-10-29");
+    setFormTime(demo.startTime || "10:30");
+    setFormStatus(demo.status);
+    setFormNotes(demo.notes);
+    setIsModalOpen(true);
+  };
+
+  const handleDeleteDemo = (id: string) => {
+    if (confirm("Are you sure you want to remove this demo?")) {
+      setDemos(demos.filter((d) => d.id !== id));
+    }
+  };
+
+  const handleSaveDemo = (e: React.FormEvent) => {
+    e.preventDefault();
+
+    const formatDateStr = (dateInput: string) => {
+      try {
+        const d = new Date(dateInput);
+        if (isNaN(d.getTime())) return "Oct 28, 2026";
+        return d.toLocaleDateString("en-US", {
+          month: "short",
+          day: "numeric",
+          year: "numeric",
+        });
+      } catch {
+        return "Oct 28, 2026";
+      }
+    };
+
+    if (editingDemoId) {
+      setDemos((prev) =>
+        prev.map((d) =>
+          d.id === editingDemoId
+            ? {
+                ...d,
+                center: formCenter,
+                doctor: formDoctor === "— None —" ? "" : formDoctor,
+                engineer: formEngineer,
+                product: formProduct,
+                startDate: formatDateStr(formStartDate),
+                startTime: formTime,
+                endDate: formatDateStr(formEndDate),
+                status: formStatus,
+                notes: formNotes,
+              }
+            : d
+        )
+      );
+    } else {
+      const newDemo: DemoItem = {
+        id: "demo-" + Date.now(),
+        center: formCenter,
+        doctor: formDoctor === "— None —" ? "" : formDoctor,
+        engineer: formEngineer,
+        salesman: formEngineer || "Dina Samir",
+        product: formProduct,
+        startDate: formatDateStr(formStartDate),
+        startTime: formTime,
+        endDate: formatDateStr(formEndDate),
+        status: formStatus,
+        notes: formNotes || "Preparation underway.",
+      };
+      setDemos([newDemo, ...demos]);
+    }
+
+    setIsModalOpen(false);
+  };
+
+  // Filtered Demos
+  const filteredDemos = useMemo(() => {
+    return demos.filter((demo) => {
+      const search = searchTerm.toLowerCase().trim();
+      const matchSearch =
+        !search ||
+        demo.center.toLowerCase().includes(search) ||
+        demo.doctor.toLowerCase().includes(search) ||
+        demo.product.toLowerCase().includes(search) ||
+        demo.salesman.toLowerCase().includes(search) ||
+        demo.notes.toLowerCase().includes(search);
+
+      const matchStatus =
+        selectedStatus === "all" || demo.status === selectedStatus;
+
+      const matchEngineer =
+        selectedEngineer === "all" || demo.engineer === selectedEngineer;
+
+      return matchSearch && matchStatus && matchEngineer;
+    });
+  }, [demos, searchTerm, selectedStatus, selectedEngineer]);
+
+  const getStatusClass = (status: DemoItem["status"]) => {
+    switch (status) {
+      case "Scheduled":
+        return styles.statusScheduled;
+      case "Completed":
+        return styles.statusCompleted;
+      case "Postponed":
+        return styles.statusPostponed;
+      case "Cancelled":
+        return styles.statusCancelled;
+      default:
+        return styles.statusScheduled;
+    }
+  };
+
+  return (
+    <div className={styles.container}>
+      {/* Page Header */}
+      <div className={styles.pageHeader}>
+        <div className={styles.headerLeft}>
+          <h1 className={styles.pageTitle}>Demos</h1>
+          <p className={styles.pageSubtitle}>
+            Track every device demonstration from request to outcome — with start
+            and end dates for multi-day demos.
+          </p>
+        </div>
+
+        <div className={styles.headerActions}>
+          <button
+            type="button"
+            className={styles.recordBtn}
+            onClick={handleOpenAddModal}
+          >
+            <FontAwesomeIcon icon={faPlus} />
+            <span>Record Demo</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Filter and Search Bar */}
+      <div className={styles.filterBar}>
+        <div className={styles.filterControls}>
+          {/* Search box */}
+          <div className={styles.searchBox}>
+            <FontAwesomeIcon
+              icon={faMagnifyingGlass}
+              className={styles.searchIcon}
+            />
+            <input
+              type="text"
+              placeholder="Search center, doctor or product..."
+              className={styles.searchInput}
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+            />
+          </div>
+
+          {/* Status Dropdown */}
+          <div className={styles.filterSelectWrapper}>
+            <select
+              className={styles.filterSelect}
+              value={selectedStatus}
+              onChange={(e) => setSelectedStatus(e.target.value)}
+            >
+              <option value="all">All statuses</option>
+              {statusOptions.map((st) => (
+                <option key={st} value={st}>
+                  {st}
+                </option>
+              ))}
+            </select>
+            <FontAwesomeIcon
+              icon={faChevronDown}
+              className={styles.selectChevron}
+            />
+          </div>
+
+          {/* Engineer Dropdown */}
+          <div className={styles.filterSelectWrapper}>
+            <select
+              className={styles.filterSelect}
+              value={selectedEngineer}
+              onChange={(e) => setSelectedEngineer(e.target.value)}
+            >
+              <option value="all">All engineers</option>
+              {engineerOptions.map((eng) => (
+                <option key={eng} value={eng}>
+                  {eng}
+                </option>
+              ))}
+            </select>
+            <FontAwesomeIcon
+              icon={faChevronDown}
+              className={styles.selectChevron}
+            />
+          </div>
+        </div>
+
+        <div className={styles.countText}>{filteredDemos.length} demos</div>
+      </div>
+
+      {/* Table Card */}
+      <div className={styles.tableCard}>
+        <table className={styles.table}>
+          <thead className={styles.thead}>
+            <tr>
+              <th className={styles.th} style={{ width: "11%" }}>
+                START DATE
+              </th>
+              <th className={styles.th} style={{ width: "10%" }}>
+                END DATE
+              </th>
+              <th className={styles.th} style={{ width: "18%" }}>
+                CENTER
+              </th>
+              <th className={styles.th} style={{ width: "14%" }}>
+                DOCTOR
+              </th>
+              <th className={styles.th} style={{ width: "13%" }}>
+                PRODUCT
+              </th>
+              <th className={styles.th} style={{ width: "10%" }}>
+                SALESMAN
+              </th>
+              <th className={styles.th} style={{ width: "10%" }}>
+                STATUS
+              </th>
+              <th className={styles.th} style={{ width: "16%" }}>
+                NOTES
+              </th>
+              <th
+                className={`${styles.th} ${styles.thAction}`}
+                style={{ width: "8%" }}
+              >
+                ACTIONS
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {filteredDemos.map((demo) => (
+              <tr key={demo.id} className={styles.tr}>
+                {/* Start Date & Time */}
+                <td className={styles.td}>
+                  <div className={styles.dateCell}>
+                    <span className={styles.dateBold}>{demo.startDate}</span>
+                    <span className={styles.timeMuted}>
+                      <FontAwesomeIcon
+                        icon={faClock}
+                        className={styles.clockIcon}
+                      />
+                      <span>{demo.startTime}</span>
+                    </span>
+                  </div>
+                </td>
+
+                {/* End Date */}
+                <td className={styles.td}>
+                  <span className={styles.dateBold}>{demo.endDate}</span>
+                </td>
+
+                {/* Center */}
+                <td className={styles.td}>
+                  <div className={styles.centerNameCell}>{demo.center}</div>
+                </td>
+
+                {/* Doctor */}
+                <td className={styles.td}>
+                  <span className={styles.doctorNameCell}>
+                    {demo.doctor || "—"}
+                  </span>
+                </td>
+
+                {/* Product */}
+                <td className={styles.td}>
+                  <span className={styles.productNameCell}>{demo.product}</span>
+                </td>
+
+                {/* Salesman */}
+                <td className={styles.td}>
+                  <span className={styles.salesmanCell}>{demo.salesman}</span>
+                </td>
+
+                {/* Status */}
+                <td className={styles.td}>
+                  <span
+                    className={`${styles.statusBadge} ${getStatusClass(
+                      demo.status
+                    )}`}
+                  >
+                    <span className={styles.statusDot} />
+                    <span>{demo.status}</span>
+                  </span>
+                </td>
+
+                {/* Notes */}
+                <td className={styles.td}>
+                  <div className={styles.notesCell}>{demo.notes}</div>
+                </td>
+
+                {/* Actions */}
+                <td className={styles.td}>
+                  <div className={styles.actionsCell}>
+                   
+                    <button
+                      type="button"
+                      className={styles.actionBtn}
+                      title="Edit Demo"
+                      onClick={() => handleOpenEditModal(demo)}
+                    >
+                      <FontAwesomeIcon icon={faPen} />
+                    </button>
+                    <button
+                      type="button"
+                      className={`${styles.actionBtn} ${styles.deleteBtn}`}
+                      title="Delete Demo"
+                      onClick={() => handleDeleteDemo(demo.id)}
+                    >
+                      <FontAwesomeIcon icon={faTrashCan} />
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {/* ================= RECORD DEMO MODAL (Matching Image 2) ================= */}
+      {isModalOpen && (
+        <div
+          className={styles.modalOverlay}
+          onClick={() => setIsModalOpen(false)}
+        >
+          <div
+            className={styles.modalContent}
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Modal Header */}
+            <div className={styles.modalHeader}>
+              <div>
+                <h2 className={styles.modalTitle}>
+                  {editingDemoId ? "Edit Demo" : "Record Demo"}
+                </h2>
+                <p className={styles.modalSubtitle}>
+                  Schedule or log a device demonstration — multi-day demos use
+                  start and end dates.
+                </p>
+              </div>
+              <button
+                type="button"
+                className={styles.closeBtn}
+                onClick={() => setIsModalOpen(false)}
+              >
+                <FontAwesomeIcon icon={faXmark} />
+              </button>
+            </div>
+
+            {/* Form */}
+            <form onSubmit={handleSaveDemo}>
+              <div className={styles.formGrid}>
+                {/* Center * */}
+                <div className={styles.formField}>
+                  <label className={styles.formLabel}>
+                    Center <span className={styles.requiredStar}>*</span>
+                  </label>
+                  <select
+                    className={styles.input}
+                    value={formCenter}
+                    onChange={(e) => setFormCenter(e.target.value)}
+                  >
+                    {centerOptions.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Doctor */}
+                <div className={styles.formField}>
+                  <label className={styles.formLabel}>Doctor</label>
+                  <select
+                    className={styles.input}
+                    value={formDoctor}
+                    onChange={(e) => setFormDoctor(e.target.value)}
+                  >
+                    {doctorOptions.map((d) => (
+                      <option key={d} value={d}>
+                        {d}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Engineer */}
+                <div className={styles.formField}>
+                  <label className={styles.formLabel}>Engineer</label>
+                  <select
+                    className={styles.input}
+                    value={formEngineer}
+                    onChange={(e) => setFormEngineer(e.target.value)}
+                  >
+                    {engineerOptions.map((eng) => (
+                      <option key={eng} value={eng}>
+                        {eng}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+              
+                
+
+                {/* Product * */}
+                <div className={styles.formField}>
+                  <label className={styles.formLabel}>
+                    Product <span className={styles.requiredStar}>*</span>
+                  </label>
+                  <select
+                    className={styles.input}
+                    value={formProduct}
+                    onChange={(e) => setFormProduct(e.target.value)}
+                  >
+                    {productOptions.map((p) => (
+                      <option key={p} value={p}>
+                        {p}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Start Date * */}
+                <div className={styles.formField}>
+                  <label className={styles.formLabel}>
+                    Start date <span className={styles.requiredStar}>*</span>
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    className={styles.input}
+                    value={formStartDate}
+                    onChange={(e) => setFormStartDate(e.target.value)}
+                  />
+                </div>
+
+                {/* End Date */}
+                <div className={styles.formField}>
+                  <label className={styles.formLabel}>End date</label>
+                  <input
+                    type="date"
+                    className={styles.input}
+                    value={formEndDate}
+                    onChange={(e) => setFormEndDate(e.target.value)}
+                  />
+                </div>
+
+                {/* Time */}
+                <div className={styles.formField}>
+                  <label className={styles.formLabel}>Time</label>
+                  <input
+                    type="time"
+                    className={styles.input}
+                    value={formTime}
+                    onChange={(e) => setFormTime(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              {/* Status */}
+              <div className={styles.formField} style={{ marginTop: "16px" }}>
+                <label className={styles.formLabel}>Status</label>
+                <select
+                  className={styles.input}
+                  value={formStatus}
+                  onChange={(e) =>
+                    setFormStatus(e.target.value as DemoItem["status"])
+                  }
+                >
+                  {statusOptions.map((st) => (
+                    <option key={st} value={st}>
+                      {st}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Notes */}
+              <div className={styles.formField} style={{ marginTop: "16px" }}>
+                <label className={styles.formLabel}>Notes</label>
+                <div className={styles.notesWrapper}>
+                  <textarea
+                    placeholder="Preparation, attendees, expected outcome..."
+                    className={styles.textarea}
+                    value={formNotes}
+                    onChange={(e) => setFormNotes(e.target.value)}
+                  />
+                  <FontAwesomeIcon
+                    icon={faMicrophone}
+                    className={styles.micIcon}
+                    title="Voice input"
+                  />
+                </div>
+              </div>
+
+              {/* Modal Footer */}
+              <div className={styles.modalFooter}>
+                <button
+                  type="button"
+                  className={styles.cancelBtn}
+                  onClick={() => setIsModalOpen(false)}
+                >
+                  Cancel
+                </button>
+                <button type="submit" className={styles.saveBtn}>
+                  <FontAwesomeIcon icon={faCheck} />
+                  <span>Save demo</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

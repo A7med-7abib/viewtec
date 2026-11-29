@@ -1,0 +1,725 @@
+/* Dashboard Container */
+.container {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  width: 100%;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  color: #0f172a;
+}
+
+/* Page Header */
+.pageHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+  padding-bottom: 4px;
+}
+
+.headerLeft {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pageTitle {
+  font-size: 26px;
+  font-weight: 700;
+  color: #0f172a;
+  letter-spacing: -0.5px;
+  margin: 0;
+}
+
+.pageSubtitle {
+  font-size: 13.5px;
+  color: #64748b;
+  margin: 0;
+}
+
+.headerActions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.datePill {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  background-color: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: #475569;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+}
+
+.quickNavBtn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  background-color: #059669;
+  color: #ffffff;
+  border: none;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: none;
+  transition: background-color 0.15s ease;
+}
+
+.quickNavBtn:hover {
+  background-color: #047857;
+  color: #ffffff;
+}
+
+/* ==================== KPI CARDS WITH SPARKLINES ==================== */
+.kpiGrid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 16px;
+}
+
+.kpiCard {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03);
+  position: relative;
+  overflow: hidden;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.kpiCard:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.06);
+}
+
+.kpiHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+}
+
+.kpiLabel {
+  font-size: 12px;
+  font-weight: 600;
+  color: #64748b;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.kpiIconWrapper {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+  flex-shrink: 0;
+}
+
+.iconGreen {
+  background-color: #ecfdf5;
+  color: #059669;
+}
+
+.iconBlue {
+  background-color: #eff6ff;
+  color: #2563eb;
+}
+
+.iconPurple {
+  background-color: #f5f3ff;
+  color: #7c3aed;
+}
+
+.iconAmber {
+  background-color: #fff7ed;
+  color: #d97706;
+}
+
+.kpiBody {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.kpiNumbers {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.kpiValue {
+  font-size: 26px;
+  font-weight: 700;
+  color: #0f172a;
+  letter-spacing: -0.5px;
+  line-height: 1.1;
+}
+
+.kpiSubtitle {
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.kpiBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 6px;
+  margin-top: 2px;
+  width: fit-content;
+}
+
+.badgeUp {
+  background-color: #ecfdf5;
+  color: #059669;
+}
+
+.badgeNeutral {
+  background-color: #f1f5f9;
+  color: #64748b;
+}
+
+.kpiSparkline {
+  width: 80px;
+  height: 36px;
+  flex-shrink: 0;
+}
+
+/* ==================== CHARTS GRID LAYOUT ==================== */
+.chartsRow2 {
+  display: grid;
+  grid-template-columns: 1.6fr 1.1fr;
+  gap: 20px;
+}
+
+.chartsRowEqual {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20px;
+}
+
+.chartsRow3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 20px;
+}
+
+/* ==================== CHART CARD COMMON ==================== */
+.chartCard {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  padding: 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03);
+  position: relative;
+}
+
+.chartCardHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.chartTitleBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.chartTitle {
+  font-size: 15px;
+  font-weight: 700;
+  color: #0f172a;
+  margin: 0;
+}
+
+.chartSubtitle {
+  font-size: 12px;
+  color: #64748b;
+  margin: 0;
+}
+
+.chartControls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.toggleBtn {
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  color: #64748b;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.toggleBtnActive {
+  background: #059669;
+  color: #ffffff;
+  border-color: #059669;
+}
+
+.chartCardBody {
+  width: 100%;
+  position: relative;
+}
+
+/* ==================== AREA / LINE REVENUE CHART ==================== */
+.areaChartWrapper {
+  width: 100%;
+  height: 260px;
+  position: relative;
+}
+
+.svgChart {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.chartGridLine {
+  stroke: #f1f5f9;
+  stroke-dasharray: 4 4;
+  stroke-width: 1;
+}
+
+.axisText {
+  font-size: 11px;
+  fill: #94a3b8;
+  font-family: inherit;
+}
+
+.chartTooltipFloating {
+  position: absolute;
+  pointer-events: none;
+  background: rgba(15, 23, 42, 0.92);
+  color: #ffffff;
+  padding: 8px 12px;
+  border-radius: 8px;
+  font-size: 11.5px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+  transform: translate(-50%, -115%);
+  transition: left 0.08s ease, top 0.08s ease;
+  white-space: nowrap;
+  z-index: 10;
+}
+
+.chartTooltipTitle {
+  font-weight: 700;
+  margin-bottom: 3px;
+  color: #cbd5e1;
+}
+
+.chartTooltipRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.chartLegendRow {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+  padding-top: 4px;
+}
+
+.legendItem {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #475569;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.legendDot {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+
+/* ==================== DONUT / PIE CHART ==================== */
+.donutContainer {
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  gap: 16px;
+  min-height: 240px;
+}
+
+.donutSvgWrapper {
+  position: relative;
+  width: 190px;
+  height: 190px;
+  flex-shrink: 0;
+}
+
+.donutSvg {
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+}
+
+.donutSegment {
+  cursor: pointer;
+  transition: stroke-width 0.2s ease, opacity 0.2s ease;
+}
+
+.donutCenterText {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  pointer-events: none;
+}
+
+.donutCenterValue {
+  font-size: 18px;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.donutCenterLabel {
+  font-size: 10.5px;
+  color: #64748b;
+  font-weight: 500;
+  max-width: 90px;
+}
+
+.donutLegendList {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: 1;
+}
+
+.donutLegendRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.donutLegendRow:hover,
+.donutLegendRowActive {
+  background-color: #f8fafc;
+}
+
+.donutLegendLeft {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.donutColorSquare {
+  width: 12px;
+  height: 12px;
+  border-radius: 4px;
+}
+
+.donutLegendName {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #1e293b;
+}
+
+.donutLegendStats {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.donutLegendAmount {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.donutLegendPercent {
+  font-size: 11px;
+  color: #64748b;
+}
+
+/* ==================== BAR / COLUMN CHARTS ==================== */
+.barChartWrapper {
+  width: 100%;
+  height: 250px;
+  position: relative;
+}
+
+.barRect {
+  cursor: pointer;
+  transition: fill-opacity 0.15s ease;
+}
+
+.barRect:hover {
+  fill-opacity: 0.82;
+}
+
+/* ==================== FUNNEL PIPELINE CHART ==================== */
+.funnelChartWrapper {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 4px 0;
+}
+
+.funnelStepRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.funnelLabelCol {
+  width: 100px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #334155;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.funnelBarCol {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.funnelBarOuter {
+  flex: 1;
+  height: 26px;
+  background-color: #f1f5f9;
+  border-radius: 6px;
+  overflow: hidden;
+  position: relative;
+}
+
+.funnelBarFill {
+  height: 100%;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  padding-right: 8px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #ffffff;
+  transition: width 0.4s ease;
+}
+
+.funnelValueBadge {
+  min-width: 65px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #0f172a;
+  text-align: right;
+  flex-shrink: 0;
+}
+
+.funnelConversionText {
+  min-width: 48px;
+  font-size: 11px;
+  color: #64748b;
+  text-align: right;
+  flex-shrink: 0;
+}
+
+/* ==================== HORIZONTAL COMPARISON BARS ==================== */
+.progressList {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.progressItem {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.progressHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12.5px;
+}
+
+.progressName {
+  font-weight: 600;
+  color: #1e293b;
+}
+
+.progressValue {
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.progressTrack {
+  height: 7px;
+  background-color: #f1f5f9;
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.progressFill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.35s ease;
+}
+
+/* ==================== QUICK ACTION FOOTER LINK ==================== */
+.viewPageLink {
+  font-size: 12px;
+  font-weight: 600;
+  color: #059669;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.viewPageLink:hover {
+  text-decoration: underline;
+}
+
+/* ==================== RESPONSIVE ==================== */
+@media (max-width: 1200px) {
+  .kpiGrid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .chartsRow2 {
+    grid-template-columns: 1fr;
+  }
+  .chartsRowEqual {
+    grid-template-columns: 1fr;
+  }
+  .chartsRow3 {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 768px) {
+  .pageHeader {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 14px;
+  }
+
+  .headerActions {
+    width: 100%;
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .datePill,
+  .quickNavBtn {
+    flex: 1;
+    justify-content: center;
+  }
+
+  .chartCard {
+    padding: 16px;
+  }
+
+  .chartCardHeader {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .chartControls {
+    width: 100%;
+  }
+
+  .donutContainer {
+    flex-direction: column;
+    align-items: center;
+    gap: 18px;
+  }
+
+  .donutLegendList {
+    width: 100%;
+  }
+
+  .areaChartWrapper,
+  .barChartWrapper {
+    height: 220px;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .funnelStepRow {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .funnelLabelCol {
+    width: 100%;
+  }
+
+  .funnelBarCol {
+    width: 100%;
+  }
+}
+
+@media (max-width: 576px) {
+  .kpiGrid {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  .kpiCard {
+    padding: 16px;
+  }
+
+  .kpiValue {
+    font-size: 23px;
+  }
+
+  .chartTitle {
+    font-size: 14px;
+  }
+}
+

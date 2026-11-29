@@ -1,36 +1,110 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# ViewTec — Medical Technology Management & Field Operations CRM
 
-## Getting Started
+A modern Next.js management platform designed for ophthalmic medical device distribution, field engineering, clinical demonstrations, and hospital client relationships.
 
-First, run the development server:
+---
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+## 🌟 Key Features
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+### 1. Executive Analytics Dashboard (`/`)
+- **Live Interactive Charts**:
+  - **Revenue & Cash Collections Trend**: Dual-series area chart tracking contracted revenue vs. collected cash (July–November).
+  - **Category Breakdown**: Interactive Donut chart displaying Device Sales, Maintenance, and Consumables.
+  - **Center Activity Comparison**: Grouped bar chart comparing installed devices, logged field visits, and linked doctors across major accounts.
+  - **Visits by Type & Engineer Load**: Visual distribution of field service visits and individual engineer contributions.
+  - **Sales Funnel Pipeline**: Step-down conversion stages from raw leads to won deals.
+  - **Payment Method Distribution**: Installment schedules, full cash payments, and trade-in tracking with status indicators.
+- **KPI Cards with Sparklines**: High-level metrics for revenue, collections, visits, and account coverage.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+### 2. Team Overview & Field Engineer Controls (`/team`)
+- **Administrator Management**: Admin workspace view to manage engineer profiles, account permissions, and field assignments.
+- **Add & Edit Engineer**: Complete onboarding modal supporting full name, email, phone, job title, territory/region, account status, temporary password configuration, and notes.
+- **Account Actions**: View full profile, edit details, activate/deactivate accounts, and delete records.
+- **Reporting**: Instant CSV report export of all field staff.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+### 3. Client & Center Management (`/centers`)
+- **Center Profiles**: Manage eye hospitals, university centers, and private clinics.
+- **Account Analytics**: Track installed ViewTec devices, competitor devices, visiting doctors, and hospital staff.
+- **Side Drawer**: Detailed slide-out drawer displaying equipment lists and contact staff.
 
-## Learn More
+### 4. Doctors Database (`/doctors`)
+- Directory of ophthalmic surgeons and key opinion leaders.
+- Practice schedules across multiple hospitals/clinics by visiting days.
+- Specializations: Cataract, Refractive, Retina, Glaucoma, Cornea, Pediatric Ophthalmology.
 
-To learn more about Next.js, take a look at the following resources:
+### 5. Sales & Payment Plans (`/sales`)
+- Complete deal tracking: Device sales, consumables, and annual PM contracts.
+- Support for multiple payment methods: Cash, Installments, Trade-in, Bank Transfer, InstaPay, Vodafone Cash.
+- Structured installment schedules with due dates, amounts, and payment status tracking.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+### 6. Field Visits & Service Calls (`/visits`)
+- Logging first-time installations, device checks, collections, presentation demos, and maintenance visits.
+- Findings and error code logging with microphone voice input.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+### 7. Sales Funnel (`/funnel`)
+- Lead progression: *Leads → Interest → Consideration (Demo) → Intent (Negotiation) → Purchase (Won) / Lost*.
+- Demo scheduling and quotation management.
 
-## Deploy on Vercel
+### 8. Products, Demos, Calendar & Logistics
+- **Products Catalog** (`/products`): Diagnostic and surgical ophthalmic equipment with stock levels and install counts.
+- **Demo Management** (`/demo`): Live surgery and clinic equipment demo scheduling.
+- **Weekly Schedule** (`/calendar`): Interactive timetable and task planner for field engineers.
+- **Transportation & Expenses** (`/transportation`): Route stops and field travel expense recording.
+- **Conferences & Events** (`/events`): Scientific conferences, exhibition planning, and daily staff assignments.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+---
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## 🛠️ Tech Stack
+
+- **Framework**: [Next.js](https://nextjs.org/) (App Router)
+- **Language**: [TypeScript](https://www.typescriptlang.org/)
+- **UI & Styling**: CSS Modules, responsive flexbox & CSS grids, custom SVG charts
+- **Icons**: [FontAwesome](https://fontawesome.com/) (`@fortawesome/react-fontawesome`)
+- **CSS Library**: Bootstrap 5 utilities
+
+---
+
+## 🚀 Getting Started
+
+### Prerequisites
+
+Ensure you have [Node.js](https://nodejs.org/) (v18 or newer) installed.
+
+### Installation
+
+1. Clone the repository:
+   ```bash
+   git clone <your-github-repo-url>
+   cd viewtec
+   ```
+
+2. Install dependencies:
+   ```bash
+   npm install
+   # or
+   pnpm install
+   ```
+
+3. Run the development server:
+   ```bash
+   npm run dev
+   # or
+   pnpm dev
+   ```
+
+4. Open [http://localhost:3000](http://localhost:3000) in your browser.
+
+---
+
+## 📱 Responsiveness
+
+Every screen has been optimized with custom media queries for:
+- **Desktop** ($\ge 1200\text{px}$): Full dashboard with multi-column charts and sidebar.
+- **Tablet** ($768\text{px} - 1199\text{px}$): 2-column card layouts, wrapped filter bars, collapsible tables.
+- **Mobile** ($< 768\text{px}$): Slide-in sidebar drawer with topbar toggle, touch-scrolling tables, and full-width forms.
+
+---
+
+## 📄 License
+
+Proprietary © ViewTec Medical Technology. All rights reserved.
