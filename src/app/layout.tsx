@@ -1,15 +1,19 @@
 import "bootstrap/dist/css/bootstrap.min.css";
 import "./globals.css";
-import Navbar from "./_Components/Navbar/Navbar";
+import AppShell from "./_Components/AppShell/AppShell";
+import ToastHost from "./_Components/ToastHost/ToastHost";
+import { AuthProvider } from "@/context/AuthContext";
+
+export const instant = false;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
       <body>
-        <Navbar />
-        <main className="mainContent">
-          {children}
-        </main>
+        <AuthProvider>
+          <AppShell>{children}</AppShell>
+          <ToastHost />
+        </AuthProvider>
       </body>
     </html>
   );

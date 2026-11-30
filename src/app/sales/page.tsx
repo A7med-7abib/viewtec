@@ -1,7 +1,14 @@
 "use client";
 
-import React, { useState, useMemo, useCallback, useRef } from "react";
+import React, { useState, useMemo, useCallback, useRef, useEffect } from "react";
 import styles from "./sales.module.css";
+import {
+  ApiRequestError,
+  emitToast,
+  generateIdempotencyKey,
+  mapSaleFromApi,
+  salesService,
+} from "@/lib/api";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faMagnifyingGlass,
@@ -277,7 +284,29 @@ function generateSchedule(
 
 // ===================== COMPONENT =====================
 export default function SalesPage() {
-  const [deals, setDeals] = useState<SaleDeal[]>(INITIAL_DEALS);
+  const [deals, setDeals] = useState<SaleDeal[]>([]);
+  const idempotencyKeyRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    salesService
+      .list({ per_page: 25 })
+      .then((res) => {
+        if (!active) return;
+        const rows = Array.isArray(res.data) ? res.data : [];
+        setDeals(rows.map((s, idx) => mapSaleFromApi(s as Record<string, unknown>, idx)));
+      })
+      .catch((err) => {
+        if (!active) return;
+        emitToast(
+          "error",
+          err instanceof ApiRequestError ? err.message : "Failed to load sales."
+        );
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // --- Filters ---
   const [searchQuery, setSearchQuery] = useState("");
@@ -457,14 +486,33 @@ export default function SalesPage() {
   };
 
   // --- Delete ---
-  const handleDeleteDeal = (id: string) => {
+  const handleDeleteDeal = async (id: string) => {
     if (confirm("Are you sure you want to delete this sale deal?")) {
-      setDeals((prev) => prev.filter((d) => d.id !== id));
+      try {
+        await salesService.remove(id);
+        setDeals((prev) => prev.filter((d) => d.id !== id));
+        emitToast("success", "Sale deleted.");
+      } catch (err) {
+        emitToast(
+          "error",
+          err instanceof ApiRequestError ? err.message : "Failed to delete sale."
+        );
+      }
     }
   };
 
   // --- Mark installment paid in Payment Plan Modal ---
-  const handleMarkInstallmentPaid = (dealId: string, installmentId: number) => {
+  const handleMarkInstallmentPaid = async (dealId: string, installmentId: number) => {
+    try {
+      await salesService.recordPayment(dealId, { installment_id: installmentId });
+      emitToast("success", "Payment recorded.");
+    } catch (err) {
+      emitToast(
+        "error",
+        err instanceof ApiRequestError ? err.message : "Failed to record payment."
+      );
+      return;
+    }
     setDeals((prev) =>
       prev.map((d) => {
         if (d.id !== dealId || !d.installments) return d;
@@ -512,7 +560,7 @@ export default function SalesPage() {
   };
 
   // --- Save (Create or Update) ---
-  const handleSaveSale = () => {
+  const handleSaveSale = async () => {
     if (!formCenter) {
       alert("Please select a customer / center.");
       return;
@@ -588,13 +636,34 @@ export default function SalesPage() {
       installments: formPaymentPlan === "Installments" ? [...formInstallmentsList] : undefined,
     };
 
-    if (editingDealId) {
-      setDeals((prev) => prev.map((d) => (d.id === editingDealId ? newDeal : d)));
-    } else {
-      setDeals((prev) => [newDeal, ...prev]);
+    try {
+      if (editingDealId) {
+        await salesService.update(
+          editingDealId,
+          newDeal as unknown as Record<string, unknown>
+        );
+        setDeals((prev) => prev.map((d) => (d.id === editingDealId ? newDeal : d)));
+        emitToast("success", "Sale updated.");
+      } else {
+        if (!idempotencyKeyRef.current) {
+          idempotencyKeyRef.current = generateIdempotencyKey();
+        }
+        const res = await salesService.create(
+          newDeal as unknown as Record<string, unknown>,
+          idempotencyKeyRef.current
+        );
+        newDeal.id = String(res.data?.id ?? "");
+        idempotencyKeyRef.current = generateIdempotencyKey();
+        setDeals((prev) => [newDeal, ...prev]);
+        emitToast("success", "Sale created.");
+      }
+      setIsModalOpen(false);
+    } catch (err) {
+      emitToast(
+        "error",
+        err instanceof ApiRequestError ? err.message : "Failed to save sale."
+      );
     }
-
-    setIsModalOpen(false);
   };
 
   // --- Export CSV ---

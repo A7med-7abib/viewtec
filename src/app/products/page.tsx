@@ -1,7 +1,13 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import styles from "./products.module.css";
+import {
+  ApiRequestError,
+  emitToast,
+  mapProductFromApi,
+  productsService,
+} from "@/lib/api";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faMagnifyingGlass,
@@ -173,7 +179,29 @@ const BANNER_COLORS = [
 ];
 
 export default function ProductsPage() {
-  const [products, setProducts] = useState<ProductItem[]>(INITIAL_PRODUCTS);
+  const [products, setProducts] = useState<ProductItem[]>([]);
+  const [selectedImageFile, setSelectedImageFile] = useState<File | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    productsService
+      .list({ per_page: 50 })
+      .then((res) => {
+        if (!active) return;
+        const rows = Array.isArray(res.data) ? res.data : [];
+        setProducts(rows.map((p, idx) => mapProductFromApi(p as Record<string, unknown>, idx)));
+      })
+      .catch((err) => {
+        if (!active) return;
+        emitToast(
+          "error",
+          err instanceof ApiRequestError ? err.message : "Failed to load products."
+        );
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Filters
   const [searchQuery, setSearchQuery] = useState("");
@@ -236,10 +264,19 @@ export default function ProductsPage() {
   };
 
   // Delete Product
-  const handleDeleteProduct = (id: string) => {
+  const handleDeleteProduct = async (id: string) => {
     if (confirm("Are you sure you want to delete this product?")) {
-      setProducts((prev) => prev.filter((p) => p.id !== id));
-      if (editingProductId === id) setIsModalOpen(false);
+      try {
+        await productsService.remove(id);
+        setProducts((prev) => prev.filter((p) => p.id !== id));
+        if (editingProductId === id) setIsModalOpen(false);
+        emitToast("success", "Product deleted.");
+      } catch (err) {
+        emitToast(
+          "error",
+          err instanceof ApiRequestError ? err.message : "Failed to delete product."
+        );
+      }
     }
   };
 
@@ -254,6 +291,7 @@ export default function ProductsPage() {
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
+      setSelectedImageFile(file);
       setFormImageName(file.name);
       const reader = new FileReader();
       reader.onload = () => {
@@ -264,51 +302,88 @@ export default function ProductsPage() {
   };
 
   // Save Product (Create or Edit)
-  const handleSaveProduct = (e: React.FormEvent) => {
+  const handleSaveProduct = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!formName.trim()) {
       alert("Please enter a product name.");
       return;
     }
 
-    // Auto-generate acronym from product name or brand
     const words = formName.trim().split(" ");
-    let autoAcronym = "";
-    if (words.length === 1) {
-      autoAcronym = words[0].slice(0, 3).toUpperCase();
-    } else {
-      autoAcronym = words
-        .map((w) => w[0])
-        .join("")
-        .slice(0, 3)
-        .toUpperCase();
-    }
+    const autoAcronym =
+      words.length === 1
+        ? words[0].slice(0, 3).toUpperCase()
+        : words
+            .map((w) => w[0])
+            .join("")
+            .slice(0, 3)
+            .toUpperCase();
 
-    const newProduct: ProductItem = {
-      id: editingProductId || `prod-${Date.now()}`,
+    const payload = {
       name: formName.trim(),
       brand: formBrand.trim() || "NovaVision",
       model: formModel.trim() || formName.trim().split(" ").pop() || "Standard",
       acronym: autoAcronym,
-      bannerColor: formBannerColor,
+      banner_color: formBannerColor,
       status: formStatus,
-      imageUrl: formImageUrl || undefined,
       specializations:
         formSpecializations.length > 0 ? formSpecializations : ["Others"],
-      stockCount: formStockCount,
-      installedCount: formInstalledCount,
+      stock_count: formStockCount,
+      installed_count: formInstalledCount,
       description: formDescription.trim(),
     };
 
-    if (editingProductId) {
-      setProducts((prev) =>
-        prev.map((p) => (p.id === editingProductId ? newProduct : p)),
-      );
-    } else {
-      setProducts((prev) => [newProduct, ...prev]);
-    }
+    try {
+      let savedId = editingProductId || "";
+      let signedImageUrl = formImageUrl || undefined;
 
-    setIsModalOpen(false);
+      if (editingProductId) {
+        await productsService.update(editingProductId, payload);
+      } else {
+        const res = await productsService.create(payload);
+        savedId = String(res.data?.id ?? "");
+      }
+
+      if (selectedImageFile && savedId) {
+        const imgRes = await productsService.uploadImage(savedId, selectedImageFile);
+        if (imgRes.data?.image_url) {
+          signedImageUrl = String(imgRes.data.image_url);
+        }
+      }
+
+      const savedProduct: ProductItem = {
+        id: savedId,
+        name: payload.name,
+        brand: payload.brand,
+        model: payload.model,
+        acronym: autoAcronym,
+        bannerColor: formBannerColor,
+        status: formStatus,
+        imageUrl: signedImageUrl,
+        specializations: payload.specializations,
+        stockCount: formStockCount,
+        installedCount: formInstalledCount,
+        description: payload.description,
+      };
+
+      if (editingProductId) {
+        setProducts((prev) =>
+          prev.map((p) => (p.id === editingProductId ? savedProduct : p)),
+        );
+        emitToast("success", "Product updated.");
+      } else {
+        setProducts((prev) => [savedProduct, ...prev]);
+        emitToast("success", "Product created.");
+      }
+
+      setSelectedImageFile(null);
+      setIsModalOpen(false);
+    } catch (err) {
+      emitToast(
+        "error",
+        err instanceof ApiRequestError ? err.message : "Failed to save product."
+      );
+    }
   };
 
   // Filtered Products

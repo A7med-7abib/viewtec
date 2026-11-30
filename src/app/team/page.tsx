@@ -1,11 +1,18 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import { config } from "@fortawesome/fontawesome-svg-core";
 import "@fortawesome/fontawesome-svg-core/styles.css";
 config.autoAddCss = false;
 
 import styles from "./team.module.css";
+import {
+  adminUsersService,
+  ApiRequestError,
+  emitToast,
+  mapEngineerFromApi,
+} from "@/lib/api";
+import { useAsyncExport } from "@/hooks/useAsyncExport";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faPlus,
@@ -123,10 +130,34 @@ const REGIONS = [
 const AVATAR_COLORS = ["#059669", "#475569", "#be123c", "#7c3aed", "#d97706", "#0284c7"];
 
 export default function TeamPage() {
-  const [engineers, setEngineers] = useState<Engineer[]>(INITIAL_ENGINEERS);
+  const [engineers, setEngineers] = useState<Engineer[]>([]);
+  const { exporting, startExport } = useAsyncExport();
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [perfFilter, setPerfFilter] = useState("all");
+
+  useEffect(() => {
+    let active = true;
+    adminUsersService
+      .list({ per_page: 50 })
+      .then((res) => {
+        if (!active) return;
+        const rows = Array.isArray(res.data) ? res.data : [];
+        setEngineers(
+          rows.map((u, idx) => mapEngineerFromApi(u as Record<string, unknown>, idx))
+        );
+      })
+      .catch((err) => {
+        if (!active) return;
+        emitToast(
+          "error",
+          err instanceof ApiRequestError ? err.message : "Failed to load team."
+        );
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Modal State for Add & Edit
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -195,97 +226,126 @@ export default function TeamPage() {
   };
 
   // Toggle Block / Disable
-  const handleToggleStatus = (eng: Engineer) => {
-    const nextStatus = eng.status === "Active" ? "Inactive" : "Active";
-    setEngineers((prev) =>
-      prev.map((e) => (e.id === eng.id ? { ...e, status: nextStatus } : e))
-    );
+  const handleToggleStatus = async (eng: Engineer) => {
+    const isActive = eng.status === "Active";
+    try {
+      if (isActive) {
+        await adminUsersService.deactivate(eng.id);
+      } else {
+        await adminUsersService.activate(eng.id);
+      }
+      const nextStatus = isActive ? "Inactive" : "Active";
+      setEngineers((prev) =>
+        prev.map((e) => (e.id === eng.id ? { ...e, status: nextStatus } : e))
+      );
+      emitToast("success", `User ${nextStatus.toLowerCase()}.`);
+    } catch (err) {
+      emitToast(
+        "error",
+        err instanceof ApiRequestError ? err.message : "Failed to update status."
+      );
+    }
   };
 
   // Delete Engineer
-  const handleDelete = (id: string) => {
+  const handleDelete = async (id: string) => {
     if (confirm("Are you sure you want to remove this engineer account?")) {
-      setEngineers((prev) => prev.filter((e) => e.id !== id));
-      if (viewingEngineer?.id === id) setViewingEngineer(null);
+      try {
+        await adminUsersService.remove(id);
+        setEngineers((prev) => prev.filter((e) => e.id !== id));
+        if (viewingEngineer?.id === id) setViewingEngineer(null);
+        emitToast("success", "Engineer removed.");
+      } catch (err) {
+        emitToast(
+          "error",
+          err instanceof ApiRequestError ? err.message : "Failed to delete engineer."
+        );
+      }
     }
   };
 
   // Save Engineer (Create or Update)
-  const handleSaveEngineer = (e: React.FormEvent) => {
+  const handleSaveEngineer = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!formName.trim() || !formEmail.trim()) {
       alert("Please provide both full name and email.");
       return;
     }
 
-    // Generate Initials
     const parts = formName.trim().split(" ");
     const inits =
       parts.length >= 2
         ? (parts[0][0] + parts[1][0]).toUpperCase()
         : formName.trim().slice(0, 2).toUpperCase();
 
-    if (editingId) {
-      // Edit
-      setEngineers((prev) =>
-        prev.map((eng) =>
-          eng.id === editingId
-            ? {
-                ...eng,
-                name: formName.trim(),
-                initials: inits,
-                email: formEmail.trim(),
-                phone: formPhone.trim() || "+20 100 000 0000",
-                jobTitle: formJobTitle,
-                region: formRegion,
-                status: formStatus,
-                password: formPassword || eng.password,
-                notes: formNotes.trim(),
-              }
-            : eng
-        )
-      );
-    } else {
-      // Create
-      const newEng: Engineer = {
-        id: `eng-${Date.now()}`,
-        name: formName.trim(),
-        initials: inits,
-        avatarBg: AVATAR_COLORS[engineers.length % AVATAR_COLORS.length],
-        region: formRegion,
-        email: formEmail.trim(),
-        phone: formPhone.trim() || "+20 100 000 0000",
-        jobTitle: formJobTitle,
-        status: formStatus,
-        performance: "Top performance",
-        password: formPassword || "InitialPass123!",
-        notes: formNotes.trim(),
-      };
-      setEngineers((prev) => [newEng, ...prev]);
+    const payload: Record<string, unknown> = {
+      name: formName.trim(),
+      email: formEmail.trim(),
+      phone: formPhone.trim(),
+      job_title: formJobTitle,
+      region: formRegion,
+      role: "engineer",
+      is_active: formStatus === "Active",
+      notes: formNotes.trim(),
+    };
+    if (formPassword) {
+      payload.password = formPassword;
     }
 
-    setIsModalOpen(false);
+    try {
+      if (editingId) {
+        await adminUsersService.update(editingId, payload);
+        setEngineers((prev) =>
+          prev.map((eng) =>
+            eng.id === editingId
+              ? {
+                  ...eng,
+                  name: formName.trim(),
+                  initials: inits,
+                  email: formEmail.trim(),
+                  phone: formPhone.trim(),
+                  jobTitle: formJobTitle,
+                  region: formRegion,
+                  status: formStatus,
+                  notes: formNotes.trim(),
+                }
+              : eng
+          )
+        );
+        emitToast("success", "Engineer updated.");
+      } else {
+        const res = await adminUsersService.create(payload);
+        const newEng: Engineer = {
+          id: String(res.data?.id ?? ""),
+          name: formName.trim(),
+          initials: inits,
+          avatarBg: AVATAR_COLORS[engineers.length % AVATAR_COLORS.length],
+          region: formRegion,
+          email: formEmail.trim(),
+          phone: formPhone.trim(),
+          jobTitle: formJobTitle,
+          status: formStatus,
+          performance: "Top performance",
+          notes: formNotes.trim(),
+        };
+        setEngineers((prev) => [newEng, ...prev]);
+        emitToast("success", "Engineer created.");
+      }
+
+      setIsModalOpen(false);
+    } catch (err) {
+      emitToast(
+        "error",
+        err instanceof ApiRequestError ? err.message : "Failed to save engineer."
+      );
+    }
   };
 
-  // Export CSV
+  // Export
   const handleExport = () => {
-    const csvContent =
-      "data:text/csv;charset=utf-8," +
-      ["Name,Region,Email,Phone,Job Title,Status,Performance,Notes"]
-        .concat(
-          engineers.map(
-            (e) =>
-              `"${e.name}","${e.region}","${e.email}","${e.phone}","${e.jobTitle}","${e.status}","${e.performance}","${e.notes || ""}"`
-          )
-        )
-        .join("\n");
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
-    link.setAttribute("download", "ViewTec_Team_Report.csv");
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    if (!exporting) {
+      void startExport(() => adminUsersService.export());
+    }
   };
 
   return (

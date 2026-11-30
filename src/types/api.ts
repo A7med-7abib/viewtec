@@ -1,0 +1,96 @@
+export type UserRole = "engineer" | "admin";
+
+export interface AuthUser {
+  id: number | string;
+  name: string;
+  email: string;
+  role: UserRole;
+  must_change_password?: boolean;
+  email_verified_at?: string | null;
+  is_active?: boolean;
+  phone?: string | null;
+  region_id?: number | string | null;
+  governorate_id?: number | string | null;
+  avatar_url?: string | null;
+  [key: string]: unknown;
+}
+
+export interface LookupItem {
+  id: number | string;
+  name: string;
+  name_ar?: string;
+  label?: string;
+  code?: string;
+  [key: string]: unknown;
+}
+
+export interface LookupsFeatures {
+  voice: boolean;
+  export: boolean;
+  places: boolean;
+}
+
+export interface LookupsPayload {
+  regions: LookupItem[];
+  governorates: LookupItem[];
+  doctor_specializations: LookupItem[];
+  product_specializations: LookupItem[];
+  engineers: LookupItem[];
+  products: LookupItem[];
+  enums: Record<string, LookupItem[] | Record<string, string>>;
+  features: LookupsFeatures;
+  [key: string]: unknown;
+}
+
+export interface UserSettings {
+  locale: "en" | "ar";
+  notification_prefs?: Record<string, boolean>;
+  [key: string]: unknown;
+}
+
+export interface AppNotification {
+  id: string;
+  title?: string;
+  message?: string;
+  body?: string;
+  read_at?: string | null;
+  created_at?: string;
+  data?: Record<string, unknown>;
+  [key: string]: unknown;
+}
+
+export interface PaginatedResponse<T> {
+  data: T[];
+  meta?: {
+    current_page?: number;
+    last_page?: number;
+    per_page?: number;
+    total?: number;
+    [key: string]: unknown;
+  };
+  links?: Record<string, string | null>;
+}
+
+export interface DataResponse<T> {
+  data: T;
+  message?: string;
+}
+
+export interface AsyncJobCreated {
+  id: string;
+  status: "queued" | "pending" | "processing" | "completed" | "failed";
+}
+
+export interface VoiceTranscriptionResult {
+  id: string;
+  status: "queued" | "processing" | "completed" | "failed";
+  transcript?: string | null;
+  error?: string | null;
+}
+
+export interface ExportJobResult {
+  id: string;
+  status: "pending" | "processing" | "completed" | "failed";
+  download_url?: string | null;
+  error?: string | null;
+}

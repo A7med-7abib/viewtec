@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import { config } from "@fortawesome/fontawesome-svg-core";
 import "@fortawesome/fontawesome-svg-core/styles.css";
 config.autoAddCss = false;
@@ -23,6 +23,13 @@ import {
   faTv,
 } from "@fortawesome/free-solid-svg-icons";
 import styles from "./centers.module.css";
+import {
+  ApiRequestError,
+  centersService,
+  emitToast,
+  mapCenterFromApi,
+} from "@/lib/api";
+import { useAsyncExport } from "@/hooks/useAsyncExport";
 
 interface DoctorAtCenter {
   name: string;
@@ -203,10 +210,32 @@ const positionOptions = [
 
 
 export default function CentersPage() {
-  const [centers, setCenters] = useState<Center[]>(initialCenters);
+  const [centers, setCenters] = useState<Center[]>([]);
+  const { exporting, startExport } = useAsyncExport();
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedType, setSelectedType] = useState("all");
   const [selectedGov, setSelectedGov] = useState("all");
+
+  useEffect(() => {
+    let active = true;
+    centersService
+      .list({ per_page: 25 })
+      .then((res) => {
+        if (!active) return;
+        const rows = Array.isArray(res.data) ? res.data : [];
+        setCenters(rows.map((c) => mapCenterFromApi(c as Record<string, unknown>)));
+      })
+      .catch((err) => {
+        if (!active) return;
+        emitToast(
+          "error",
+          err instanceof ApiRequestError ? err.message : "Failed to load centers."
+        );
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // View Details Drawer State
   const [viewingCenter, setViewingCenter] = useState<Center | null>(null);
@@ -352,110 +381,113 @@ export default function CentersPage() {
   };
 
   // Step 4: Final Save (Add or Edit)
-  const handleFinalSave = () => {
+  const handleFinalSave = async () => {
     if (!formName.trim()) {
       setCurrentStep(1);
       return;
     }
 
-    if (editingCenterId) {
-      setCenters((prev) =>
-        prev.map((c) => {
-          if (c.id === editingCenterId) {
-            const updated: Center = {
-              ...c,
-              name: formName,
-              type: formType,
-              governorate: formGov,
-              phone: formPhone,
-              address: formAddress,
-              mapLink:
-                formMapLink ||
-                `https://maps.google.com/?q=${encodeURIComponent(formName)}`,
-              notes: formNotes,
-              products: ourProducts,
-              devicesCount: ourProducts.length,
-              competitorProducts: competitorProducts,
-              competitorsCount: competitorProducts.length,
-              staff: staffList,
-              doctorsCount:
-                staffList.length > 0 ? staffList.length : c.doctorsCount,
-            };
-            if (viewingCenter && viewingCenter.id === c.id) {
-              setViewingCenter(updated);
-            }
-            return updated;
-          }
-          return c;
-        })
-      );
-    } else {
-      const newCenter: Center = {
-        id: "center-" + Date.now(),
-        name: formName,
-        type: formType,
-        governorate: formGov,
-        phone: formPhone || "+20 22 000 0000",
-        address: formAddress || `${formGov} Center`,
-        mapLink:
-          formMapLink ||
-          `https://maps.google.com/?q=${encodeURIComponent(formName)}`,
-        locationSource: "Manual entry",
-        doctorsCount: staffList.length > 0 ? staffList.length : 1,
-        devicesCount: ourProducts.length,
-        competitorsCount: competitorProducts.length,
-        products: ourProducts.length > 0 ? ourProducts : ["NovaVision OCT-V8"],
-        competitorProducts: competitorProducts,
-        notes: formNotes || "Recently registered center.",
-        doctors: [
-          {
-            name: "Dr. First Last",
-            initials: "DR",
-            bg: "#059669",
-            specialization: "General Ophthalmology",
-          },
-        ],
-        staff: staffList,
-      };
-      setCenters([newCenter, ...centers]);
-    }
+    const payload = {
+      name: formName,
+      type: formType,
+      governorate: formGov,
+      phone: formPhone,
+      address: formAddress,
+      map_link:
+        formMapLink ||
+        `https://maps.google.com/?q=${encodeURIComponent(formName)}`,
+      notes: formNotes,
+      products: ourProducts,
+      competitor_products: competitorProducts,
+      staff: staffList,
+    };
 
-    setIsModalOpen(false);
+    try {
+      if (editingCenterId) {
+        await centersService.update(editingCenterId, payload);
+        setCenters((prev) =>
+          prev.map((c) => {
+            if (c.id === editingCenterId) {
+              const updated: Center = {
+                ...c,
+                name: formName,
+                type: formType,
+                governorate: formGov,
+                phone: formPhone,
+                address: formAddress,
+                mapLink: payload.map_link,
+                notes: formNotes,
+                products: ourProducts,
+                devicesCount: ourProducts.length,
+                competitorProducts: competitorProducts,
+                competitorsCount: competitorProducts.length,
+                staff: staffList,
+                doctorsCount:
+                  staffList.length > 0 ? staffList.length : c.doctorsCount,
+              };
+              if (viewingCenter && viewingCenter.id === c.id) {
+                setViewingCenter(updated);
+              }
+              return updated;
+            }
+            return c;
+          })
+        );
+        emitToast("success", "Center updated.");
+      } else {
+        const res = await centersService.create(payload);
+        const newCenter: Center = {
+          id: String(res.data?.id ?? ""),
+          name: formName,
+          type: formType,
+          governorate: formGov,
+          phone: formPhone,
+          address: formAddress,
+          mapLink: payload.map_link,
+          locationSource: "Manual entry",
+          doctorsCount: staffList.length,
+          devicesCount: ourProducts.length,
+          competitorsCount: competitorProducts.length,
+          products: ourProducts,
+          competitorProducts: competitorProducts,
+          notes: formNotes,
+          doctors: [],
+          staff: staffList,
+        };
+        setCenters([newCenter, ...centers]);
+        emitToast("success", "Center created.");
+      }
+      setIsModalOpen(false);
+    } catch (err) {
+      emitToast(
+        "error",
+        err instanceof ApiRequestError ? err.message : "Failed to save center."
+      );
+    }
   };
 
-  const handleDeleteCenter = (id: string) => {
+  const handleDeleteCenter = async (id: string) => {
     if (confirm("Are you sure you want to remove this center?")) {
-      setCenters(centers.filter((c) => c.id !== id));
-      if (viewingCenter && viewingCenter.id === id) {
-        setViewingCenter(null);
+      try {
+        await centersService.remove(id);
+        setCenters(centers.filter((c) => c.id !== id));
+        if (viewingCenter && viewingCenter.id === id) {
+          setViewingCenter(null);
+        }
+        emitToast("success", "Center removed.");
+      } catch (err) {
+        emitToast(
+          "error",
+          err instanceof ApiRequestError ? err.message : "Failed to delete center."
+        );
       }
     }
   };
 
   const handleExport = () => {
-    const csvContent =
-      "data:text/csv;charset=utf-8," +
-      [
-        "Center Name,Type,Address,Governorate,Phone,Doctors,Devices,Competitors,Products,Notes",
-      ]
-        .concat(
-          centers.map(
-            (c) =>
-              `"${c.name}","${c.type}","${c.address}","${c.governorate}","${
-                c.phone
-              }","${c.doctorsCount}","${c.devicesCount}","${
-                c.competitorsCount
-              }","${c.products.join(", ")}","${c.notes}"`
-          )
-        )
-        .join("\n");
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
-    link.setAttribute("download", "centers_data.csv");
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    if (!exporting) {
+      void startExport(() => centersService.export());
+    }
   };
 
   // Filtered Centers

@@ -1,8 +1,10 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import styles from "./dashboard.module.css";
+import { ApiRequestError, dashboardService, emitToast } from "@/lib/api";
+import { useAuth } from "@/context/AuthContext";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faSackDollar,
@@ -14,126 +16,59 @@ import {
   faMoneyBill,
 } from "@fortawesome/free-solid-svg-icons";
 
-// ===================== DATA DEFINITIONS =====================
+// ===================== DATA TYPES =====================
 
-// Monthly Sales Trend Data (Jul - Nov 2026)
-const MONTHLY_SALES_DATA = [
-  { month: "Jul", revenue: 210000, collected: 170000 },
-  { month: "Aug", revenue: 290000, collected: 230000 },
-  { month: "Sep", revenue: 424000, collected: 304000 },
-  { month: "Oct", revenue: 646000, collected: 486000 },
-  { month: "Nov (Est)", revenue: 860000, collected: 620000 },
-];
+interface MonthlySalesDatum {
+  month: string;
+  revenue: number;
+  collected: number;
+}
 
-// Sales Distribution by Category
-const SALES_CATEGORIES = [
-  {
-    name: "Device Sales",
-    amount: 520000,
-    percentage: 80.5,
-    color: "#059669",
-    sub: "NovaVision, RetinaCam, UltraScan",
-  },
-  {
-    name: "Maintenance",
-    amount: 80000,
-    percentage: 12.4,
-    color: "#7c3aed",
-    sub: "Annual PM Contracts",
-  },
-  {
-    name: "Consumables",
-    amount: 46000,
-    percentage: 7.1,
-    color: "#d97706",
-    sub: "Phaco Tips & Cartridges",
-  },
-];
+interface SalesCategoryDatum {
+  name: string;
+  amount: number;
+  percentage: number;
+  color: string;
+  sub: string;
+}
 
-// Centers Activity Data: Devices, Visits, and Doctors
-const CENTERS_CHART_DATA = [
-  {
-    name: "Magrabi Eye",
-    devices: 2,
-    visits: 4,
-    doctors: 3,
-    salesK: 389,
-    gov: "Cairo",
-  },
-  {
-    name: "Al Watany",
-    devices: 3,
-    visits: 3,
-    doctors: 2,
-    salesK: 46,
-    gov: "Giza",
-  },
-  {
-    name: "Dar El Oyoun",
-    devices: 2,
-    visits: 2,
-    doctors: 2,
-    salesK: 244,
-    gov: "Cairo",
-  },
-  {
-    name: "Mansoura Univ",
-    devices: 1,
-    visits: 2,
-    doctors: 1,
-    salesK: 80,
-    gov: "Dakahlia",
-  },
-  {
-    name: "Rod El Farag",
-    devices: 1,
-    visits: 1,
-    doctors: 1,
-    salesK: 340,
-    gov: "Cairo",
-  },
-  {
-    name: "Nour El Horreya",
-    devices: 1,
-    visits: 2,
-    doctors: 1,
-    salesK: 180,
-    gov: "Giza",
-  },
-];
+interface CenterChartDatum {
+  name: string;
+  devices: number;
+  visits: number;
+  doctors: number;
+  salesK: number;
+  gov: string;
+}
 
-// Visits by Type Breakdown Data
-const VISIT_TYPES_DATA = [
-  { type: "First Time", count: 4, color: "#059669", pct: 33 },
-  { type: "Check Device", count: 3, color: "#2563eb", pct: 25 },
-  { type: "Presentation Demo", count: 2, color: "#7c3aed", pct: 17 },
-  { type: "Follow-up", count: 2, color: "#d97706", pct: 17 },
-  { type: "Collection", count: 1, color: "#e11d48", pct: 8 },
-];
+interface VisitTypeDatum {
+  type: string;
+  count: number;
+  color: string;
+  pct: number;
+}
 
-// Visits by Engineer
-const ENGINEER_VISITS = [
-  { name: "Ahmed Mahmoud", visits: 5, dealsK: 340, color: "#059669" },
-  { name: "Sara Adel", visits: 3, dealsK: 46, color: "#be123c" },
-  { name: "Mostafa Elsayed", visits: 2, dealsK: 80, color: "#475569" },
-  { name: "Hany Wassef", visits: 2, dealsK: 180, color: "#d97706" },
-];
+interface EngineerVisitDatum {
+  name: string;
+  visits: number;
+  dealsK: number;
+  color: string;
+}
 
-// Funnel Pipeline Stage Conversion
-const FUNNEL_STAGES_DATA = [
-  { name: "Leads Identified", count: 14, rate: "100%", color: "#2563eb", valueText: "14 Accounts" },
-  { name: "Interest Logged", count: 6, rate: "43%", color: "#0d9488", valueText: "6 Inquiries" },
-  { name: "Demos Conducted", count: 3, rate: "50%", color: "#7c3aed", valueText: "3 Active Demos" },
-  { name: "Negotiation / Quote", count: 1, rate: "33%", color: "#d97706", valueText: "EGP 520,000" },
-  { name: "Deals Won", count: 2, rate: "67%", color: "#059669", valueText: "EGP 633,000" },
-];
+interface FunnelStageDatum {
+  name: string;
+  count: number;
+  rate: string;
+  color: string;
+  valueText: string;
+}
 
-// Payment Collection Methods
-const PAYMENT_METHODS = [
-  { method: "Installments", count: 2, amount: 260000, color: "#7c3aed" },
-  { method: "Cash / Full", count: 2, amount: 386000, color: "#059669" },
-  { method: "Trade-in", count: 0, amount: 0, color: "#d97706" },
-];
+interface PaymentMethodDatum {
+  method: string;
+  count: number;
+  amount: number;
+  color: string;
+}
 
 // Sparkline helper component
 function MiniSparkline({
@@ -184,6 +119,125 @@ function MiniSparkline({
 // ===================== MAIN DASHBOARD COMPONENT =====================
 
 export default function DashboardPage() {
+  const { user } = useAuth();
+  const [MONTHLY_SALES_DATA, setMonthlySalesData] = useState<MonthlySalesDatum[]>([]);
+  const [SALES_CATEGORIES, setSalesCategories] = useState<SalesCategoryDatum[]>([]);
+  const [CENTERS_CHART_DATA, setCentersChartData] = useState<CenterChartDatum[]>([]);
+  const [VISIT_TYPES_DATA, setVisitTypesData] = useState<VisitTypeDatum[]>([]);
+  const [ENGINEER_VISITS, setEngineerVisits] = useState<EngineerVisitDatum[]>([]);
+  const [FUNNEL_STAGES_DATA, setFunnelStagesData] = useState<FunnelStageDatum[]>([]);
+  const [PAYMENT_METHODS, setPaymentMethods] = useState<PaymentMethodDatum[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    const loader =
+      user?.role === "admin"
+        ? dashboardService.adminDashboard({ range: "this_month" })
+        : dashboardService.engineerDashboard({ scope: "me" });
+
+    loader
+      .then((res) => {
+        if (!active) return;
+        const d = (res.data ?? {}) as Record<string, unknown>;
+        const charts = (d.charts ?? {}) as Record<string, unknown>;
+        const colors = ["#059669", "#2563eb", "#7c3aed", "#d97706", "#e11d48", "#0d9488"];
+
+        const rawVisitsByType = Array.isArray(charts.visits_by_type)
+          ? charts.visits_by_type
+          : Array.isArray(d.visit_types)
+            ? d.visit_types
+            : [];
+        if (rawVisitsByType.length > 0) {
+          const totalV =
+            rawVisitsByType.reduce(
+              (acc, item) => acc + Number((item as Record<string, unknown>).count ?? 0),
+              0
+            ) || 1;
+          setVisitTypesData(
+            rawVisitsByType.map((item, idx) => {
+              const obj = item as Record<string, unknown>;
+              const count = Number(obj.count ?? 0);
+              return {
+                type: String(obj.label ?? obj.type ?? ""),
+                count,
+                color: colors[idx % colors.length],
+                pct: Math.round((count / totalV) * 100),
+              };
+            })
+          );
+        }
+
+        const rawSalesByType = Array.isArray(charts.sales_by_type)
+          ? charts.sales_by_type
+          : Array.isArray(d.sales_categories)
+            ? d.sales_categories
+            : [];
+        if (rawSalesByType.length > 0) {
+          const totalS =
+            rawSalesByType.reduce(
+              (acc, item) =>
+                acc +
+                Number(
+                  (item as Record<string, unknown>).amount ??
+                    (item as Record<string, unknown>).revenue ??
+                    0
+                ),
+              0
+            ) || 1;
+          setSalesCategories(
+            rawSalesByType.map((item, idx) => {
+              const obj = item as Record<string, unknown>;
+              const amount = Number(obj.amount ?? obj.revenue ?? 0);
+              return {
+                name: String(obj.label ?? obj.name ?? obj.type ?? ""),
+                amount,
+                percentage: Math.round((amount / totalS) * 1000) / 10,
+                color: colors[idx % colors.length],
+                sub: String(obj.sub ?? ""),
+              };
+            })
+          );
+        }
+
+        if (Array.isArray(d.visits_by_engineer)) {
+          setEngineerVisits(
+            d.visits_by_engineer.map((item, idx) => {
+              const obj = item as Record<string, unknown>;
+              return {
+                name: String(obj.engineer_name ?? obj.name ?? ""),
+                visits: Number(obj.visits_count ?? obj.visits ?? 0),
+                dealsK: Math.round(Number(obj.revenue ?? 0) / 1000),
+                color: colors[idx % colors.length],
+              };
+            })
+          );
+        }
+
+        if (Array.isArray(d.monthly_sales)) {
+          setMonthlySalesData(d.monthly_sales as MonthlySalesDatum[]);
+        }
+        if (Array.isArray(d.centers_activity)) {
+          setCentersChartData(d.centers_activity as CenterChartDatum[]);
+        }
+        if (Array.isArray(d.funnel_stages)) {
+          setFunnelStagesData(d.funnel_stages as FunnelStageDatum[]);
+        }
+        if (Array.isArray(d.payment_methods)) {
+          setPaymentMethods(d.payment_methods as PaymentMethodDatum[]);
+        }
+      })
+      .catch((err) => {
+        if (!active) return;
+        emitToast(
+          "error",
+          err instanceof ApiRequestError ? err.message : "Failed to load dashboard data."
+        );
+      });
+    return () => {
+      active = false;
+    };
+  }, [user?.role]);
+
   // Area Chart Toggle
   const [salesViewMode, setSalesViewMode] = useState<"both" | "revenue" | "collected">("both");
   const [hoveredPointIndex, setHoveredPointIndex] = useState<number | null>(null);
@@ -204,15 +258,16 @@ export default function DashboardPage() {
   const plotW = chartW - padLeft - padRight;
   const plotH = chartH - padTop - padBottom;
   const maxRevenueVal = 1000000;
+  const denomSales = Math.max(MONTHLY_SALES_DATA.length - 1, 1);
 
   const revPoints = MONTHLY_SALES_DATA.map((d, i) => {
-    const x = padLeft + (i / (MONTHLY_SALES_DATA.length - 1)) * plotW;
+    const x = padLeft + (i / denomSales) * plotW;
     const y = padTop + plotH - (d.revenue / maxRevenueVal) * plotH;
     return { x, y, ...d };
   });
 
   const colPoints = MONTHLY_SALES_DATA.map((d, i) => {
-    const x = padLeft + (i / (MONTHLY_SALES_DATA.length - 1)) * plotW;
+    const x = padLeft + (i / denomSales) * plotW;
     const y = padTop + plotH - (d.collected / maxRevenueVal) * plotH;
     return { x, y, ...d };
   });
@@ -220,19 +275,26 @@ export default function DashboardPage() {
   const revPathStr = revPoints.map((p, i) => `${i === 0 ? "M" : "L"} ${p.x} ${p.y}`).join(" ");
   const colPathStr = colPoints.map((p, i) => `${i === 0 ? "M" : "L"} ${p.x} ${p.y}`).join(" ");
 
-  const revAreaStr = `${revPathStr} L ${revPoints[revPoints.length - 1].x} ${padTop + plotH} L ${revPoints[0].x} ${padTop + plotH} Z`;
-  const colAreaStr = `${colPathStr} L ${colPoints[colPoints.length - 1].x} ${padTop + plotH} L ${colPoints[0].x} ${padTop + plotH} Z`;
+  const revAreaStr =
+    revPoints.length > 0
+      ? `${revPathStr} L ${revPoints[revPoints.length - 1].x} ${padTop + plotH} L ${revPoints[0].x} ${padTop + plotH} Z`
+      : "";
+  const colAreaStr =
+    colPoints.length > 0
+      ? `${colPathStr} L ${colPoints[colPoints.length - 1].x} ${padTop + plotH} L ${colPoints[0].x} ${padTop + plotH} Z`
+      : "";
 
   // Calculations for Donut Chart
   const totalCategoryAmount = SALES_CATEGORIES.reduce((s, c) => s + c.amount, 0);
+  const safeTotalCategoryAmount = totalCategoryAmount || 1;
   const radius = 68;
   const strokeW = 28;
   const circumference = 2 * Math.PI * radius;
 
   const donutSlices = SALES_CATEGORIES.map((cat, idx) => {
     const prevSum = SALES_CATEGORIES.slice(0, idx).reduce((sum, item) => sum + item.amount, 0);
-    const strokeDashoffset = -((prevSum / totalCategoryAmount) * circumference);
-    const strokeDasharray = `${(cat.amount / totalCategoryAmount) * circumference} ${circumference}`;
+    const strokeDashoffset = -((prevSum / safeTotalCategoryAmount) * circumference);
+    const strokeDasharray = `${(cat.amount / safeTotalCategoryAmount) * circumference} ${circumference}`;
     return { ...cat, strokeDasharray, strokeDashoffset, idx };
   });
 
@@ -249,7 +311,7 @@ export default function DashboardPage() {
   const bPlotH = barChartH - bPadT - bPadB;
   const maxCenterVal = 5;
 
-  const groupWidth = bPlotW / CENTERS_CHART_DATA.length;
+  const groupWidth = bPlotW / Math.max(CENTERS_CHART_DATA.length, 1);
   const barWidth = 11;
 
   return (
@@ -430,7 +492,7 @@ export default function DashboardPage() {
 
                 {/* X-Axis Month Labels */}
                 {MONTHLY_SALES_DATA.map((d, i) => {
-                  const x = padLeft + (i / (MONTHLY_SALES_DATA.length - 1)) * plotW;
+                  const x = padLeft + (i / denomSales) * plotW;
                   return (
                     <text
                       key={d.month}
@@ -951,7 +1013,7 @@ export default function DashboardPage() {
           <div className={styles.chartCardBody}>
             <div className={styles.funnelChartWrapper}>
               {FUNNEL_STAGES_DATA.map((stage) => {
-                const maxCount = FUNNEL_STAGES_DATA[0].count;
+                const maxCount = FUNNEL_STAGES_DATA[0]?.count || 1;
                 const barWidthPct = Math.max(12, Math.round((stage.count / maxCount) * 100));
                 return (
                   <div key={stage.name} className={styles.funnelStepRow}>

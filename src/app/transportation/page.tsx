@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import { config } from "@fortawesome/fontawesome-svg-core";
 import "@fortawesome/fontawesome-svg-core/styles.css";
 config.autoAddCss = false;
@@ -20,6 +20,13 @@ import {
   faMicrophone,
 } from "@fortawesome/free-solid-svg-icons";
 import styles from "./transportation.module.css";
+import {
+  ApiRequestError,
+  emitToast,
+  mapTripFromApi,
+  tripsService,
+} from "@/lib/api";
+import { useAsyncExport } from "@/hooks/useAsyncExport";
 
 interface RouteStop {
   location: string;
@@ -152,9 +159,31 @@ const initialTrips: TripItem[] = [
 const monthOptions = ["October 2026", "September 2026", "August 2026"];
 
 export default function TransportationPage() {
-  const [trips, setTrips] = useState<TripItem[]>(initialTrips);
+  const [trips, setTrips] = useState<TripItem[]>([]);
+  const { exporting, startExport } = useAsyncExport();
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedMonth, setSelectedMonth] = useState("all");
+
+  useEffect(() => {
+    let active = true;
+    tripsService
+      .list({ per_page: 25 })
+      .then((res) => {
+        if (!active) return;
+        const rows = Array.isArray(res.data) ? res.data : [];
+        setTrips(rows.map((t) => mapTripFromApi(t as Record<string, unknown>)));
+      })
+      .catch((err) => {
+        if (!active) return;
+        emitToast(
+          "error",
+          err instanceof ApiRequestError ? err.message : "Failed to load trips."
+        );
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -229,33 +258,28 @@ export default function TransportationPage() {
     setFormStops(updated);
   };
 
-  const handleDeleteTrip = (id: string) => {
+  const handleDeleteTrip = async (id: string) => {
     if (confirm("Are you sure you want to remove this trip?")) {
-      setTrips(trips.filter((t) => t.id !== id));
+      try {
+        await tripsService.remove(id);
+        setTrips(trips.filter((t) => t.id !== id));
+        emitToast("success", "Trip removed.");
+      } catch (err) {
+        emitToast(
+          "error",
+          err instanceof ApiRequestError ? err.message : "Failed to delete trip."
+        );
+      }
     }
   };
 
   const handleExportMonthly = () => {
-    const csvContent =
-      "data:text/csv;charset=utf-8," +
-      ["Date,Route,Total Cost,Other Expenses,Notes"]
-        .concat(
-          trips.map((t) => {
-            const routeStr = t.stops.map((s) => s.location).join(" -> ");
-            return `"${t.date}","${routeStr}","EGP ${t.totalCost}","EGP ${t.otherExpenses}","${t.notes}"`;
-          })
-        )
-        .join("\n");
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
-    link.setAttribute("download", "transportation_reimbursement.csv");
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    if (!exporting) {
+      void startExport(() => tripsService.export({ format: "xlsx" }));
+    }
   };
 
-  const handleSaveTrip = (e: React.FormEvent) => {
+  const handleSaveTrip = async (e: React.FormEvent) => {
     e.preventDefault();
 
     const formatDateStr = (dateInput: string) => {
@@ -280,35 +304,53 @@ export default function TransportationPage() {
     const othersNum =
       typeof formOtherExpenses === "number" ? formOtherExpenses : 0;
 
-    if (editingTripId) {
-      setTrips((prev) =>
-        prev.map((t) =>
-          t.id === editingTripId
-            ? {
-                ...t,
-                date: formatDateStr(formDate),
-                stops: cleanStops,
-                otherExpenses: othersNum,
-                totalCost: calculatedTotalCost,
-                notes: formNotes.trim() || "—",
-              }
-            : t
-        )
-      );
-    } else {
-      const newTrip: TripItem = {
-        id: "trip-" + Date.now(),
-        date: formatDateStr(formDate),
-        monthYear: "October 2026",
-        stops: cleanStops,
-        otherExpenses: othersNum,
-        totalCost: calculatedTotalCost,
-        notes: formNotes.trim() || "—",
-      };
-      setTrips([newTrip, ...trips]);
-    }
+    const payload = {
+      date: formDate,
+      stops: cleanStops,
+      other_expenses: othersNum,
+      total_cost: calculatedTotalCost,
+      notes: formNotes.trim(),
+    };
 
-    setIsModalOpen(false);
+    try {
+      if (editingTripId) {
+        await tripsService.update(editingTripId, payload);
+        setTrips((prev) =>
+          prev.map((t) =>
+            t.id === editingTripId
+              ? {
+                  ...t,
+                  date: formatDateStr(formDate),
+                  stops: cleanStops,
+                  otherExpenses: othersNum,
+                  totalCost: calculatedTotalCost,
+                  notes: formNotes.trim() || "—",
+                }
+              : t
+          )
+        );
+        emitToast("success", "Trip updated.");
+      } else {
+        const res = await tripsService.create(payload);
+        const newTrip: TripItem = {
+          id: String(res.data?.id ?? ""),
+          date: formatDateStr(formDate),
+          monthYear: "October 2026",
+          stops: cleanStops,
+          otherExpenses: othersNum,
+          totalCost: calculatedTotalCost,
+          notes: formNotes.trim() || "—",
+        };
+        setTrips([newTrip, ...trips]);
+        emitToast("success", "Trip created.");
+      }
+      setIsModalOpen(false);
+    } catch (err) {
+      emitToast(
+        "error",
+        err instanceof ApiRequestError ? err.message : "Failed to save trip."
+      );
+    }
   };
 
   // Filtered Trips

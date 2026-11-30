@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import { config } from "@fortawesome/fontawesome-svg-core";
 import "@fortawesome/fontawesome-svg-core/styles.css";
 config.autoAddCss = false;
@@ -17,6 +17,13 @@ import {
   faMicrophone,
 } from "@fortawesome/free-solid-svg-icons";
 import styles from "./visits.module.css";
+import {
+  ApiRequestError,
+  emitToast,
+  mapVisitFromApi,
+  visitsService,
+} from "@/lib/api";
+import VoiceRecorderButton from "../_Components/VoiceRecorderButton/VoiceRecorderButton";
 
 interface VisitItem {
   id: string;
@@ -108,7 +115,7 @@ const visitTypeList: VisitItem["visitType"][] = [
 const monthList = ["October 2026", "September 2026", "August 2026"];
 
 export default function VisitsPage() {
-  const [visits, setVisits] = useState<VisitItem[]>(initialVisits);
+  const [visits, setVisits] = useState<VisitItem[]>([]);
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedType, setSelectedType] = useState("all");
   const [selectedEngineer, setSelectedEngineer] = useState("all");
@@ -125,6 +132,28 @@ export default function VisitsPage() {
   const [formDate, setFormDate] = useState("2026-10-27");
   const [formType, setFormType] = useState<VisitItem["visitType"]>("First Time");
   const [formNotes, setFormNotes] = useState("");
+  const [notesSource, setNotesSource] = useState<"typed" | "voice">("typed");
+
+  useEffect(() => {
+    let active = true;
+    visitsService
+      .list({ per_page: 25 })
+      .then((res) => {
+        if (!active) return;
+        const rows = Array.isArray(res.data) ? res.data : [];
+        setVisits(rows.map((v, idx) => mapVisitFromApi(v as Record<string, unknown>, idx)));
+      })
+      .catch((err) => {
+        if (!active) return;
+        emitToast(
+          "error",
+          err instanceof ApiRequestError ? err.message : "Failed to load visits."
+        );
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const handleOpenAddModal = () => {
     setEditingVisitId(null);
@@ -134,6 +163,7 @@ export default function VisitsPage() {
     setFormDate("2026-10-27");
     setFormType("First Time");
     setFormNotes("");
+    setNotesSource("typed");
     setIsModalOpen(true);
   };
 
@@ -148,16 +178,26 @@ export default function VisitsPage() {
     setFormDate("2026-10-27");
     setFormType(visit.visitType);
     setFormNotes(visit.notes);
+    setNotesSource("typed");
     setIsModalOpen(true);
   };
 
-  const handleDeleteVisit = (id: string) => {
+  const handleDeleteVisit = async (id: string) => {
     if (confirm("Are you sure you want to remove this visit?")) {
-      setVisits(visits.filter((v) => v.id !== id));
+      try {
+        await visitsService.remove(id);
+        setVisits(visits.filter((v) => v.id !== id));
+        emitToast("success", "Visit removed.");
+      } catch (err) {
+        emitToast(
+          "error",
+          err instanceof ApiRequestError ? err.message : "Failed to delete visit."
+        );
+      }
     }
   };
 
-  const handleSaveVisit = (e: React.FormEvent) => {
+  const handleSaveVisit = async (e: React.FormEvent) => {
     e.preventDefault();
 
     const formatDateStr = (dateInput: string) => {
@@ -177,45 +217,65 @@ export default function VisitsPage() {
     const selectedEngObj =
       engineerList.find((e) => e.name === formEngineerName) || engineerList[0];
 
-    if (editingVisitId) {
-      setVisits((prev) =>
-        prev.map((v) =>
-          v.id === editingVisitId
-            ? {
-                ...v,
-                center: formCenter,
-                device: formDevice,
-                date: formatDateStr(formDate),
-                visitType: formType,
-                engineer: {
-                  name: selectedEngObj.raw,
-                  initials: selectedEngObj.initials,
-                  bg: selectedEngObj.bg,
-                },
-                notes: formNotes,
-              }
-            : v
-        )
-      );
-    } else {
-      const newVisit: VisitItem = {
-        id: "visit-" + Date.now(),
-        date: formatDateStr(formDate),
-        monthYear: "October 2026",
-        center: formCenter,
-        device: formDevice,
-        visitType: formType,
-        engineer: {
-          name: selectedEngObj.raw,
-          initials: selectedEngObj.initials,
-          bg: selectedEngObj.bg,
-        },
-        notes: formNotes || "Visit logged successfully.",
-      };
-      setVisits([newVisit, ...visits]);
-    }
+    const payload = {
+      center: formCenter,
+      device: formDevice,
+      visit_date: formDate,
+      visit_type: formType,
+      engineer_name: selectedEngObj.raw,
+      notes: formNotes,
+      notes_source: notesSource,
+    };
 
-    setIsModalOpen(false);
+    try {
+      if (editingVisitId) {
+        await visitsService.update(editingVisitId, payload);
+        setVisits((prev) =>
+          prev.map((v) =>
+            v.id === editingVisitId
+              ? {
+                  ...v,
+                  center: formCenter,
+                  device: formDevice,
+                  date: formatDateStr(formDate),
+                  visitType: formType,
+                  engineer: {
+                    name: selectedEngObj.raw,
+                    initials: selectedEngObj.initials,
+                    bg: selectedEngObj.bg,
+                  },
+                  notes: formNotes,
+                }
+              : v
+          )
+        );
+        emitToast("success", "Visit updated.");
+      } else {
+        const res = await visitsService.create(payload);
+        const newVisit: VisitItem = {
+          id: String(res.data?.id ?? ""),
+          date: formatDateStr(formDate),
+          monthYear: "October 2026",
+          center: formCenter,
+          device: formDevice,
+          visitType: formType,
+          engineer: {
+            name: selectedEngObj.raw,
+            initials: selectedEngObj.initials,
+            bg: selectedEngObj.bg,
+          },
+          notes: formNotes,
+        };
+        setVisits([newVisit, ...visits]);
+        emitToast("success", "Visit saved.");
+      }
+      setIsModalOpen(false);
+    } catch (err) {
+      emitToast(
+        "error",
+        err instanceof ApiRequestError ? err.message : "Failed to save visit."
+      );
+    }
   };
 
   // Filtered Visits
@@ -585,13 +645,25 @@ export default function VisitsPage() {
 
               {/* Findings & notes */}
               <div className={styles.formField} style={{ marginTop: "16px" }}>
-                <label className={styles.formLabel}>Findings & notes</label>
+                <div className="d-flex justify-content-between align-items-center mb-1">
+                  <label className={styles.formLabel}>Findings & notes</label>
+                  <VoiceRecorderButton
+                    context="visits.notes"
+                    onTranscript={(t) => {
+                      setFormNotes((prev) => (prev ? `${prev}\n${t}` : t));
+                      setNotesSource("voice");
+                    }}
+                  />
+                </div>
                 <div className={styles.notesWrapper}>
                   <textarea
                     placeholder="Error codes, parts needed, outcome..."
                     className={styles.textarea}
                     value={formNotes}
-                    onChange={(e) => setFormNotes(e.target.value)}
+                    onChange={(e) => {
+                      setFormNotes(e.target.value);
+                      setNotesSource("typed");
+                    }}
                   />
                   <FontAwesomeIcon
                     icon={faMicrophone}

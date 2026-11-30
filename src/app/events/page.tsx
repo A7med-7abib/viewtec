@@ -2,6 +2,12 @@
 
 import React, { useState, useMemo, useEffect } from "react";
 import styles from "./events.module.css";
+import {
+  ApiRequestError,
+  conferencesService,
+  emitToast,
+  mapConferenceFromApi,
+} from "@/lib/api";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faPlus,
@@ -206,8 +212,30 @@ const INITIAL_CONFERENCES: ConferenceItem[] = [
 ];
 
 export default function EventsPage() {
-  const [conferences, setConferences] =
-    useState<ConferenceItem[]>(INITIAL_CONFERENCES);
+  const [conferences, setConferences] = useState<ConferenceItem[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    conferencesService
+      .list({ per_page: 50 })
+      .then((res) => {
+        if (!active) return;
+        const rows = Array.isArray(res.data) ? res.data : [];
+        setConferences(
+          rows.map((c) => mapConferenceFromApi(c as Record<string, unknown>))
+        );
+      })
+      .catch((err) => {
+        if (!active) return;
+        emitToast(
+          "error",
+          err instanceof ApiRequestError ? err.message : "Failed to load conferences."
+        );
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Filters state
   const [searchQuery, setSearchQuery] = useState("");
@@ -302,14 +330,13 @@ export default function EventsPage() {
     setIsAddModalOpen(true);
   };
 
-  const handleSaveConference = (e: React.FormEvent) => {
+  const handleSaveConference = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!formName.trim() || !formVenue.trim()) {
       alert("Please fill in the required fields.");
       return;
     }
 
-    // Format start & end dates
     const sDate = new Date(formStartDate);
     const eDate = new Date(formEndDate);
     const startFormatted = sDate.toLocaleDateString("en-US", {
@@ -327,37 +354,60 @@ export default function EventsPage() {
         ? startFormatted
         : `${startFormatted.replace(", 2026", "")} – ${endFormatted}`;
 
-    // Collect doctors from daily plans
     const doctorsFromPlans = dailyPlans
       .map((p) => p.doctorName.trim())
       .filter((d) => d.length > 0);
     const uniqueDoctors = Array.from(new Set(doctorsFromPlans));
 
-    const newConference: ConferenceItem = {
-      id: `conf-${Date.now()}`,
+    const plansPayload = dateList.map((d, idx) => ({
+      dayNumber: d.dayNumber,
+      dateStr: d.dateStr,
+      doctorName: dailyPlans[idx]?.doctorName || "",
+      notes: dailyPlans[idx]?.notes || "",
+    }));
+
+    const payload = {
       name: formName.trim(),
-      status: "Upcoming",
       venue: formVenue.trim(),
       city: formCity,
-      doctors: uniqueDoctors.length > 0 ? uniqueDoctors : ["Dr. Amira Shawky"],
-      startDate: formStartDate,
-      endDate: formEndDate,
-      datesDisplay,
-      startTime: formStartTime,
-      endTime: formEndTime,
-      timeDisplay: `${formStartTime} – ${formEndTime}`,
-      assignedEngineers: [{ initials: "AM", bg: "#059669" }],
+      doctors: uniqueDoctors,
+      start_date: formStartDate,
+      end_date: formEndDate,
+      start_time: formStartTime,
+      end_time: formEndTime,
       notes: formGeneralNotes.trim(),
-      dailyPlans: dateList.map((d, idx) => ({
-        dayNumber: d.dayNumber,
-        dateStr: d.dateStr,
-        doctorName: dailyPlans[idx]?.doctorName || "",
-        notes: dailyPlans[idx]?.notes || "",
-      })),
+      daily_plans: plansPayload,
     };
 
-    setConferences([newConference, ...conferences]);
-    setIsAddModalOpen(false);
+    try {
+      const res = await conferencesService.create(payload);
+      const newConference: ConferenceItem = {
+        id: String(res.data?.id ?? ""),
+        name: formName.trim(),
+        status: "Upcoming",
+        venue: formVenue.trim(),
+        city: formCity,
+        doctors: uniqueDoctors,
+        startDate: formStartDate,
+        endDate: formEndDate,
+        datesDisplay,
+        startTime: formStartTime,
+        endTime: formEndTime,
+        timeDisplay: `${formStartTime} – ${formEndTime}`,
+        assignedEngineers: [],
+        notes: formGeneralNotes.trim(),
+        dailyPlans: plansPayload,
+      };
+
+      setConferences([newConference, ...conferences]);
+      setIsAddModalOpen(false);
+      emitToast("success", "Conference created.");
+    } catch (err) {
+      emitToast(
+        "error",
+        err instanceof ApiRequestError ? err.message : "Failed to save conference."
+      );
+    }
   };
 
   // Filtered conferences

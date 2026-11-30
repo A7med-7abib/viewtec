@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import { config } from "@fortawesome/fontawesome-svg-core";
 import "@fortawesome/fontawesome-svg-core/styles.css";
 config.autoAddCss = false;
@@ -18,6 +18,14 @@ import {
   faMicrophone,
 } from "@fortawesome/free-solid-svg-icons";
 import styles from "./doctors.module.css";
+import {
+  ApiRequestError,
+  doctorsService,
+  emitToast,
+  mapDoctorFromApi,
+} from "@/lib/api";
+import { useAsyncExport } from "@/hooks/useAsyncExport";
+import VoiceRecorderButton from "../_Components/VoiceRecorderButton/VoiceRecorderButton";
 
 interface WorkplaceEntry {
   name: string;
@@ -142,11 +150,33 @@ function getSpecBadgeStyle(spec: string) {
 }
 
 export default function DoctorsPage() {
-  const [doctors, setDoctors] = useState<Doctor[]>(initialDoctors);
+  const [doctors, setDoctors] = useState<Doctor[]>([]);
+  const { exporting, startExport } = useAsyncExport();
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedGov, setSelectedGov] = useState("all");
   const [selectedSpec, setSelectedSpec] = useState("all");
   const [selectedWorkplace, setSelectedWorkplace] = useState("all");
+
+  useEffect(() => {
+    let active = true;
+    doctorsService
+      .list({ per_page: 25 })
+      .then((res) => {
+        if (!active) return;
+        const rows = Array.isArray(res.data) ? res.data : [];
+        setDoctors(rows.map((d) => mapDoctorFromApi(d as Record<string, unknown>)));
+      })
+      .catch((err) => {
+        if (!active) return;
+        emitToast(
+          "error",
+          err instanceof ApiRequestError ? err.message : "Failed to load doctors."
+        );
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -243,7 +273,7 @@ export default function DoctorsPage() {
     setFormWorkplaces(updated);
   };
 
-  const handleSaveDoctor = (e: React.FormEvent) => {
+  const handleSaveDoctor = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!formName.trim()) return;
 
@@ -256,19 +286,14 @@ export default function DoctorsPage() {
       inits = words[0].slice(0, 2).toUpperCase();
     }
 
-   
-
     const cleanWorkplaces = formWorkplaces.filter((w) => w.name.trim() !== "");
     const finalWorkplaces =
       cleanWorkplaces.length > 0
         ? cleanWorkplaces
         : [{ name: "Private Clinic", days: ["Sa", "Mo"] }];
 
-    const newDoc: Doctor = {
-      id: "doc-" + Date.now(),
+    const payload = {
       name: formName.startsWith("Dr.") ? formName : `Dr. ${formName}`,
-      initials: inits,
-      
       location: derivedGovernorates || "Cairo",
       governorate: derivedGovernorates ? derivedGovernorates.split(" · ")[0] : "Cairo",
       specialization: formSpec,
@@ -277,42 +302,48 @@ export default function DoctorsPage() {
       notes: formNotes || "Recently registered doctor.",
     };
 
-    setDoctors([newDoc, ...doctors]);
-    setIsModalOpen(false);
-
-    // Reset Form
-    setFormName("");
-    setFormPhone("");
-    setFormNotes("");
-    setFormWorkplaces([{ name: "", days: [] }]);
+    try {
+      const res = await doctorsService.create(payload);
+      const createdId = String(res.data?.id ?? "");
+      const newDoc: Doctor = {
+        id: createdId,
+        initials: inits,
+        ...payload,
+      };
+      setDoctors([newDoc, ...doctors]);
+      setIsModalOpen(false);
+      setFormName("");
+      setFormPhone("");
+      setFormNotes("");
+      setFormWorkplaces([{ name: "", days: [] }]);
+      emitToast("success", "Doctor saved.");
+    } catch (err) {
+      emitToast(
+        "error",
+        err instanceof ApiRequestError ? err.message : "Failed to save doctor."
+      );
+    }
   };
 
-  const handleDeleteDoctor = (id: string) => {
+  const handleDeleteDoctor = async (id: string) => {
     if (confirm("Are you sure you want to remove this doctor?")) {
-      setDoctors(doctors.filter((d) => d.id !== id));
+      try {
+        await doctorsService.remove(id);
+        setDoctors(doctors.filter((d) => d.id !== id));
+        emitToast("success", "Doctor removed.");
+      } catch (err) {
+        emitToast(
+          "error",
+          err instanceof ApiRequestError ? err.message : "Failed to delete doctor."
+        );
+      }
     }
   };
 
   const handleExport = () => {
-    const csvContent =
-      "data:text/csv;charset=utf-8," +
-      ["Doctor,Specialization,Phone,Location,Workplaces,Notes"]
-        .concat(
-          doctors.map(
-            (d) =>
-              `"${d.name}","${d.specialization}","${d.phone}","${d.location}","${d.workplaces
-                .map((w) => `${w.name} (${w.days.join(" ")})`)
-                .join("; ")}","${d.notes}"`
-          )
-        )
-        .join("\n");
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
-    link.setAttribute("download", "doctors_data.csv");
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    if (!exporting) {
+      void startExport(() => doctorsService.export());
+    }
   };
 
   return (
@@ -693,7 +724,15 @@ export default function DoctorsPage() {
 
               {/* Notes */}
               <div className={styles.formField} style={{ marginTop: "18px" }}>
-                <label className={styles.formLabel}>Notes</label>
+                <div className="d-flex justify-content-between align-items-center mb-1">
+                  <label className={styles.formLabel}>Notes</label>
+                  <VoiceRecorderButton
+                    context="doctors.notes"
+                    onTranscript={(t) =>
+                      setFormNotes((prev) => (prev ? `${prev}\n${t}` : t))
+                    }
+                  />
+                </div>
                 <div className={styles.notesWrapper}>
                   <textarea
                     placeholder="Preferences, best visit times, decision influence..."

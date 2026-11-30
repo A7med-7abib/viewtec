@@ -1,7 +1,18 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import styles from "./funnel.module.css";
+import {
+  ApiRequestError,
+  emitToast,
+  funnelService,
+  generateIdempotencyKey,
+  mapFunnelProductFromApi,
+  mapLeadFromApi,
+  mapOpportunityFromApi,
+  opportunitiesService,
+  productsService,
+} from "@/lib/api";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faFilter,
@@ -452,164 +463,47 @@ interface SalesFunnelPageProps {
 export default function SalesFunnelPage({
   initialStage = "lead",
 }: SalesFunnelPageProps) {
-  const [leads, setLeads] = useState<LeadItem[]>(INITIAL_LEADS);
+  const [leads, setLeads] = useState<LeadItem[]>([]);
+  const [funnelProducts, setFunnelProducts] = useState<FunnelProductItem[]>([]);
   const [activeStage, setActiveStage] = useState<FunnelStage>(initialStage);
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
 
   // Opportunities list (for Interest, Consideration, Intent, Purchase, Fails)
-  const [opportunities, setOpportunities] = useState<OpportunityItem[]>(() => {
-    const list: OpportunityItem[] = [
-      // Consideration (Demo) seeds
-      {
-        id: "opp-consideration-1",
-        oppCode: "OPP-1031",
-        leadId: "lead-1",
-        customerName: "Dr. Amira Shawky",
-        initials: "AS",
-        avatarBg: "#be123c",
-        phone: "+20 101 448 9021",
-        product: "NovaVision OCT-V8",
-        assignedEngineer: "Ahmed Mahmoud",
-        followUpDate: "—",
-        stage: "consideration",
-        note: "",
-        createdAt: "Oct 27, 2026",
-        demoDate: "Demo Oct 27",
-      },
-      {
-        id: "opp-consideration-2",
-        oppCode: "OPP-1032",
-        leadId: "lead-2",
-        customerName: "Al Watany Eye Hospital",
-        initials: "AW",
-        avatarBg: "#6366f1",
-        phone: "+20 23 348 2210",
-        product: "NovaVision OCT-V8",
-        assignedEngineer: "Ahmed Mahmoud",
-        followUpDate: "—",
-        stage: "consideration",
-        note: "",
-        createdAt: "Oct 26, 2026",
-        demoDate: "Demo Oct 26",
-        contactPerson: "Dr. Nourhan Kamal",
-      },
-      {
-        id: "opp-consideration-3",
-        oppCode: "OPP-1033",
-        leadId: "lead-3",
-        customerName: "Magrabi Eye Center — Heliopolis",
-        initials: "ME",
-        avatarBg: "#be123c",
-        phone: "+20 22 417 5560",
-        product: "UltraScan Biometer",
-        assignedEngineer: "Ahmed Mahmoud",
-        followUpDate: "Nov 3",
-        stage: "consideration",
-        note: "Biometry suite for the cataract clinic.",
-        createdAt: "Oct 25, 2026",
-        contactPerson: "Dr. Amira Shawky",
-      },
-      // Intent (Negotiation) seed (media_1795985124102_443eed59.png)
-      {
-        id: "opp-intent-1",
-        oppCode: "OPP-1025",
-        leadId: "lead-4",
-        customerName: "Dr. Hossam El-Din Tarek",
-        initials: "HT",
-        avatarBg: "#059669",
-        phone: "+20 100 771 2345",
-        product: "PhacoSurg Pro X",
-        assignedEngineer: "Ahmed Mahmoud",
-        followUpDate: "Nov 10",
-        stage: "intent",
-        note: "Customer evaluating quotation QT-2026-118 for PhacoSurg Pro X.",
-        createdAt: "Oct 24, 2026",
-        dealValue: "1 x EGP 520,000",
-        expectedDate: "Expected Nov 10",
-        quotationCode: "QT-2026-118",
-      },
-      // Purchase seeds (media_1795987375212_cdc0386d.jpg)
-      {
-        id: "opp-purchase-1",
-        oppCode: "OPP-1015",
-        leadId: "lead-3",
-        customerName: "Magrabi Eye Center — Heliopolis",
-        initials: "ME",
-        avatarBg: "#be123c",
-        contactPerson: "Dr. Hossam El-Din Tarek",
-        phone: "+20 22 417 5560",
-        product: "RetinaCam Duo × 1",
-        invoiceCode: "INV-2026-0412",
-        purchaseDate: "Oct 12",
-        totalAmount: "EGP 389,000",
-        assignedEngineer: "Ahmed Mahmoud",
-        followUpDate: "—",
-        stage: "purchase",
-        purchaseStatus: "Won",
-        paymentStatus: "Paid",
-        note: "Retina suite deployment completed.",
-        createdAt: "Oct 12, 2026",
-      },
-      {
-        id: "opp-purchase-2",
-        oppCode: "OPP-1010",
-        leadId: "lead-6",
-        customerName: "Dr. Khaled El-Ansari",
-        initials: "KA",
-        avatarBg: "#059669",
-        phone: "+20 102 774 3316",
-        product: "UltraScan Biometer × 1",
-        invoiceCode: "INV-2026-0388",
-        purchaseDate: "Sep 21",
-        totalAmount: "EGP 244,000",
-        assignedEngineer: "Ahmed Mahmoud",
-        followUpDate: "—",
-        stage: "purchase",
-        purchaseStatus: "Won",
-        paymentStatus: "Partial",
-        note: "Installment plan 2 of 4 remaining.",
-        createdAt: "Sep 21, 2026",
-      },
-      // Fails seed (media_1795987388009_f1e798c2.png)
-      {
-        id: "opp-fail-1",
-        oppCode: "OPP-1018",
-        leadId: "lead-5",
-        customerName: "Dr. Tarek Mounir",
-        initials: "TM",
-        avatarBg: "#334155",
-        phone: "+20 111 208 6473",
-        product: "NovaVision OCT-V8",
-        assignedEngineer: "Ahmed Mahmoud",
-        followUpDate: "Follow-up —",
-        stage: "fails",
-        failStageFrom: "Interest",
-        failStatus: "Lost",
-        note: "Customer opted for competitor due to existing package deal.",
-        createdAt: "Oct 24, 2026",
-      },
-    ];
+  const [opportunities, setOpportunities] = useState<OpportunityItem[]>([]);
 
-    if (initialStage === "interest") {
-      list.unshift({
-        id: "opp-amira-1",
-        oppCode: "OPP-1050",
-        leadId: "lead-1",
-        customerName: "Dr. Amira Shawky",
-        initials: "AS",
-        avatarBg: "#dc2626",
-        phone: "+20 101 448 9021",
-        product: "NovaVision OCT-V8",
-        assignedEngineer: "Ahmed Mahmoud",
-        followUpDate: "—",
-        stage: "interest",
-        note: "Interested in OCT angiography features.",
-        createdAt: "Oct 27, 2026",
+  useEffect(() => {
+    let active = true;
+    Promise.all([
+      funnelService.leads({ per_page: 50 }),
+      opportunitiesService.list({ per_page: 50 }),
+      productsService.list({ per_page: 50 }),
+    ])
+      .then(([leadsRes, oppRes, prodRes]) => {
+        if (!active) return;
+        const leadRows = Array.isArray(leadsRes.data) ? leadsRes.data : [];
+        const oppRows = Array.isArray(oppRes.data) ? oppRes.data : [];
+        const prodRows = Array.isArray(prodRes.data) ? prodRes.data : [];
+        setLeads(leadRows.map((l) => mapLeadFromApi(l as Record<string, unknown>)));
+        setOpportunities(
+          oppRows.map((o, idx) => mapOpportunityFromApi(o as Record<string, unknown>, idx))
+        );
+        setFunnelProducts(
+          prodRows.map((p, idx) =>
+            mapFunnelProductFromApi(p as Record<string, unknown>, idx)
+          )
+        );
+      })
+      .catch((err) => {
+        if (!active) return;
+        emitToast(
+          "error",
+          err instanceof ApiRequestError ? err.message : "Failed to load sales funnel data."
+        );
       });
-    }
-
-    return list;
-  });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Stage Counts
   const interestOpportunities = opportunities.filter((o) => o.stage === "interest");
@@ -622,7 +516,7 @@ export default function SalesFunnelPage({
   const purchaseCount = purchaseOpportunities.length;
   const failsOpportunities = opportunities.filter((o) => o.stage === "fails");
   const failsCount = failsOpportunities.length;
-  const productsCount = INITIAL_FUNNEL_PRODUCTS.length;
+  const productsCount = funnelProducts.length;
 
   // Modals for Leads
   const [viewingLead, setViewingLead] = useState<LeadItem | null>(null);
@@ -746,7 +640,7 @@ export default function SalesFunnelPage({
   };
 
   // Confirm & Create Opportunity in Interest Stage
-  const handleConfirmInterest = (e: React.FormEvent) => {
+  const handleConfirmInterest = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!interestTargetLead) return;
 
@@ -762,52 +656,62 @@ export default function SalesFunnelPage({
 
     const cleanEngineer = assignedEngineer.replace(" (you)", "");
 
-    // 1. Create opportunity object
-    const newOpportunity: OpportunityItem = {
-      id: `opp-${Date.now()}`,
-      oppCode: `OPP-${1050 + opportunities.length}`,
-      leadId: interestTargetLead.id,
-      customerName: interestTargetLead.name,
-      initials: interestTargetLead.initials,
-      
-      phone: interestTargetLead.phone,
-      product: selectedProduct,
-      assignedEngineer: cleanEngineer,
-      followUpDate: "—",
-      stage: "interest",
-      note: customerContext.trim(),
-      createdAt: new Date().toLocaleDateString("en-US", {
-        month: "short",
-        day: "numeric",
-        year: "numeric",
-      }),
-    };
+    try {
+      const res = await opportunitiesService.create({
+        lead_id: interestTargetLead.id,
+        lead_type: interestTargetLead.type?.toLowerCase() || "doctor",
+        product: selectedProduct,
+        assigned_engineer: cleanEngineer,
+        note: customerContext.trim(),
+      });
 
-    // 2. Add transition to lead history and increment funnel count
-    const historyEntry: HistoryItem = {
-      date: newOpportunity.createdAt,
-      action: "Lead → Interest",
-      desc: `Created opportunity for ${selectedProduct}. ${customerContext.trim()}`,
-    };
+      const newOpportunity: OpportunityItem = {
+        id: String(res.data?.id ?? ""),
+        oppCode: String(res.data?.opp_code ?? `OPP-${1050 + opportunities.length}`),
+        leadId: interestTargetLead.id,
+        customerName: interestTargetLead.name,
+        initials: interestTargetLead.initials,
+        phone: interestTargetLead.phone,
+        product: selectedProduct,
+        assignedEngineer: cleanEngineer,
+        followUpDate: "—",
+        stage: "interest",
+        note: customerContext.trim(),
+        createdAt: new Date().toLocaleDateString("en-US", {
+          month: "short",
+          day: "numeric",
+          year: "numeric",
+        }),
+      };
 
-    setLeads((prev) =>
-      prev.map((l) =>
-        l.id === interestTargetLead.id
-          ? {
-              ...l,
-              funnelCount: (l.funnelCount || 0) + 1,
-              history: [historyEntry, ...(l.history || [])],
-            }
-          : l
-      )
-    );
+      const historyEntry: HistoryItem = {
+        date: newOpportunity.createdAt,
+        action: "Lead → Interest",
+        desc: `Created opportunity for ${selectedProduct}. ${customerContext.trim()}`,
+      };
 
-    // 3. Add to opportunities list
-    setOpportunities((prev) => [newOpportunity, ...prev]);
+      setLeads((prev) =>
+        prev.map((l) =>
+          l.id === interestTargetLead.id
+            ? {
+                ...l,
+                funnelCount: (l.funnelCount || 0) + 1,
+                history: [historyEntry, ...(l.history || [])],
+              }
+            : l
+        )
+      );
 
-    // 4. Close modal and navigate immediately to Interest tab
-    setInterestTargetLead(null);
-    setActiveStage("interest");
+      setOpportunities((prev) => [newOpportunity, ...prev]);
+      setInterestTargetLead(null);
+      setActiveStage("interest");
+      emitToast("success", "Opportunity created.");
+    } catch (err) {
+      emitToast(
+        "error",
+        err instanceof ApiRequestError ? err.message : "Failed to create opportunity."
+      );
+    }
   };
 
   // Open Opportunity History Modal
@@ -862,48 +766,41 @@ export default function SalesFunnelPage({
   };
 
   // Confirm Schedule Demo
-  const handleConfirmScheduleDemo = (e: React.FormEvent) => {
+  const handleConfirmScheduleDemo = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!schedulingDemoOpp) return;
 
-    setOpportunities((prev) =>
-      prev.map((o) =>
-        o.id === schedulingDemoOpp.id
-          ? {
-              ...o,
-              stage: "consideration",
-              followUpDate: demoStartDate,
-            }
-          : o
-      )
-    );
+    try {
+      await opportunitiesService.scheduleDemo(schedulingDemoOpp.id, {
+        start_date: demoStartDate,
+        start_time: demoStartTime,
+        end_date: demoEndDate,
+        demonstrated_by: demoDemonstratedBy,
+        location: demoLocation,
+        priority: demoPriority,
+        notes: demoNotes,
+      });
 
-    setLeads((prev) =>
-      prev.map((l) =>
-        l.id === schedulingDemoOpp.leadId
-          ? {
-              ...l,
-              history: [
-                {
-                  date: demoStartDate,
-                  action: "Demo Scheduled",
-                  desc: `Demo scheduled at ${demoLocation} by ${demoDemonstratedBy} on ${demoStartDate}${
-                    demoStartTime ? ` at ${demoStartTime}` : ""
-                  }. Priority: ${demoPriority}.${
-                    demoNotes ? ` Notes: ${demoNotes}` : ""
-                  }`,
-                },
-                ...(l.history || []),
-              ],
-            }
-          : l
-      )
-    );
+      setOpportunities((prev) =>
+        prev.map((o) =>
+          o.id === schedulingDemoOpp.id
+            ? {
+                ...o,
+                stage: "consideration",
+                followUpDate: demoStartDate,
+              }
+            : o
+        )
+      );
 
-    setSchedulingDemoOpp(null);
-    alert(
-      `Demo scheduled for ${schedulingDemoOpp.customerName} on ${demoStartDate}. Opportunity moved to Demo stage.`
-    );
+      setSchedulingDemoOpp(null);
+      emitToast("success", "Demo scheduled.");
+    } catch (err) {
+      emitToast(
+        "error",
+        err instanceof ApiRequestError ? err.message : "Failed to schedule demo."
+      );
+    }
   };
 
   // Open Mark as Lost Modal (media_1795976067446_b0a9023a.png)
@@ -915,7 +812,7 @@ export default function SalesFunnelPage({
   };
 
   // Confirm Mark as Lost
-  const handleConfirmMarkAsLost = (e: React.FormEvent) => {
+  const handleConfirmMarkAsLost = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!markAsLostOpp) return;
 
@@ -924,45 +821,38 @@ export default function SalesFunnelPage({
       return;
     }
 
-    setOpportunities((prev) =>
-      prev.map((o) =>
-        o.id === markAsLostOpp.id
-          ? {
-              ...o,
-              stage: "fails",
-              followUpDate: "Closed Lost",
-              failStageFrom: o.stage.charAt(0).toUpperCase() + o.stage.slice(1),
-              failStatus: "Lost",
-              note: lostNotes
-                ? `${o.note ? o.note + " | " : ""}Lost: ${lostReason} - ${lostNotes}`
-                : `${o.note ? o.note + " | " : ""}Lost: ${lostReason}`,
-            }
-          : o
-      )
-    );
+    try {
+      await opportunitiesService.markLost(markAsLostOpp.id, {
+        reason: lostReason,
+        lost_date: lostDate,
+        notes: lostNotes,
+      });
 
-    setLeads((prev) =>
-      prev.map((l) =>
-        l.id === markAsLostOpp.leadId
-          ? {
-              ...l,
-              history: [
-                {
-                  date: lostDate,
-                  action: "Opportunity Lost",
-                  desc: `Lost reason: ${lostReason}.${
-                    lostNotes ? ` Notes: ${lostNotes}` : ""
-                  }`,
-                },
-                ...(l.history || []),
-              ],
-            }
-          : l
-      )
-    );
+      setOpportunities((prev) =>
+        prev.map((o) =>
+          o.id === markAsLostOpp.id
+            ? {
+                ...o,
+                stage: "fails",
+                followUpDate: "Closed Lost",
+                failStageFrom: o.stage.charAt(0).toUpperCase() + o.stage.slice(1),
+                failStatus: "Lost",
+                note: lostNotes
+                  ? `${o.note ? o.note + " | " : ""}Lost: ${lostReason} - ${lostNotes}`
+                  : `${o.note ? o.note + " | " : ""}Lost: ${lostReason}`,
+              }
+            : o
+        )
+      );
 
-    setMarkAsLostOpp(null);
-    alert(`Opportunity for ${markAsLostOpp.customerName} marked as lost.`);
+      setMarkAsLostOpp(null);
+      emitToast("success", "Opportunity marked as lost.");
+    } catch (err) {
+      emitToast(
+        "error",
+        err instanceof ApiRequestError ? err.message : "Failed to mark opportunity as lost."
+      );
+    }
   };
 
   // Confirm Change Stage
@@ -1250,58 +1140,44 @@ export default function SalesFunnelPage({
   };
 
   // Confirm Create Invoice
-  const handleConfirmCreateInvoice = (e: React.FormEvent) => {
+  const handleConfirmCreateInvoice = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!createInvoiceOpp) return;
 
-    const today = new Date().toLocaleDateString("en-US", {
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-    });
+    try {
+      await opportunitiesService.purchase(
+        createInvoiceOpp.id,
+        {
+          payment_method: invoicePaymentMethod,
+          invoice_date: invoiceDate,
+          notes: invoiceNotes,
+        },
+        generateIdempotencyKey()
+      );
 
-    // Move to purchase stage
-    setOpportunities((prev) =>
-      prev.map((o) =>
-        o.id === createInvoiceOpp.id
-          ? {
-              ...o,
-              stage: "purchase" as const,
-              followUpDate: "Purchased",
-              note: invoiceNotes
-                ? `${o.note ? o.note + " | " : ""}Invoice generated (${invoicePaymentMethod}) - ${invoiceNotes}`
-                : `${o.note ? o.note + " | " : ""}Invoice generated (${invoicePaymentMethod})`,
-            }
-          : o
-      )
-    );
+      setOpportunities((prev) =>
+        prev.map((o) =>
+          o.id === createInvoiceOpp.id
+            ? {
+                ...o,
+                stage: "purchase" as const,
+                followUpDate: "Purchased",
+                note: invoiceNotes
+                  ? `${o.note ? o.note + " | " : ""}Invoice generated (${invoicePaymentMethod}) - ${invoiceNotes}`
+                  : `${o.note ? o.note + " | " : ""}Invoice generated (${invoicePaymentMethod})`,
+              }
+            : o
+        )
+      );
 
-    setLeads((prev) =>
-      prev.map((l) =>
-        l.id === createInvoiceOpp.leadId
-          ? {
-              ...l,
-              history: [
-                {
-                  date: today,
-                  action: "Intent → Purchase",
-                  desc: `Sales invoice generated for ${createInvoiceOpp.product} (${
-                    createInvoiceOpp.quotationCode || "QT-2026-118"
-                  }). Amount: ${createInvoiceOpp.dealValue || "EGP 520,000"}. Payment: ${invoicePaymentMethod}.${
-                    invoiceNotes ? ` Notes: ${invoiceNotes}` : ""
-                  }`,
-                },
-                ...(l.history || []),
-              ],
-            }
-          : l
-      )
-    );
-
-    alert(
-      `Invoice created for ${createInvoiceOpp.customerName}! Opportunity moved to Purchase stage.`
-    );
-    setCreateInvoiceOpp(null);
+      setCreateInvoiceOpp(null);
+      emitToast("success", "Invoice created and opportunity moved to Purchase.");
+    } catch (err) {
+      emitToast(
+        "error",
+        err instanceof ApiRequestError ? err.message : "Failed to complete purchase."
+      );
+    }
   };
 
   return (
@@ -2584,13 +2460,13 @@ export default function SalesFunnelPage({
           {/* Subheader */}
           <div className={styles.subHeaderRow}>
             <span className={styles.leadCountText}>
-              {INITIAL_FUNNEL_PRODUCTS.length} products — the catalog behind every
+              {funnelProducts.length} products — the catalog behind every
               interest and purchase
             </span>
           </div>
 
           <div className={styles.leadsGrid}>
-            {INITIAL_FUNNEL_PRODUCTS.map((prod) => (
+            {funnelProducts.map((prod) => (
               <div key={prod.id} className={styles.funnelProductCard}>
                 {/* Top Banner with Large Acronym */}
                 <div

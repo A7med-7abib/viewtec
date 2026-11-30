@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import { config } from "@fortawesome/fontawesome-svg-core";
 import "@fortawesome/fontawesome-svg-core/styles.css";
 config.autoAddCss = false;
@@ -19,6 +19,12 @@ import {
   faMicrophone,
 } from "@fortawesome/free-solid-svg-icons";
 import styles from "./demo.module.css";
+import {
+  ApiRequestError,
+  demosService,
+  emitToast,
+  mapDemoFromApi,
+} from "@/lib/api";
 
 interface DemoItem {
   id: string;
@@ -108,10 +114,31 @@ const statusOptions: DemoItem["status"][] = [
 ];
 
 export default function DemoPage() {
-  const [demos, setDemos] = useState<DemoItem[]>(initialDemos);
+  const [demos, setDemos] = useState<DemoItem[]>([]);
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedStatus, setSelectedStatus] = useState("all");
   const [selectedEngineer, setSelectedEngineer] = useState("all");
+
+  useEffect(() => {
+    let active = true;
+    demosService
+      .list({ per_page: 25 })
+      .then((res) => {
+        if (!active) return;
+        const rows = Array.isArray(res.data) ? res.data : [];
+        setDemos(rows.map((d) => mapDemoFromApi(d as Record<string, unknown>)));
+      })
+      .catch((err) => {
+        if (!active) return;
+        emitToast(
+          "error",
+          err instanceof ApiRequestError ? err.message : "Failed to load demos."
+        );
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -157,13 +184,22 @@ export default function DemoPage() {
     setIsModalOpen(true);
   };
 
-  const handleDeleteDemo = (id: string) => {
+  const handleDeleteDemo = async (id: string) => {
     if (confirm("Are you sure you want to remove this demo?")) {
-      setDemos(demos.filter((d) => d.id !== id));
+      try {
+        await demosService.remove(id);
+        setDemos(demos.filter((d) => d.id !== id));
+        emitToast("success", "Demo removed.");
+      } catch (err) {
+        emitToast(
+          "error",
+          err instanceof ApiRequestError ? err.message : "Failed to delete demo."
+        );
+      }
     }
   };
 
-  const handleSaveDemo = (e: React.FormEvent) => {
+  const handleSaveDemo = async (e: React.FormEvent) => {
     e.preventDefault();
 
     const formatDateStr = (dateInput: string) => {
@@ -180,43 +216,65 @@ export default function DemoPage() {
       }
     };
 
-    if (editingDemoId) {
-      setDemos((prev) =>
-        prev.map((d) =>
-          d.id === editingDemoId
-            ? {
-                ...d,
-                center: formCenter,
-                doctor: formDoctor === "— None —" ? "" : formDoctor,
-                engineer: formEngineer,
-                product: formProduct,
-                startDate: formatDateStr(formStartDate),
-                startTime: formTime,
-                endDate: formatDateStr(formEndDate),
-                status: formStatus,
-                notes: formNotes,
-              }
-            : d
-        )
-      );
-    } else {
-      const newDemo: DemoItem = {
-        id: "demo-" + Date.now(),
-        center: formCenter,
-        doctor: formDoctor === "— None —" ? "" : formDoctor,
-        engineer: formEngineer,
-        salesman: formEngineer || "Dina Samir",
-        product: formProduct,
-        startDate: formatDateStr(formStartDate),
-        startTime: formTime,
-        endDate: formatDateStr(formEndDate),
-        status: formStatus,
-        notes: formNotes || "Preparation underway.",
-      };
-      setDemos([newDemo, ...demos]);
-    }
+    const payload = {
+      center: formCenter,
+      doctor: formDoctor === "— None —" ? null : formDoctor,
+      engineer: formEngineer,
+      product: formProduct,
+      start_date: formStartDate,
+      start_time: formTime,
+      end_date: formEndDate,
+      status: formStatus,
+      notes: formNotes,
+    };
 
-    setIsModalOpen(false);
+    try {
+      if (editingDemoId) {
+        await demosService.update(editingDemoId, payload);
+        setDemos((prev) =>
+          prev.map((d) =>
+            d.id === editingDemoId
+              ? {
+                  ...d,
+                  center: formCenter,
+                  doctor: formDoctor === "— None —" ? "" : formDoctor,
+                  engineer: formEngineer,
+                  product: formProduct,
+                  startDate: formatDateStr(formStartDate),
+                  startTime: formTime,
+                  endDate: formatDateStr(formEndDate),
+                  status: formStatus,
+                  notes: formNotes,
+                }
+              : d
+          )
+        );
+        emitToast("success", "Demo updated.");
+      } else {
+        const res = await demosService.create(payload);
+        const newDemo: DemoItem = {
+          id: String(res.data?.id ?? ""),
+          center: formCenter,
+          doctor: formDoctor === "— None —" ? "" : formDoctor,
+          engineer: formEngineer,
+          salesman: formEngineer,
+          product: formProduct,
+          startDate: formatDateStr(formStartDate),
+          startTime: formTime,
+          endDate: formatDateStr(formEndDate),
+          status: formStatus,
+          notes: formNotes,
+        };
+        setDemos([newDemo, ...demos]);
+        emitToast("success", "Demo scheduled.");
+      }
+      setIsModalOpen(false);
+    } catch (err) {
+      emitToast(
+        "error",
+        err instanceof ApiRequestError ? err.message : "Failed to save demo."
+      );
+    }
   };
 
   // Filtered Demos

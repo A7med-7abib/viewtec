@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import { config } from "@fortawesome/fontawesome-svg-core";
 import "@fortawesome/fontawesome-svg-core/styles.css";
 config.autoAddCss = false;
@@ -17,6 +17,12 @@ import {
   faMicrophone,
 } from "@fortawesome/free-solid-svg-icons";
 import styles from "./calendar.module.css";
+import {
+  ApiRequestError,
+  emitToast,
+  mapTaskFromApi,
+  tasksService,
+} from "@/lib/api";
 
 interface CalendarTask {
   id: string;
@@ -140,10 +146,31 @@ const timeSlots = [
 ];
 
 export default function CalendarPage() {
-  const [tasks, setTasks] = useState<CalendarTask[]>(initialTasks);
+  const [tasks, setTasks] = useState<CalendarTask[]>([]);
   const [selectedStatus, setSelectedStatus] = useState("all");
   const [searchTerm, setSearchTerm] = useState("");
   const [weekOffset, setWeekOffset] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    tasksService
+      .list({ per_page: 50 })
+      .then((res) => {
+        if (!active) return;
+        const rows = Array.isArray(res.data) ? res.data : [];
+        setTasks(rows.map((t) => mapTaskFromApi(t as Record<string, unknown>)));
+      })
+      .catch((err) => {
+        if (!active) return;
+        emitToast(
+          "error",
+          err instanceof ApiRequestError ? err.message : "Failed to load tasks."
+        );
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -186,11 +213,25 @@ export default function CalendarPage() {
     return `${formatShort(sunday)} – ${formatShort(saturday)}, ${saturday.getFullYear()}`;
   }, [weekOffset]);
 
-  const handleToggleTask = (id: string, e: React.MouseEvent) => {
+  const handleToggleTask = async (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
-    setTasks((prev) =>
-      prev.map((t) => (t.id === id ? { ...t, completed: !t.completed } : t))
-    );
+    const target = tasks.find((t) => t.id === id);
+    if (!target) return;
+    try {
+      if (!target.completed) {
+        await tasksService.complete(id);
+      } else {
+        await tasksService.update(id, { completed: false });
+      }
+      setTasks((prev) =>
+        prev.map((t) => (t.id === id ? { ...t, completed: !t.completed } : t))
+      );
+    } catch (err) {
+      emitToast(
+        "error",
+        err instanceof ApiRequestError ? err.message : "Failed to update task."
+      );
+    }
   };
 
   const handleOpenAddModal = () => {
@@ -215,10 +256,19 @@ export default function CalendarPage() {
     setIsModalOpen(true);
   };
 
-  const handleDeleteTask = () => {
+  const handleDeleteTask = async () => {
     if (editingTaskId) {
-      setTasks((prev) => prev.filter((t) => t.id !== editingTaskId));
-      setIsModalOpen(false);
+      try {
+        await tasksService.remove(editingTaskId);
+        setTasks((prev) => prev.filter((t) => t.id !== editingTaskId));
+        setIsModalOpen(false);
+        emitToast("success", "Task deleted.");
+      } catch (err) {
+        emitToast(
+          "error",
+          err instanceof ApiRequestError ? err.message : "Failed to delete task."
+        );
+      }
     }
   };
 
@@ -229,54 +279,72 @@ export default function CalendarPage() {
     return hours + minutes / 60;
   };
 
-  const handleSaveTask = (e: React.FormEvent) => {
+  const handleSaveTask = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!formNote.trim()) return;
 
     const startDec = parseTimeToDecimal(formStartTime);
     const endDec = parseTimeToDecimal(formEndTime);
 
-    // Calculate day index based on local date
     const d = new Date(formDate + "T00:00:00");
     const dayIdx = isNaN(d.getDay()) ? 2 : d.getDay();
 
-    if (editingTaskId) {
-      setTasks((prev) =>
-        prev.map((t) =>
-          t.id === editingTaskId
-            ? {
-                ...t,
-                dayIndex: dayIdx,
-                dateStr: formDate,
-                title: formNote.trim(),
-                location: formCenter.trim() || "Local Center",
-                startTime: formStartTime,
-                endTime: formEndTime,
-                startHourDecimal: Math.max(8, startDec),
-                endHourDecimal: Math.max(startDec + 0.5, endDec),
-                priority: formPriority,
-              }
-            : t
-        )
-      );
-    } else {
-      const newTask: CalendarTask = {
-        id: "task-" + Date.now(),
-        dayIndex: dayIdx,
-        dateStr: formDate,
-        title: formNote.trim(),
-        location: formCenter.trim() || "Local Center",
-        startTime: formStartTime,
-        endTime: formEndTime,
-        startHourDecimal: Math.max(8, startDec),
-        endHourDecimal: Math.max(startDec + 0.5, endDec),
-        priority: formPriority,
-        completed: false,
-      };
+    const payload = {
+      title: formNote.trim(),
+      date: formDate,
+      start_time: formStartTime,
+      end_time: formEndTime,
+      location: formCenter.trim(),
+      priority: formPriority,
+    };
 
-      setTasks([...tasks, newTask]);
+    try {
+      if (editingTaskId) {
+        await tasksService.update(editingTaskId, payload);
+        setTasks((prev) =>
+          prev.map((t) =>
+            t.id === editingTaskId
+              ? {
+                  ...t,
+                  dayIndex: dayIdx,
+                  dateStr: formDate,
+                  title: formNote.trim(),
+                  location: formCenter.trim() || "Local Center",
+                  startTime: formStartTime,
+                  endTime: formEndTime,
+                  startHourDecimal: Math.max(8, startDec),
+                  endHourDecimal: Math.max(startDec + 0.5, endDec),
+                  priority: formPriority,
+                }
+              : t
+          )
+        );
+        emitToast("success", "Task updated.");
+      } else {
+        const res = await tasksService.create(payload);
+        const newTask: CalendarTask = {
+          id: String(res.data?.id ?? ""),
+          dayIndex: dayIdx,
+          dateStr: formDate,
+          title: formNote.trim(),
+          location: formCenter.trim() || "Local Center",
+          startTime: formStartTime,
+          endTime: formEndTime,
+          startHourDecimal: Math.max(8, startDec),
+          endHourDecimal: Math.max(startDec + 0.5, endDec),
+          priority: formPriority,
+          completed: false,
+        };
+        setTasks([...tasks, newTask]);
+        emitToast("success", "Task created.");
+      }
+      setIsModalOpen(false);
+    } catch (err) {
+      emitToast(
+        "error",
+        err instanceof ApiRequestError ? err.message : "Failed to save task."
+      );
     }
-    setIsModalOpen(false);
   };
 
   // Filtered Tasks

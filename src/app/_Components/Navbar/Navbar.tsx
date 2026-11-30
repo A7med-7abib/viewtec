@@ -20,7 +20,15 @@ import {
   faBars,
   faXmark,
   faUsers,
+  faShieldHalved,
+  faRightFromBracket,
+  faRightToBracket,
+  faBell,
+  faGlobe,
 } from "@fortawesome/free-solid-svg-icons";
+import { useAuth } from "@/context/AuthContext";
+
+const AUTH_ROUTES = ["/login", "/forgot-password", "/reset-password", "/change-password"];
 
 const menuItems = [
   { title: "Dashboard", path: "/", icon: faGaugeHigh },
@@ -40,6 +48,11 @@ const menuItems = [
 export default function Navbar() {
   const pathname = usePathname();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const { user, backendOffline, locale, changeLocale, unreadCount, logout } = useAuth();
+
+  if (AUTH_ROUTES.some((route) => pathname?.startsWith(route))) {
+    return null;
+  }
 
   const toggleMobileMenu = () => {
     setMobileMenuOpen(!mobileMenuOpen);
@@ -117,7 +130,72 @@ export default function Navbar() {
               </Link>
             );
           })}
+          {user?.role === "admin" && (
+            <Link
+              href="/admin"
+              className={`${styles.menuItem} ${pathname.startsWith("/admin") ? styles.active : ""}`}
+              onClick={closeMobileMenu}
+            >
+              <FontAwesomeIcon icon={faShieldHalved} />
+              <span>Admin Panel</span>
+            </Link>
+          )}
         </nav>
+
+        <div className="mt-auto pt-3 border-top px-2 d-flex flex-column gap-2">
+          {backendOffline && (
+            <div className="badge bg-warning text-dark text-wrap py-2">
+              Backend Offline
+            </div>
+          )}
+
+          <div className="d-flex align-items-center justify-content-between gap-2">
+            <button
+              type="button"
+              className="btn btn-sm btn-outline-secondary d-flex align-items-center gap-1"
+              onClick={() => void changeLocale(locale === "en" ? "ar" : "en")}
+              title="Toggle language"
+            >
+              <FontAwesomeIcon icon={faGlobe} />
+              <span>{locale.toUpperCase()}</span>
+            </button>
+
+            {unreadCount > 0 && (
+              <span className="badge bg-danger rounded-pill d-flex align-items-center gap-1">
+                <FontAwesomeIcon icon={faBell} />
+                {unreadCount}
+              </span>
+            )}
+          </div>
+
+          {user ? (
+            <div className="d-flex align-items-center justify-content-between gap-2 pt-1">
+              <div className="text-truncate small">
+                <div className="fw-semibold text-truncate">{user.name}</div>
+                <div className="text-muted text-capitalize" style={{ fontSize: "0.75rem" }}>
+                  {user.role}
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn btn-sm btn-outline-danger"
+                onClick={() => void logout()}
+                title="Sign Out"
+              >
+                <FontAwesomeIcon icon={faRightFromBracket} />
+              </button>
+            </div>
+          ) : (
+            <Link
+              href="/login"
+              className="btn btn-sm btn-success w-100 d-flex align-items-center justify-content-center gap-2"
+              onClick={closeMobileMenu}
+            >
+              <FontAwesomeIcon icon={faRightToBracket} />
+              <span>Sign In</span>
+            </Link>
+          )}
+        </div>
       </aside>
     </>
   );
