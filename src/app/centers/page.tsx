@@ -486,10 +486,7 @@ export default function CentersPage() {
       <div className={styles.pageHeader}>
         <div className={styles.headerLeft}>
           <h1 className={styles.pageTitle}>Center / Hospital Data</h1>
-          <p className={styles.pageSubtitle}>
-            Everything about the accounts you serve — contacts, installed
-            products, competitors and notes.
-          </p>
+          
         </div>
 
         <div className={styles.headerActions}>
@@ -1211,7 +1208,7 @@ export default function CentersPage() {
                         Add staff member
                       </div>
                       <div className={styles.staffSubtitle}>
-                        Position and department define the person's role
+                        Position and department define the person is role
                         inside this center.
                       </div>
                     </div>
@@ -1316,7 +1313,7 @@ export default function CentersPage() {
                   {staffList.length === 0 ? (
                     <div className={styles.emptyStaffBox}>
                       No staff members added yet — fill the form above, then
-                      press "Add to staff list".
+                      press &quot; Add to staff list &quot;.
                     </div>
                   ) : (
                     <div className={styles.staffItemsTable}>

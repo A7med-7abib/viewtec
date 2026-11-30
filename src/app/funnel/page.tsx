@@ -697,12 +697,12 @@ export default function SalesFunnelPage({
   const [outcomeKeepIn, setOutcomeKeepIn] = useState("Keep in Demo");
 
   // Create Invoice Modal (Intent Stage)
-  const [createInvoiceOpp, setCreateInvoiceOpp] =
+  const [, setCreateInvoiceOpp] =
     useState<OpportunityItem | null>(null);
-  const [invoicePaymentMethod, setInvoicePaymentMethod] =
+  const [, setInvoicePaymentMethod] =
     useState<"Installments" | "Cash" | "Trade-in">("Installments");
-  const [invoiceDate, setInvoiceDate] = useState("2026-10-27");
-  const [invoiceNotes, setInvoiceNotes] = useState("");
+  const [, setInvoiceDate] = useState("2026-10-27");
+  const [, setInvoiceNotes] = useState("");
 
   // View Invoice Modal (Purchase Stage)
   const [viewingInvoiceOpp, setViewingInvoiceOpp] =
@@ -1250,59 +1250,6 @@ export default function SalesFunnelPage({
   };
 
   // Confirm Create Invoice
-  const handleConfirmCreateInvoice = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!createInvoiceOpp) return;
-
-    const today = new Date().toLocaleDateString("en-US", {
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-    });
-
-    // Move to purchase stage
-    setOpportunities((prev) =>
-      prev.map((o) =>
-        o.id === createInvoiceOpp.id
-          ? {
-              ...o,
-              stage: "purchase" as const,
-              followUpDate: "Purchased",
-              note: invoiceNotes
-                ? `${o.note ? o.note + " | " : ""}Invoice generated (${invoicePaymentMethod}) - ${invoiceNotes}`
-                : `${o.note ? o.note + " | " : ""}Invoice generated (${invoicePaymentMethod})`,
-            }
-          : o
-      )
-    );
-
-    setLeads((prev) =>
-      prev.map((l) =>
-        l.id === createInvoiceOpp.leadId
-          ? {
-              ...l,
-              history: [
-                {
-                  date: today,
-                  action: "Intent → Purchase",
-                  desc: `Sales invoice generated for ${createInvoiceOpp.product} (${
-                    createInvoiceOpp.quotationCode || "QT-2026-118"
-                  }). Amount: ${createInvoiceOpp.dealValue || "EGP 520,000"}. Payment: ${invoicePaymentMethod}.${
-                    invoiceNotes ? ` Notes: ${invoiceNotes}` : ""
-                  }`,
-                },
-                ...(l.history || []),
-              ],
-            }
-          : l
-      )
-    );
-
-    alert(
-      `Invoice created for ${createInvoiceOpp.customerName}! Opportunity moved to Purchase stage.`
-    );
-    setCreateInvoiceOpp(null);
-  };
 
   return (
     <div className={styles.container}>
@@ -1310,12 +1257,7 @@ export default function SalesFunnelPage({
       <div className={styles.pageHeader}>
         <div className={styles.headerLeft}>
           <h1 className={styles.pageTitle}>Sales Funnel</h1>
-          <p className={styles.pageSubtitle}>
-            Leads come straight from Doctor Data and Center / Hospital Data —
-            every interest travels its own stages: Interest → Consideration →
-            Demo (optional) → Intent / Negotiation → Purchase or Fail, with the
-            full interaction history preserved.
-          </p>
+          
         </div>
         <div className={styles.autoGenBanner}>
           Leads auto-generated from the CRM database

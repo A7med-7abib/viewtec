@@ -30,11 +30,7 @@
   margin: 0;
 }
 
-.pageSubtitle {
-  font-size: 13.5px;
-  color: #64748b;
-  margin: 0;
-}
+
 
 .headerActions {
   display: flex;
@@ -300,7 +296,7 @@
   line-height: 1.4;
   max-width: 260px;
   display: -webkit-box;
-  -webkit-line-clamp: 2;
+ 
   -webkit-box-orient: vertical;
   overflow: hidden;
 }

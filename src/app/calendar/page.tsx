@@ -116,15 +116,6 @@ const initialTasks: CalendarTask[] = [
   },
 ];
 
-const daysOfWeek = [
-  { name: "SUN", number: 25, isToday: false },
-  { name: "MON", number: 26, isToday: false },
-  { name: "TUE", number: 27, isToday: true },
-  { name: "WED", number: 28, isToday: false },
-  { name: "THU", number: 29, isToday: false },
-  { name: "FRI", number: 30, isToday: false },
-  { name: "SAT", number: 31, isToday: false },
-];
 
 const timeSlots = [
   "8 AM",
@@ -336,10 +327,6 @@ export default function CalendarPage() {
       <div className={styles.pageHeader}>
         <div className={styles.headerLeft}>
           <h1 className={styles.pageTitle}>Weekly Plan</h1>
-          <p className={styles.pageSubtitle}>
-            Organize visits, demos and events — week of Oct 25 – Oct 31, 2026 —
-            your schedule.
-          </p>
         </div>
 
         <div className={styles.headerActions}>

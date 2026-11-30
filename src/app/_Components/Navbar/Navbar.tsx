@@ -81,9 +81,9 @@ export default function Navbar() {
       <aside className={`${styles.sidebar} ${mobileMenuOpen ? styles.sidebarOpen : ""}`}>
         <div className={styles.logoContainer}>
           <Image
-            src="/Logo.svg"
+            src="/Logo.png"
             alt="Logo"
-            width={130}
+            width={140}
             height={144}
             priority
             style={{ width: "auto", height: "auto", maxWidth: "100%" }}
@@ -104,7 +104,8 @@ export default function Navbar() {
             const active =
               pathname === item.path ||
               (item.path === "/products" && pathname === "/product") ||
-              (item.path === "/funnel" && pathname.startsWith("/funnel"));
+              (item.path === "/funnel" && pathname.startsWith("/funnel")) ||
+              (item.path === "/team" && pathname.startsWith("/team"));
             return (
               <Link
                 key={item.path}

@@ -180,7 +180,7 @@ export default function ProductsPage() {
   const [selectedSpecialization, setSelectedSpecialization] = useState(
     "All specializations",
   );
-  const [selectedStatus, setSelectedStatus] = useState("All statuses");
+  const [selectedStatus] = useState("All statuses");
 
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -339,9 +339,7 @@ export default function ProductsPage() {
       <div className={styles.pageHeader}>
         <div className={styles.headerLeft}>
           <h1 className={styles.pageTitle}>Products</h1>
-          <p className={styles.pageSubtitle}>
-            Company product catalog across ophthalmic specializations.
-          </p>
+          
         </div>
         <button
           className={styles.addProductBtn}

@@ -262,10 +262,7 @@ export default function DemoPage() {
       <div className={styles.pageHeader}>
         <div className={styles.headerLeft}>
           <h1 className={styles.pageTitle}>Demos</h1>
-          <p className={styles.pageSubtitle}>
-            Track every device demonstration from request to outcome — with start
-            and end dates for multi-day demos.
-          </p>
+          
         </div>
 
         <div className={styles.headerActions}>

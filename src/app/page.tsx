@@ -8,7 +8,6 @@ import {
   faSackDollar,
   faWrench,
   faHospital,
-  faChartLine,
   faCalendarDays,
   faArrowRight,
   faMoneyBill,
@@ -258,12 +257,10 @@ export default function DashboardPage() {
       <div className={styles.pageHeader}>
         <div className={styles.headerLeft}>
           <h1 className={styles.pageTitle}>
-            <FontAwesomeIcon icon={faChartLine} style={{ marginRight: "10px", color: "#059669" }} />
-            Executive Analytics Dashboard
+            
+            Dashboard
           </h1>
-          <p className={styles.pageSubtitle}>
-            Live charts for medical device sales, field visits, and eye center performance.
-          </p>
+        
         </div>
         <div className={styles.headerActions}>
           <div className={styles.datePill}>

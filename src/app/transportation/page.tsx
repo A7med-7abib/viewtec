@@ -333,10 +333,7 @@ export default function TransportationPage() {
       <div className={styles.pageHeader}>
         <div className={styles.headerLeft}>
           <h1 className={styles.pageTitle}>Transportation</h1>
-          <p className={styles.pageSubtitle}>
-            Daily travel costs between locations — log every trip and submit
-            monthly for reimbursement.
-          </p>
+         
         </div>
 
         <div className={styles.headerActions}>
