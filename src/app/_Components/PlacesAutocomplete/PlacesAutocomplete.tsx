@@ -27,7 +27,6 @@ export default function PlacesAutocomplete({
 
   useEffect(() => {
     if (!enabled || value.trim().length < 3) {
-      setResults([]);
       return;
     }
     const timer = setTimeout(async () => {
@@ -65,7 +64,11 @@ export default function PlacesAutocomplete({
         type="text"
         className={className}
         value={value}
-        onChange={(e) => onChange(e.target.value)}
+        onChange={(e) => {
+          const next = e.target.value;
+          onChange(next);
+          if (next.trim().length < 3) setResults([]);
+        }}
         placeholder={placeholder}
         onBlur={() => setTimeout(() => setOpen(false), 180)}
       />

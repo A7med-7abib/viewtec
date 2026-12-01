@@ -64,12 +64,40 @@ export default function AdminPage() {
 
   useEffect(() => {
     if (user?.role !== "admin") return;
+    let active = true;
     if (activeTab === "users") {
-      void loadUsers();
+      adminUsersService
+        .list({ per_page: 50 })
+        .then((res) => {
+          if (active) setUsers(res.data ?? []);
+        })
+        .catch((err) => {
+          if (active && err instanceof ApiRequestError && !err.isNetworkError) {
+            emitToast("error", err.message);
+          }
+        })
+        .finally(() => {
+          if (active) setLoading(false);
+        });
     } else {
-      void loadTrash(trashType);
+      adminTrashService
+        .list(trashType)
+        .then((res) => {
+          if (active) setTrashItems(res.data ?? []);
+        })
+        .catch((err) => {
+          if (active && err instanceof ApiRequestError && !err.isNetworkError) {
+            emitToast("error", err.message);
+          }
+        })
+        .finally(() => {
+          if (active) setLoading(false);
+        });
     }
-  }, [activeTab, loadTrash, loadUsers, trashType, user?.role]);
+    return () => {
+      active = false;
+    };
+  }, [activeTab, trashType, user?.role]);
 
   if (user && user.role !== "admin") {
     return (

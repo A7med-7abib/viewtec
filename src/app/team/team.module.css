@@ -30,11 +30,7 @@
   margin: 0;
 }
 
-.pageSubtitle {
-  font-size: 13.5px;
-  color: #64748b;
-  margin: 0;
-}
+
 
 .headerActions {
   display: flex;
@@ -84,64 +80,6 @@
   border-color: #047857;
 }
 
-/* ================= ADMIN MODE BANNER ================= */
-.adminBanner {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 16px;
-  padding: 14px 18px;
-  background-color: #f0fdf4;
-  border: 1px solid #bbf7d0;
-  border-radius: 12px;
-}
-
-.bannerLeft {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-}
-
-.shieldIconCircle {
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  background-color: #059669;
-  color: #ffffff;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 16px;
-  flex-shrink: 0;
-}
-
-.bannerText {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.bannerTitle {
-  font-size: 13.5px;
-  font-weight: 700;
-  color: #065f46;
-}
-
-.bannerDesc {
-  font-size: 12px;
-  color: #047857;
-}
-
-.accessBadge {
-  font-size: 12px;
-  font-weight: 600;
-  padding: 4px 12px;
-  border-radius: 999px;
-  background-color: #ecfdf5;
-  color: #059669;
-  border: 1px solid #a7f3d0;
-  white-space: nowrap;
-}
 
 /* ================= FILTER BAR ================= */
 .filterBar {
@@ -223,13 +161,7 @@
   border-color: #059669;
 }
 
-.selectChevron {
-  position: absolute;
-  right: 12px;
-  color: #94a3b8;
-  font-size: 11px;
-  pointer-events: none;
-}
+
 
 /* ================= TABLE CARD ================= */
 .tableCard {
@@ -359,6 +291,7 @@
   align-items: center;
   justify-content: center;
   transition: all 0.15s ease;
+  text-decoration: none;
 }
 
 .actionBtn:hover {

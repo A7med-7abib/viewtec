@@ -294,16 +294,25 @@ export default function EventsPage() {
     return list;
   }, [formStartDate, daysDifference]);
 
-  // Adjust daily plans array whenever days difference changes
-  useEffect(() => {
+  // Adjust daily plans array to match a new day count
+  const adjustDailyPlans = (newDayCount: number) => {
     setDailyPlans((prev) => {
       const updated: { doctorName: string; notes: string }[] = [];
-      for (let i = 0; i < daysDifference; i++) {
+      for (let i = 0; i < newDayCount; i++) {
         updated.push(prev[i] || { doctorName: "", notes: "" });
       }
       return updated;
     });
-  }, [daysDifference]);
+  };
+
+  // Helper: compute day count from two date strings
+  const computeDayCount = (start: string, end: string) => {
+    const s = new Date(start);
+    const e = new Date(end);
+    if (isNaN(s.getTime()) || isNaN(e.getTime())) return 1;
+    const diffDays = Math.round((e.getTime() - s.getTime()) / (1000 * 60 * 60 * 24)) + 1;
+    return diffDays > 0 ? diffDays : 1;
+  };
 
   const updateDailyPlan = (
     index: number,
@@ -450,10 +459,7 @@ export default function EventsPage() {
       <div className={styles.pageHeader}>
         <div className={styles.headerLeft}>
           <h1 className={styles.pageTitle}>Conferences & Events</h1>
-          <p className={styles.pageSubtitle}>
-            Shared module — medical conferences, exhibitions, workshops and
-            training across Egypt.
-          </p>
+       
         </div>
 
         <button
@@ -739,9 +745,11 @@ export default function EventsPage() {
                     onChange={(e) => {
                       const newStart = e.target.value;
                       setFormStartDate(newStart);
+                      const effectiveEnd = formEndDate < newStart ? newStart : formEndDate;
                       if (formEndDate < newStart) {
                         setFormEndDate(newStart);
                       }
+                      adjustDailyPlans(computeDayCount(newStart, effectiveEnd));
                     }}
                   />
                 </div>
@@ -758,11 +766,13 @@ export default function EventsPage() {
                     value={formEndDate}
                     onChange={(e) => {
                       const newEnd = e.target.value;
+                      const effectiveEnd = newEnd < formStartDate ? formStartDate : newEnd;
                       if (newEnd < formStartDate) {
                         setFormEndDate(formStartDate);
                       } else {
                         setFormEndDate(newEnd);
                       }
+                      adjustDailyPlans(computeDayCount(formStartDate, effectiveEnd));
                     }}
                   />
                   <span className={styles.fieldHelperText}>

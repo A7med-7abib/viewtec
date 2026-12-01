@@ -323,10 +323,7 @@ export default function VisitsPage() {
       <div className={styles.pageHeader}>
         <div className={styles.headerLeft}>
           <h1 className={styles.pageTitle}>Visits</h1>
-          <p className={styles.pageSubtitle}>
-            Record first visits, follow-ups, device checks, collections and demos
-            for every account in the field.
-          </p>
+         
         </div>
 
         <div className={styles.headerActions}>

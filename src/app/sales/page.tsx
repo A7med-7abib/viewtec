@@ -698,9 +698,7 @@ export default function SalesPage() {
       <div className={styles.pageHeader}>
         <div className={styles.headerLeft}>
           <h1 className={styles.pageTitle}>Sales &amp; Payments</h1>
-          <p className={styles.pageSubtitle}>
-            Devices, consumables and maintenance deals — collected by cash, trade-in or installments.
-          </p>
+          
         </div>
         <div className={styles.headerActions}>
           <button className={styles.exportBtn} onClick={handleExportCSV}>
@@ -813,11 +811,7 @@ export default function SalesPage() {
 
                   <td className={styles.td}>
                     <div className={styles.doctorCell}>
-                      {deal.doctorInitials && (
-                        <div className={styles.doctorAvatar} style={{ backgroundColor: deal.doctorBg }}>
-                          {deal.doctorInitials}
-                        </div>
-                      )}
+                      
                       <span className={styles.doctorName}>{deal.doctor || "—"}</span>
                     </div>
                   </td>

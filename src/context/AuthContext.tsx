@@ -123,14 +123,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         ? (localStorage.getItem("viewtec_locale") as "en" | "ar" | null)
         : null;
     if (savedLocale === "ar" || savedLocale === "en") {
-      setLocaleState(savedLocale);
       setApiLocale(savedLocale);
       if (typeof document !== "undefined") {
         document.documentElement.lang = savedLocale;
         document.documentElement.dir = savedLocale === "ar" ? "rtl" : "ltr";
       }
+      queueMicrotask(() => setLocaleState(savedLocale));
     }
-    void refreshAuth();
+    queueMicrotask(() => {
+      void refreshAuth();
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

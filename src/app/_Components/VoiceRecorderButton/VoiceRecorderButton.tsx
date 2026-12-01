@@ -47,35 +47,38 @@ export default function VoiceRecorderButton({
   }, []);
 
   const pollTranscription = useCallback(
-    async (ulid: string) => {
-      try {
-        const res = await voiceService.getStatus(ulid);
-        const result = res.data;
-        if (result.status === "completed") {
-          setProcessing(false);
-          if (result.transcript) {
-            onTranscript(result.transcript);
+    (initialUlid: string) => {
+      const check = async (ulid: string) => {
+        try {
+          const res = await voiceService.getStatus(ulid);
+          const result = res.data;
+          if (result.status === "completed") {
+            setProcessing(false);
+            if (result.transcript) {
+              onTranscript(result.transcript);
+            }
+            return;
           }
-          return;
-        }
-        if (result.status === "failed") {
+          if (result.status === "failed") {
+            setProcessing(false);
+            const msg = result.error || "Voice transcription failed.";
+            setError(msg);
+            emitToast("error", msg);
+            return;
+          }
+          pollTimerRef.current = setTimeout(() => {
+            void check(ulid);
+          }, 2500);
+        } catch (err) {
           setProcessing(false);
-          const msg = result.error || "Voice transcription failed.";
+          const msg =
+            err instanceof ApiRequestError
+              ? err.message
+              : "Failed to check transcription status.";
           setError(msg);
-          emitToast("error", msg);
-          return;
         }
-        pollTimerRef.current = setTimeout(() => {
-          void pollTranscription(ulid);
-        }, 2500);
-      } catch (err) {
-        setProcessing(false);
-        const msg =
-          err instanceof ApiRequestError
-            ? err.message
-            : "Failed to check transcription status.";
-        setError(msg);
-      }
+      };
+      void check(initialUlid);
     },
     [onTranscript]
   );

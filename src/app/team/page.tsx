@@ -3,6 +3,7 @@
 import React, { useState, useMemo, useEffect } from "react";
 import { config } from "@fortawesome/fontawesome-svg-core";
 import "@fortawesome/fontawesome-svg-core/styles.css";
+import Link from "next/link";
 config.autoAddCss = false;
 
 import styles from "./team.module.css";
@@ -354,9 +355,7 @@ export default function TeamPage() {
       <div className={styles.pageHeader}>
         <div className={styles.headerLeft}>
           <h1 className={styles.pageTitle}>Team Overview</h1>
-          <p className={styles.pageSubtitle}>
-            All field engineers in one place — profiles, schedules and account controls. Admin only.
-          </p>
+         
         </div>
 
         <div className={styles.headerActions}>
@@ -371,35 +370,7 @@ export default function TeamPage() {
         </div>
       </div>
 
-      {/* ================= ADMIN MODE BANNER ================= */}
-      <div className={styles.adminBanner}>
-        <div className={styles.bannerLeft}>
-          <div className={styles.shieldIconCircle}>
-            <svg
-              width="18"
-              height="18"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-              <path d="m9 12 2 2 4-4" />
-            </svg>
-          </div>
-          <div className={styles.bannerText}>
-            <span className={styles.bannerTitle}>
-              Administrator mode — you are viewing all engineers&apos; data
-            </span>
-            <span className={styles.bannerDesc}>
-              Every screen in this workspace shows team-wide records when signed in as an administrator.
-            </span>
-          </div>
-        </div>
-        <span className={styles.accessBadge}>Full access</span>
-      </div>
+      
 
       {/* ================= FILTER & SEARCH BAR ================= */}
       <div className={styles.filterBar}>
@@ -496,11 +467,10 @@ export default function TeamPage() {
                   {/* Actions (View, Edit, Block, Delete) */}
                   <td className={styles.td}>
                     <div className={styles.actionsCell}>
-                      <button
-                        type="button"
+                      <Link
+                        href={`/team/details?id=${eng.id}`}
                         className={styles.actionBtn}
                         title="View profile & schedule"
-                        onClick={() => setViewingEngineer(eng)}
                       >
                         <svg
                           width="15"
@@ -515,7 +485,7 @@ export default function TeamPage() {
                           <path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z" />
                           <circle cx="12" cy="12" r="3" />
                         </svg>
-                      </button>
+                      </Link>
                       <button
                         type="button"
                         className={`${styles.actionBtn} ${styles.actionBtnEdit}`}
@@ -643,7 +613,7 @@ export default function TeamPage() {
                         </option>
                       ))}
                     </select>
-                    <FontAwesomeIcon icon={faChevronDown} className={styles.selectChevron} />
+
                   </div>
                 </div>
 
@@ -662,8 +632,8 @@ export default function TeamPage() {
                           {r}
                         </option>
                       ))}
-                    </select>
-                    <FontAwesomeIcon icon={faChevronDown} className={styles.selectChevron} />
+                    </select> 
+                       
                   </div>
                 </div>
 
@@ -681,7 +651,7 @@ export default function TeamPage() {
                       <option value="Inactive">Inactive</option>
                       <option value="Pending">Pending</option>
                     </select>
-                    <FontAwesomeIcon icon={faChevronDown} className={styles.selectChevron} />
+
                   </div>
                 </div>
 

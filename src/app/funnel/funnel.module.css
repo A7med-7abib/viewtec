@@ -32,12 +32,6 @@
   margin: 0;
 }
 
-.pageSubtitle {
-  font-size: 13px;
-  color: #64748b;
-  line-height: 1.5;
-  margin: 0;
-}
 
 .autoGenBanner {
   display: inline-flex;
