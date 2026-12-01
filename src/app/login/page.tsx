@@ -76,13 +76,11 @@ export default function LoginPage() {
               src="/Logo.png"
               alt="ViewTec Logo"
               width={140}
-              height={48}
-              style={{ width: "auto", height: "auto", maxHeight: 48 }}
+              height={140}
+              style={{ width: "auto", height: "auto", maxHeight: 140 }}
             />
-            <h1 className="h4 fw-bold mt-3 mb-1">ViewTec FieldOps</h1>
-            <p className="text-muted small mb-0">
-              Sign in with your account role to continue
-            </p>
+            <h1 className="h4 fw-bold mt-3 mb-1">ViewTec Company</h1>
+           
           </div>
 
           {backendOffline && (
@@ -143,9 +141,7 @@ export default function LoginPage() {
                 <label htmlFor="password" className="form-label small fw-semibold mb-0">
                   Password
                 </label>
-                <Link href="/forgot-password" className="small text-decoration-none">
-                  Forgot password?
-                </Link>
+                
               </div>
               <input
                 id="password"
@@ -156,6 +152,9 @@ export default function LoginPage() {
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
               />
+              <Link href="/forgot-password" className="small text-decoration-none text-black">
+                  Forgot password?
+                </Link>
               {fieldErrors.password && (
                 <div className="invalid-feedback">{fieldErrors.password[0]}</div>
               )}

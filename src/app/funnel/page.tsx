@@ -1,10 +1,14 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import styles from "./funnel.module.css";
 import {
   ApiRequestError,
+  centersService,
+  doctorsService,
   emitToast,
+  extractLookupNames,
+  formatShortDate,
   funnelService,
   generateIdempotencyKey,
   mapFunnelProductFromApi,
@@ -115,223 +119,6 @@ export type FunnelStage =
   | "fails"
   | "products";
 
-// Initial 14 leads matching CRM database & reference screenshot
-const INITIAL_LEADS: LeadItem[] = [
-  {
-    id: "lead-1",
-    name: "Dr. Amira Shawky",
-    initials: "AS",
-    type: "Doctor",
-    funnelCount: 1,
-    location: "Magrabi Eye Center — Heliopolis",
-    phone: "+20 101 448 9021",
-    notes: "Interested in OCT angiography features.",
-    assignedEngineer: "Ahmed Mahmoud",
-    lastActivity: "Last activity Oct 27",
-    history: [
-      {
-        date: "Oct 27, 2026",
-        action: "Phone Call",
-        desc: "Discussed OCT-A scan speed and clinical trial data.",
-      },
-      {
-        date: "Oct 20, 2026",
-        action: "Center Visit",
-        desc: "Met during morning clinic at Magrabi Heliopolis.",
-      },
-    ],
-  },
-  {
-    id: "lead-2",
-    name: "Al Watany Eye Hospital",
-    initials: "AW",
-    type: "Private Hospital",
-    funnelCount: 1,
-    location: "31 Gameat El-Dowal, Mohandessin - Giza",
-    phone: "+20 23 348 2210",
-    doctorsText: "Dr. Nourhan Kamal, Dr. Mona...",
-    assignedEngineer: "Ahmed Mahmoud",
-    lastActivity: "Last activity Oct 26",
-    history: [
-      {
-        date: "Oct 26, 2026",
-        action: "Demo Completed",
-        desc: "Completed demonstration for NovaVision OCT-V8.",
-      },
-    ],
-  },
-  {
-    id: "lead-3",
-    name: "Magrabi Eye Center — Heliopolis",
-    initials: "ME",
-    type: "Private Eye Center",
-    funnelCount: 2,
-    location: "12 El-Merghany St., Heliopolis - Cairo",
-    phone: "+20 22 417 5560",
-    doctorsText: "Dr. Hossam El-Din Tarek, ...",
-    assignedEngineer: "Ahmed Mahmoud",
-    lastActivity: "Last activity Oct 26",
-    history: [
-      {
-        date: "Oct 25, 2026",
-        action: "Interest Logged",
-        desc: "Biometry suite for cataract clinic.",
-      },
-    ],
-  },
-  {
-    id: "lead-4",
-    name: "Dr. Hossam El-Din Tarek",
-    initials: "HT",
-    type: "Doctor",
-    funnelCount: 1,
-    location: "Magrabi Eye Center — Heliopolis",
-    phone: "+20 100 771 2345",
-    notes: "Key opinion leader. Prefers morning visits.",
-    assignedEngineer: "Ahmed Mahmoud",
-    lastActivity: "Last activity Oct 24",
-    history: [
-      {
-        date: "Oct 24, 2026",
-        action: "Quotation Sent",
-        desc: "Sent quotation QT-2026-118 for PhacoSurg Pro X.",
-      },
-    ],
-  },
-  {
-    id: "lead-5",
-    name: "Dr. Tarek Mounir",
-    initials: "TM",
-    type: "Doctor",
-    funnelCount: 1,
-    location: "Magrabi Eye Center — Heliopolis",
-    phone: "+20 111 208 6473",
-    notes: "Also lectures at Cairo University.",
-    assignedEngineer: "Ahmed Mahmoud",
-    lastActivity: "Last activity Oct 24",
-  },
-  {
-    id: "lead-6",
-    name: "Dr. Khaled El-Ansari",
-    initials: "KA",
-    type: "Doctor",
-    funnelCount: 1,
-    location: "Dar El Oyoun",
-    phone: "+20 102 774 3316",
-    notes: "High surgical throughput; values fast service.",
-    assignedEngineer: "Ahmed Mahmoud",
-    lastActivity: "Last activity Oct 23",
-  },
-  {
-    id: "lead-7",
-    name: "Dar El Oyoun Hospital",
-    initials: "DO",
-    type: "Private Hospital",
-    funnelCount: 1,
-    location: "Dokki, Giza",
-    phone: "+20 23 762 1000",
-    assignedEngineer: "Dina Samir",
-    lastActivity: "Last activity Oct 22",
-  },
-  {
-    id: "lead-8",
-    name: "Dr. Nourhan Kamal",
-    initials: "NK",
-    type: "Doctor",
-    funnelCount: 1,
-    location: "Al Watany Eye Hospital",
-    phone: "+20 109 883 4421",
-    assignedEngineer: "Ahmed Mahmoud",
-    lastActivity: "Last activity Oct 21",
-  },
-  {
-    id: "lead-9",
-    name: "Cleopatra Hospital Eye Center",
-    initials: "CH",
-    type: "Private Hospital",
-    funnelCount: 1,
-    location: "Heliopolis, Cairo",
-    phone: "+20 22 414 3931",
-    assignedEngineer: "Omar Tarek",
-    lastActivity: "Last activity Oct 20",
-  },
-  {
-    id: "lead-10",
-    name: "Dr. Mona Abdel-Rahman",
-    initials: "MA",
-    type: "Doctor",
-    funnelCount: 1,
-    location: "Cairo University Hospital",
-    phone: "+20 106 554 1122",
-    assignedEngineer: "Dina Samir",
-    lastActivity: "Last activity Oct 19",
-  },
-  {
-    id: "lead-11",
-    name: "As-Salam International Hospital",
-    initials: "SI",
-    type: "Private Hospital",
-    funnelCount: 1,
-    location: "Maadi, Cairo",
-    phone: "+20 22 524 0250",
-    assignedEngineer: "Khaled Hassan",
-    lastActivity: "Last activity Oct 18",
-  },
-  {
-    id: "lead-12",
-    name: "Dr. Sherif Zaki",
-    initials: "SZ",
-    type: "Doctor",
-    funnelCount: 1,
-    location: "Eye Consultants Center",
-    phone: "+20 100 123 9876",
-    assignedEngineer: "Omar Tarek",
-    lastActivity: "Last activity Oct 17",
-  },
-  {
-    id: "lead-13",
-    name: "Eye Consultants Center",
-    initials: "EC",
-    type: "Private Eye Center",
-    funnelCount: 1,
-    location: "New Cairo",
-    phone: "+20 22 810 5000",
-    assignedEngineer: "Omar Tarek",
-    lastActivity: "Last activity Oct 16",
-  },
-  {
-    id: "lead-14",
-    name: "Dr. Dina Farouk",
-    initials: "DF",
-    type: "Doctor",
-    funnelCount: 1,
-    location: "Al Mashreq Eye Center",
-    phone: "+20 101 998 7765",
-    assignedEngineer: "Khaled Hassan",
-    lastActivity: "Last activity Oct 15",
-  },
-];
-
-// Available company products
-const PRODUCT_OPTIONS = [
-  "NovaVision OCT-V8",
-  "PhacoSurg Pro X",
-  "RetinaCam Duo",
-  "UltraScan Biometer",
-  "ClearLine Perimeter",
-  "SlideKerat Topographer",
-  "Phaco Tips & Cartridges Pack",
-  "YAG Laser Vitreolysis Unit",
-];
-
-// Available engineers
-const ENGINEER_OPTIONS = [
-  "Ahmed Mahmoud (you)",
-  "Dina Samir",
-  "Omar Tarek",
-  "Khaled Hassan",
-];
-
 export interface FunnelProductItem {
   id: string;
   name: string;
@@ -347,120 +134,10 @@ export interface FunnelProductItem {
   purchasedCount: number;
 }
 
-const INITIAL_FUNNEL_PRODUCTS: FunnelProductItem[] = [
-  {
-    id: "prod-1",
-    name: "NovaVision OCT-V8",
-    brandModel: "NovaVision · OCT-V8",
-    acronym: "NO",
-    bannerColor: "#0d9488",
-    status: "Available",
-    specializations: ["Retina", "Glaucoma"],
-    stockCount: 6,
-    installedCount: 4,
-    inInterestCount: 0,
-    lostCount: 1,
-    purchasedCount: 0,
-  },
-  {
-    id: "prod-2",
-    name: "PhacoSurg Pro X",
-    brandModel: "NovaVision · PSX-2",
-    acronym: "PPX",
-    bannerColor: "#7c3aed",
-    status: "Available",
-    specializations: ["Cataract"],
-    stockCount: 5,
-    installedCount: 3,
-    inInterestCount: 0,
-    lostCount: 0,
-    purchasedCount: 0,
-  },
-  {
-    id: "prod-3",
-    name: "RetinaCam Duo",
-    brandModel: "NovaVision · RCD-2",
-    acronym: "RD",
-    bannerColor: "#d97706",
-    status: "Available",
-    specializations: ["Retina"],
-    stockCount: 4,
-    installedCount: 2,
-    inInterestCount: 0,
-    lostCount: 0,
-    purchasedCount: 1,
-  },
-  {
-    id: "prod-4",
-    name: "UltraScan Biometer",
-    brandModel: "OptoMed · USB-11",
-    acronym: "UB",
-    bannerColor: "#0f766e",
-    status: "Available",
-    specializations: ["Cataract"],
-    stockCount: 3,
-    installedCount: 2,
-    inInterestCount: 0,
-    lostCount: 0,
-    purchasedCount: 1,
-  },
-  {
-    id: "prod-5",
-    name: "ClearLine Perimeter",
-    brandModel: "ClearLine · CLP-9",
-    acronym: "CP",
-    bannerColor: "#8b5cf6",
-    status: "Available",
-    specializations: ["Glaucoma"],
-    stockCount: 2,
-    installedCount: 1,
-    inInterestCount: 0,
-    lostCount: 0,
-    purchasedCount: 0,
-  },
-  {
-    id: "prod-6",
-    name: "SlideKerat Topographer",
-    brandModel: "Keratek · SK-7",
-    acronym: "ST",
-    bannerColor: "#d97706",
-    status: "Demo unit",
-    specializations: ["Refraction"],
-    stockCount: 1,
-    installedCount: 0,
-    inInterestCount: 0,
-    lostCount: 0,
-    purchasedCount: 0,
-  },
-  {
-    id: "prod-7",
-    name: "Phaco Tips & Cartridges Pack",
-    brandModel: "NovaVision · PT-200",
-    acronym: "PT&",
-    bannerColor: "#334155",
-    status: "Available",
-    specializations: ["Cataract"],
-    stockCount: 40,
-    installedCount: 0,
-    inInterestCount: 0,
-    lostCount: 0,
-    purchasedCount: 0,
-  },
-  {
-    id: "prod-8",
-    name: "YAG Laser Vitreolysis Unit",
-    brandModel: "LaserOne · YV-5",
-    acronym: "YLV",
-    bannerColor: "#e11d48",
-    status: "Archived",
-    specializations: ["Others"],
-    stockCount: 0,
-    installedCount: 0,
-    inInterestCount: 0,
-    lostCount: 0,
-    purchasedCount: 0,
-  },
-];
+function getTodayIso(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
 
 interface SalesFunnelPageProps {
   initialStage?: FunnelStage;
@@ -469,12 +146,22 @@ interface SalesFunnelPageProps {
 export default function SalesFunnelPage({
   initialStage = "lead",
 }: SalesFunnelPageProps) {
-  const { lookups } = useAuth();
+  const { lookups, user } = useAuth();
   const { consumePendingForSave, resumePendingForTargetType } = useVoice();
   const [leads, setLeads] = useState<LeadItem[]>([]);
   const [funnelProducts, setFunnelProducts] = useState<FunnelProductItem[]>([]);
   const [activeStage, setActiveStage] = useState<FunnelStage>(initialStage);
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
+
+  const PRODUCT_OPTIONS = useMemo(() => {
+    if (funnelProducts.length > 0) return funnelProducts.map((p) => p.name);
+    return extractLookupNames(lookups?.products);
+  }, [funnelProducts, lookups?.products]);
+
+  const ENGINEER_OPTIONS = useMemo(
+    () => extractLookupNames(lookups?.engineers),
+    [lookups?.engineers]
+  );
 
   // Opportunities list (for Interest, Consideration, Intent, Purchase, Fails)
   const [opportunities, setOpportunities] = useState<OpportunityItem[]>([]);
@@ -566,7 +253,7 @@ export default function SalesFunnelPage({
     null
   );
   const [selectedProduct, setSelectedProduct] = useState("");
-  const [assignedEngineer, setAssignedEngineer] = useState("Ahmed Mahmoud (you)");
+  const [assignedEngineer, setAssignedEngineer] = useState("");
   const [customerContext, setCustomerContext] = useState("");
 
   // Modals for Interest Opportunities
@@ -575,10 +262,10 @@ export default function SalesFunnelPage({
   // Schedule Demo Modal (media_1795976069915_e39642d1.png)
   const [schedulingDemoOpp, setSchedulingDemoOpp] =
     useState<OpportunityItem | null>(null);
-  const [demoStartDate, setDemoStartDate] = useState("2026-10-27");
+  const [demoStartDate, setDemoStartDate] = useState(() => getTodayIso());
   const [demoStartTime, setDemoStartTime] = useState("");
   const [demoEndDate, setDemoEndDate] = useState("");
-  const [demoDemonstratedBy, setDemoDemonstratedBy] = useState("Ahmed Mahmoud");
+  const [demoDemonstratedBy, setDemoDemonstratedBy] = useState("");
   const [demoLocation, setDemoLocation] = useState("");
   const [demoPriority, setDemoPriority] = useState("Medium");
   const [demoNotes, setDemoNotes] = useState("");
@@ -588,7 +275,7 @@ export default function SalesFunnelPage({
     null
   );
   const [lostReason, setLostReason] = useState("");
-  const [lostDate, setLostDate] = useState("2026-10-27");
+  const [lostDate, setLostDate] = useState(() => getTodayIso());
   const [lostNotes, setLostNotes] = useState("");
 
   // Change Stage Modal (Matching media_1795973813644_75a4a53f.png)
@@ -622,7 +309,7 @@ export default function SalesFunnelPage({
   const [customerFeedback, setCustomerFeedback] = useState("");
   // Additional fields for "Not interested"
   const [outcomeLostReason, setOutcomeLostReason] = useState("");
-  const [outcomeLostDate, setOutcomeLostDate] = useState("2026-10-27");
+  const [outcomeLostDate, setOutcomeLostDate] = useState(() => getTodayIso());
   const [outcomeLostNotes, setOutcomeLostNotes] = useState("");
   // Additional fields for "Needs more time"
   const [outcomeNextFollowUpDate, setOutcomeNextFollowUpDate] = useState("");
@@ -631,6 +318,31 @@ export default function SalesFunnelPage({
   // View Invoice Modal (Purchase Stage)
   const [viewingInvoiceOpp, setViewingInvoiceOpp] =
     useState<OpportunityItem | null>(null);
+
+  // Open Lead History (fetched from backend API)
+  const handleOpenLeadHistory = async (lead: LeadItem) => {
+    setHistoryLead(lead);
+    const isDoctor = lead.id.startsWith("doctor-") || lead.type === "Doctor";
+    const numericId = Number(lead.id.replace(/^(doctor|center|lead)-/, ""));
+    if (!numericId) return;
+    try {
+      const res = await funnelService.leadHistory(isDoctor ? "doctor" : "center", numericId);
+      const dataObj = (res.data ?? {}) as unknown as Record<string, unknown>;
+      const timeline = Array.isArray(dataObj.timeline)
+        ? (dataObj.timeline as Array<Record<string, unknown>>)
+        : [];
+      const mappedHistory: HistoryItem[] = timeline.map((ev) => ({
+        date: formatShortDate(ev.created_at),
+        action: String(ev.type_label ?? ev.type ?? "Activity"),
+        desc: String(ev.body ?? ""),
+      }));
+      setHistoryLead((prev) =>
+        prev && prev.id === lead.id ? { ...prev, history: mappedHistory } : prev
+      );
+    } catch {
+      // Non-fatal
+    }
+  };
 
   // Open Lead Edit
   const handleOpenEdit = (lead: LeadItem) => {
@@ -642,30 +354,62 @@ export default function SalesFunnelPage({
   };
 
   // Save Lead Edit
-  const handleSaveEdit = (e: React.FormEvent) => {
+  const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingLead) return;
-    setLeads((prev) =>
-      prev.map((l) =>
-        l.id === editingLead.id
-          ? {
-              ...l,
-              name: editName,
-              location: editLocation,
-              phone: editPhone,
-              notes: editNotes,
-            }
-          : l
-      )
-    );
-    setEditingLead(null);
+    const isDoctor = editingLead.id.startsWith("doctor-") || editingLead.type === "Doctor";
+    const numericId = editingLead.id.replace(/^(doctor|center|lead)-/, "");
+
+    try {
+      if (isDoctor) {
+        const existing = await doctorsService.get(numericId);
+        const rec = (existing.data ?? {}) as Record<string, unknown>;
+        await doctorsService.update(numericId, {
+          name: editName,
+          doctor_specialization_id: Number(rec.doctor_specialization_id ?? 1),
+          phone: editPhone || null,
+          notes: editNotes || null,
+        });
+      } else {
+        const existing = await centersService.get(numericId);
+        const rec = (existing.data ?? {}) as Record<string, unknown>;
+        await centersService.update(numericId, {
+          name: editName,
+          type: String(rec.type ?? "private_eye_center"),
+          governorate_id: Number(rec.governorate_id ?? 1),
+          address: editLocation || null,
+          phone: editPhone || null,
+          notes: editNotes || null,
+        });
+      }
+      setLeads((prev) =>
+        prev.map((l) =>
+          l.id === editingLead.id
+            ? {
+                ...l,
+                name: editName,
+                location: editLocation,
+                phone: editPhone,
+                notes: editNotes,
+              }
+            : l
+        )
+      );
+      setEditingLead(null);
+      emitToast("success", "Lead updated.");
+    } catch (err) {
+      emitToast(
+        "error",
+        err instanceof ApiRequestError ? err.message : "Failed to update lead."
+      );
+    }
   };
 
   // Open "Add Interest" Modal (Image 1)
   const handleOpenInterestModal = (lead: LeadItem) => {
     setInterestTargetLead(lead);
     setSelectedProduct("");
-    setAssignedEngineer("Ahmed Mahmoud (you)");
+    setAssignedEngineer(user?.name || ENGINEER_OPTIONS[0] || "");
     setCustomerContext("");
   };
 
@@ -745,24 +489,26 @@ export default function SalesFunnelPage({
 
       savedId = String(res.data?.id ?? "");
       resolveTargetId(savedId);
-      const newOpportunity: OpportunityItem = {
-        id: savedId,
-        oppCode: String(res.data?.opp_code ?? `OPP-${1050 + opportunities.length}`),
-        leadId: interestTargetLead.id,
-        customerName: interestTargetLead.name,
-        initials: interestTargetLead.initials,
-        phone: interestTargetLead.phone,
-        product: selectedProduct,
-        assignedEngineer: cleanEngineer,
-        followUpDate: "—",
-        stage: "interest",
-        note: initialDisplayNote,
-        createdAt: new Date().toLocaleDateString("en-US", {
-          month: "short",
-          day: "numeric",
-          year: "numeric",
-        }),
-      };
+      const newOpportunity: OpportunityItem = res.data
+        ? mapOpportunityFromApi(res.data as Record<string, unknown>)
+        : {
+            id: savedId,
+            oppCode: `OPP-${savedId}`,
+            leadId: interestTargetLead.id,
+            customerName: interestTargetLead.name,
+            initials: interestTargetLead.initials,
+            phone: interestTargetLead.phone,
+            product: selectedProduct,
+            assignedEngineer: cleanEngineer,
+            followUpDate: "—",
+            stage: "interest",
+            note: initialDisplayNote,
+            createdAt: new Date().toLocaleDateString("en-US", {
+              month: "short",
+              day: "numeric",
+              year: "numeric",
+            }),
+          };
 
       const historyEntry: HistoryItem = {
         date: newOpportunity.createdAt,
@@ -800,16 +546,15 @@ export default function SalesFunnelPage({
   const handleOpenOppHistory = (opp: OpportunityItem) => {
     const parentLead = leads.find((l) => l.id === opp.leadId);
     if (parentLead) {
-      setHistoryLead(parentLead);
+      void handleOpenLeadHistory(parentLead);
     } else {
       setHistoryLead({
         id: opp.id,
         name: opp.customerName,
         initials: opp.initials,
-       
         type: "Doctor",
         funnelCount: 1,
-        location: "Clinic",
+        location: "",
         phone: opp.phone,
         assignedEngineer: opp.assignedEngineer,
         lastActivity: opp.createdAt,
@@ -833,16 +578,14 @@ export default function SalesFunnelPage({
   // Open Schedule Demo Modal (media_1795976069915_e39642d1.png)
   const handleOpenScheduleDemo = (opp: OpportunityItem) => {
     setSchedulingDemoOpp(opp);
-    setDemoStartDate("2026-10-27");
+    setDemoStartDate(getTodayIso());
     setDemoStartTime("");
     setDemoEndDate("");
     setDemoDemonstratedBy(
-      opp.assignedEngineer.includes("(you)")
-        ? opp.assignedEngineer.replace(" (you)", "")
-        : opp.assignedEngineer || "Ahmed Mahmoud"
+      opp.assignedEngineer || user?.name || ENGINEER_OPTIONS[0] || ""
     );
     const parentLead = leads.find((l) => l.id === opp.leadId);
-    setDemoLocation(parentLead?.location || "Magrabi Eye Center — Heliopolis");
+    setDemoLocation(parentLead?.location || "");
     setDemoPriority("Medium");
     setDemoNotes("");
   };
@@ -929,7 +672,7 @@ export default function SalesFunnelPage({
   const handleOpenMarkAsLost = (opp: OpportunityItem) => {
     setMarkAsLostOpp(opp);
     setLostReason("");
-    setLostDate("2026-10-27");
+    setLostDate(getTodayIso());
     setLostNotes("");
   };
 
@@ -1015,7 +758,7 @@ export default function SalesFunnelPage({
   };
 
   // Confirm Change Stage
-  const handleConfirmChangeStage = (e: React.FormEvent) => {
+  const handleConfirmChangeStage = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!changeStageOpp) return;
 
@@ -1023,53 +766,33 @@ export default function SalesFunnelPage({
     setChangeStageOpp(null);
 
     if (selectedStageOption === "demo") {
-      // Open Schedule Demo modal
       handleOpenScheduleDemo(opp);
     } else if (selectedStageOption === "fail") {
-      // Open Mark as Lost modal
       handleOpenMarkAsLost(opp);
     } else if (selectedStageOption === "purchase") {
-      const today = new Date().toLocaleDateString("en-US", {
-        month: "short",
-        day: "numeric",
-        year: "numeric",
-      });
-
-      // Move to purchase
-      setOpportunities((prev) =>
-        prev.map((o) =>
-          o.id === opp.id
-            ? {
-                ...o,
-                stage: "purchase",
-                followUpDate: "Purchased",
-              }
-            : o
-        )
-      );
-
-      // Append to lead history
-      setLeads((prev) =>
-        prev.map((l) =>
-          l.id === opp.leadId
-            ? {
-                ...l,
-                history: [
-                  {
-                    date: today,
-                    action: "Interest → Purchase",
-                    desc: `Deal won! Customer confirmed purchase of ${opp.product}`,
-                  },
-                  ...(l.history || []),
-                ],
-              }
-            : l
-        )
-      );
-
-      alert(
-        `Deal won! Opportunity for ${opp.customerName} moved to Purchase stage.`
-      );
+      try {
+        await opportunitiesService.transitionStage(opp.id, {
+          to_stage: "purchased",
+          note: `Deal won — customer confirmed purchase of ${opp.product}`,
+        });
+        setOpportunities((prev) =>
+          prev.map((o) =>
+            o.id === opp.id
+              ? {
+                  ...o,
+                  stage: "purchase",
+                  followUpDate: "Purchased",
+                }
+              : o
+          )
+        );
+        emitToast("success", `Deal won! ${opp.customerName} moved to Purchase stage.`);
+      } catch (err) {
+        emitToast(
+          "error",
+          err instanceof ApiRequestError ? err.message : "Failed to change stage."
+        );
+      }
     }
   };
 
@@ -1077,45 +800,62 @@ export default function SalesFunnelPage({
   const handleOpenEditOpp = (opp: OpportunityItem) => {
     setEditingOpp(opp);
     setEditOppProduct(opp.product);
-    setEditOppEngineer(
-      opp.assignedEngineer.includes("(you)")
-        ? opp.assignedEngineer
-        : opp.assignedEngineer === "Ahmed Mahmoud"
-        ? "Ahmed Mahmoud (you)"
-        : opp.assignedEngineer
-    );
+    setEditOppEngineer(opp.assignedEngineer || user?.name || ENGINEER_OPTIONS[0] || "");
     setEditOppPhone(opp.phone);
     setEditOppFollowUp(opp.followUpDate === "—" ? "" : opp.followUpDate);
     setEditOppNote(opp.note);
   };
 
   // Save Edit Opportunity
-  const handleSaveEditOpp = (e: React.FormEvent) => {
+  const handleSaveEditOpp = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingOpp) return;
 
-    const cleanEngineer = editOppEngineer.replace(" (you)", "");
-
-    setOpportunities((prev) =>
-      prev.map((o) =>
-        o.id === editingOpp.id
-          ? {
-              ...o,
-              product: editOppProduct,
-              assignedEngineer: cleanEngineer,
-              phone: editOppPhone,
-              followUpDate: editOppFollowUp.trim() ? editOppFollowUp.trim() : "—",
-              note: editOppNote,
-            }
-          : o
-      )
+    const productId = resolveLookupId(
+      lookups?.products as Array<Record<string, unknown>> | undefined,
+      editOppProduct,
+      0
+    );
+    const engineerId = resolveLookupId(
+      lookups?.engineers as Array<Record<string, unknown>> | undefined,
+      editOppEngineer,
+      0
     );
 
-    setEditingOpp(null);
+    try {
+      await opportunitiesService.update(editingOpp.id, {
+        ...(productId > 0 ? { product_id: productId } : {}),
+        notes: editOppNote || null,
+      });
+      if (engineerId > 0 && editOppEngineer !== editingOpp.assignedEngineer) {
+        await opportunitiesService.assign(editingOpp.id, { engineer_id: engineerId });
+      }
+      setOpportunities((prev) =>
+        prev.map((o) =>
+          o.id === editingOpp.id
+            ? {
+                ...o,
+                product: editOppProduct,
+                assignedEngineer: editOppEngineer,
+                phone: editOppPhone,
+                followUpDate: editOppFollowUp.trim() ? editOppFollowUp.trim() : "—",
+                note: editOppNote,
+              }
+            : o
+        )
+      );
+      setEditingOpp(null);
+      emitToast("success", "Opportunity updated.");
+    } catch (err) {
+      emitToast(
+        "error",
+        err instanceof ApiRequestError ? err.message : "Failed to update opportunity."
+      );
+    }
   };
 
   // Remove Opportunity
-  const handleRemoveOpportunity = (opp: OpportunityItem) => {
+  const handleRemoveOpportunity = async (opp: OpportunityItem) => {
     if (
       !confirm(
         `Are you sure you want to remove this opportunity for ${opp.customerName} (${opp.product})?`
@@ -1124,16 +864,23 @@ export default function SalesFunnelPage({
       return;
     }
 
-    setOpportunities((prev) => prev.filter((o) => o.id !== opp.id));
-
-    // Decrement parent lead funnelCount
-    setLeads((prev) =>
-      prev.map((l) =>
-        l.id === opp.leadId
-          ? { ...l, funnelCount: Math.max(0, (l.funnelCount || 1) - 1) }
-          : l
-      )
-    );
+    try {
+      await opportunitiesService.remove(opp.id);
+      setOpportunities((prev) => prev.filter((o) => o.id !== opp.id));
+      setLeads((prev) =>
+        prev.map((l) =>
+          l.id === opp.leadId
+            ? { ...l, funnelCount: Math.max(0, (l.funnelCount || 1) - 1) }
+            : l
+        )
+      );
+      emitToast("success", "Opportunity removed.");
+    } catch (err) {
+      emitToast(
+        "error",
+        err instanceof ApiRequestError ? err.message : "Failed to delete opportunity."
+      );
+    }
   };
 
   // Open Record Outcome Modal (Demo cards)
@@ -1142,152 +889,100 @@ export default function SalesFunnelPage({
     setSelectedOutcome("interested");
     setCustomerFeedback("");
     setOutcomeLostReason("");
-    setOutcomeLostDate("2026-10-27");
+    setOutcomeLostDate(getTodayIso());
     setOutcomeLostNotes("");
     setOutcomeNextFollowUpDate("");
     setOutcomeKeepIn("Keep in Demo");
   };
 
   // Save Demo Outcome
-  const handleSaveOutcome = (e: React.FormEvent) => {
+  const handleSaveOutcome = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!recordOutcomeOpp) return;
 
-    const today = new Date().toLocaleDateString("en-US", {
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-    });
-
-    if (selectedOutcome === "interested") {
-      // Move to purchase stage
-      setOpportunities((prev) =>
-        prev.map((o) =>
-          o.id === recordOutcomeOpp.id
-            ? { ...o, stage: "purchase" as const, followUpDate: "Purchased" }
-            : o
-        )
-      );
-
-      setLeads((prev) =>
-        prev.map((l) =>
-          l.id === recordOutcomeOpp.leadId
-            ? {
-                ...l,
-                history: [
-                  {
-                    date: today,
-                    action: "Demo → Purchase",
-                    desc: `Customer ready to buy ${recordOutcomeOpp.product}.${
-                      customerFeedback ? ` Feedback: ${customerFeedback}` : ""
-                    }`,
-                  },
-                  ...(l.history || []),
-                ],
-              }
-            : l
-        )
-      );
-
-      alert(
-        `Deal won! ${recordOutcomeOpp.customerName} moved to Purchase stage.`
-      );
-    } else if (selectedOutcome === "not_interested") {
-      if (!outcomeLostReason) {
-        alert("Please select a lost reason.");
-        return;
-      }
-
-      // Move to fails stage
-      setOpportunities((prev) =>
-        prev.map((o) =>
-          o.id === recordOutcomeOpp.id
-            ? {
-                ...o,
-                stage: "fails" as const,
-                followUpDate: "Closed Lost",
-                failStageFrom: "Consideration",
-                failStatus: "Lost",
-                note: outcomeLostNotes
-                  ? `${customerFeedback ? customerFeedback + " | " : ""}Lost: ${outcomeLostReason} - ${outcomeLostNotes}`
-                  : customerFeedback
-                  ? `${customerFeedback} | Lost: ${outcomeLostReason}`
-                  : `Lost: ${outcomeLostReason}`,
-              }
-            : o
-        )
-      );
-
-      setLeads((prev) =>
-        prev.map((l) =>
-          l.id === recordOutcomeOpp.leadId
-            ? {
-                ...l,
-                history: [
-                  {
-                    date: outcomeLostDate || today,
-                    action: "Demo → Fail",
-                    desc: `Lost reason: ${outcomeLostReason}.${
-                      outcomeLostNotes ? ` Notes: ${outcomeLostNotes}` : ""
-                    }${customerFeedback ? ` Feedback: ${customerFeedback}` : ""}`,
-                  },
-                  ...(l.history || []),
-                ],
-              }
-            : l
-        )
-      );
-
-      alert(`${recordOutcomeOpp.customerName} marked as not interested.`);
-    } else {
-      // Needs more time
-      if (!outcomeNextFollowUpDate) {
-        alert("Please enter the next follow-up date.");
-        return;
-      }
-
-      const isKeepInDemo = outcomeKeepIn === "Keep in Demo";
-
-      setOpportunities((prev) =>
-        prev.map((o) =>
-          o.id === recordOutcomeOpp.id
-            ? {
-                ...o,
-                stage: "consideration" as const,
-                followUpDate: outcomeNextFollowUpDate,
-                demoDate: isKeepInDemo ? o.demoDate || "Demo scheduled" : undefined,
-                note: customerFeedback
-                  ? `${o.note ? o.note + " | " : ""}Needs more time: ${customerFeedback}`
-                  : o.note,
-              }
-            : o
-        )
-      );
-
-      setLeads((prev) =>
-        prev.map((l) =>
-          l.id === recordOutcomeOpp.leadId
-            ? {
-                ...l,
-                history: [
-                  {
-                    date: today,
-                    action: "Demo — Needs more time",
-                    desc: `Customer needs more time for ${recordOutcomeOpp.product}. Follow-up scheduled for ${outcomeNextFollowUpDate} (${outcomeKeepIn}).${
-                      customerFeedback ? ` Feedback: ${customerFeedback}` : ""
-                    }`,
-                  },
-                  ...(l.history || []),
-                ],
-              }
-            : l
-        )
-      );
-
-      alert(`Follow-up noted for ${recordOutcomeOpp.customerName}.`);
+    if (selectedOutcome === "not_interested" && !outcomeLostReason) {
+      alert("Please select a lost reason.");
+      return;
+    }
+    if (selectedOutcome === "needs_time" && !outcomeNextFollowUpDate) {
+      alert("Please enter the next follow-up date.");
+      return;
     }
 
-    setRecordOutcomeOpp(null);
+    try {
+      if (selectedOutcome === "interested") {
+        await opportunitiesService.recordDemoOutcome(recordOutcomeOpp.id, {
+          outcome: "interested",
+          feedback: customerFeedback || null,
+        });
+        setOpportunities((prev) =>
+          prev.map((o) =>
+            o.id === recordOutcomeOpp.id
+              ? { ...o, stage: "purchase" as const, followUpDate: "Purchased" }
+              : o
+          )
+        );
+        emitToast("success", `${recordOutcomeOpp.customerName} moved to Purchase stage.`);
+      } else if (selectedOutcome === "not_interested") {
+        await opportunitiesService.recordDemoOutcome(recordOutcomeOpp.id, {
+          outcome: "not_interested",
+          feedback: customerFeedback || null,
+          lost_reason: mapLostReasonToApi(outcomeLostReason),
+          lost_date: outcomeLostDate || null,
+          lost_notes: outcomeLostNotes || null,
+        });
+        setOpportunities((prev) =>
+          prev.map((o) =>
+            o.id === recordOutcomeOpp.id
+              ? {
+                  ...o,
+                  stage: "fails" as const,
+                  followUpDate: "Closed Lost",
+                  failStageFrom: "Consideration",
+                  failStatus: "Lost",
+                  note: outcomeLostNotes
+                    ? `${customerFeedback ? customerFeedback + " | " : ""}Lost: ${outcomeLostReason} - ${outcomeLostNotes}`
+                    : customerFeedback
+                    ? `${customerFeedback} | Lost: ${outcomeLostReason}`
+                    : `Lost: ${outcomeLostReason}`,
+                }
+              : o
+          )
+        );
+        emitToast("success", `${recordOutcomeOpp.customerName} marked as not interested.`);
+      } else {
+        const isKeepInDemo = outcomeKeepIn === "Keep in Demo";
+        await opportunitiesService.recordDemoOutcome(recordOutcomeOpp.id, {
+          outcome: "needs_more_time",
+          feedback: customerFeedback || null,
+          follow_up_date: outcomeNextFollowUpDate,
+          return_to_interest: !isKeepInDemo,
+        });
+        setOpportunities((prev) =>
+          prev.map((o) =>
+            o.id === recordOutcomeOpp.id
+              ? {
+                  ...o,
+                  stage: "consideration" as const,
+                  followUpDate: outcomeNextFollowUpDate,
+                  demoDate: isKeepInDemo ? o.demoDate || "Demo scheduled" : undefined,
+                  note: customerFeedback
+                    ? `${o.note ? o.note + " | " : ""}Needs more time: ${customerFeedback}`
+                    : o.note,
+                }
+              : o
+          )
+        );
+        emitToast("success", `Follow-up saved for ${recordOutcomeOpp.customerName}.`);
+      }
+
+      setRecordOutcomeOpp(null);
+    } catch (err) {
+      emitToast(
+        "error",
+        err instanceof ApiRequestError ? err.message : "Failed to save demo outcome."
+      );
+    }
   };
 
   // Create Invoice / Complete Purchase (Intent cards)
@@ -1607,7 +1302,7 @@ export default function SalesFunnelPage({
                         <button
                           type="button"
                           className={styles.actionOutlineBtn}
-                          onClick={() => setHistoryLead(lead)}
+                          onClick={() => void handleOpenLeadHistory(lead)}
                         >
                           History
                         </button>
@@ -2329,21 +2024,21 @@ export default function SalesFunnelPage({
                       <div className={styles.purchaseDetailRow}>
                         <span className={styles.purchaseDetailLabel}>Invoice</span>
                         <span className={styles.purchaseDetailValue}>
-                          {opp.invoiceCode || "INV-2026-0412"}
+                          {opp.invoiceCode || "—"}
                         </span>
                       </div>
 
                       <div className={styles.purchaseDetailRow}>
                         <span className={styles.purchaseDetailLabel}>Purchase date</span>
                         <span className={styles.purchaseDetailValue}>
-                          {opp.purchaseDate || "Oct 12"}
+                          {opp.purchaseDate || "—"}
                         </span>
                       </div>
 
                       <div className={styles.purchaseDetailRow}>
                         <span className={styles.purchaseDetailLabel}>Total amount</span>
                         <span className={styles.purchaseDetailValue}>
-                          {opp.totalAmount || "EGP 389,000"}
+                          {opp.totalAmount || opp.dealValue || "—"}
                         </span>
                       </div>
 
@@ -2699,7 +2394,7 @@ export default function SalesFunnelPage({
               <div>
                 <h2 className={styles.modalTitle}>Change stage</h2>
                 <p className={styles.modalSubtitle}>
-                  {changeStageOpp.oppCode || "OPP-1050"} —{" "}
+                  {changeStageOpp.oppCode} —{" "}
                   {changeStageOpp.customerName} · {changeStageOpp.product}
                 </p>
               </div>
@@ -3428,7 +3123,7 @@ export default function SalesFunnelPage({
               <div>
                 <h2 className={styles.modalTitle}>Schedule demo</h2>
                 <p className={styles.modalSubtitle}>
-                  {schedulingDemoOpp.oppCode || "OPP-1050"} —{" "}
+                  {schedulingDemoOpp.oppCode} —{" "}
                   {schedulingDemoOpp.customerName} · {schedulingDemoOpp.product}
                 </p>
               </div>
@@ -3812,7 +3507,7 @@ export default function SalesFunnelPage({
               <div>
                 <h2 className={styles.modalTitle}>Invoice Summary</h2>
                 <p className={styles.modalSubtitle}>
-                  {viewingInvoiceOpp.invoiceCode || "INV-2026-0412"} · Commercial
+                  {viewingInvoiceOpp.invoiceCode || viewingInvoiceOpp.oppCode} · Commercial
                   Record
                 </p>
               </div>
@@ -3846,13 +3541,13 @@ export default function SalesFunnelPage({
               <div className={styles.purchaseDetailRow}>
                 <span className={styles.purchaseDetailLabel}>Invoice Number</span>
                 <span className={styles.purchaseDetailValue}>
-                  {viewingInvoiceOpp.invoiceCode || "INV-2026-0412"}
+                  {viewingInvoiceOpp.invoiceCode || "—"}
                 </span>
               </div>
               <div className={styles.purchaseDetailRow}>
                 <span className={styles.purchaseDetailLabel}>Purchase Date</span>
                 <span className={styles.purchaseDetailValue}>
-                  {viewingInvoiceOpp.purchaseDate || "Oct 12, 2026"}
+                  {viewingInvoiceOpp.purchaseDate || "—"}
                 </span>
               </div>
               <div className={styles.purchaseDetailRow}>
@@ -3861,7 +3556,7 @@ export default function SalesFunnelPage({
                   className={styles.purchaseDetailValue}
                   style={{ color: "#059669" }}
                 >
-                  {viewingInvoiceOpp.totalAmount || "EGP 389,000"}
+                  {viewingInvoiceOpp.totalAmount || viewingInvoiceOpp.dealValue || "—"}
                 </span>
               </div>
               <div className={styles.purchaseDetailRow}>
@@ -3918,7 +3613,7 @@ export default function SalesFunnelPage({
               <div>
                 <h2 className={styles.modalTitle}>Mark as lost</h2>
                 <p className={styles.modalSubtitle}>
-                  {markAsLostOpp.oppCode || "OPP-1050"} —{" "}
+                  {markAsLostOpp.oppCode} —{" "}
                   {markAsLostOpp.customerName} · currently in{" "}
                   {markAsLostOpp.stage.charAt(0).toUpperCase() +
                     markAsLostOpp.stage.slice(1)}

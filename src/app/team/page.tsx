@@ -11,6 +11,7 @@ import {
   adminUsersService,
   ApiRequestError,
   emitToast,
+  extractLookupNames,
   mapEngineerFromApi,
   resolveLookupId,
   syncVoiceTranscriptToSavedRecord,
@@ -46,98 +47,25 @@ export interface Engineer {
   password?: string;
 }
 
-const INITIAL_ENGINEERS: Engineer[] = [
-  {
-    id: "eng-1",
-    name: "Ahmed Mahmoud",
-    initials: "AM",
-    avatarBg: "#059669",
-    region: "Cairo West",
-    email: "ahmed.mahmoud@viewtec.com.eg",
-    phone: "+20 100 245 8871",
-    jobTitle: "Senior Field Engineer",
-    status: "Active",
-    performance: "Top performance",
-    notes: "Lead engineer for Cairo West & Giza clinics.",
-  },
-  {
-    id: "eng-2",
-    name: "Mostafa Elsayed",
-    initials: "ME",
-    avatarBg: "#475569",
-    region: "Delta Region",
-    email: "mostafa.elsayed@viewtec.com.eg",
-    phone: "+20 106 384 5512",
-    jobTitle: "Field Engineer",
-    status: "Active",
-    performance: "Top performance",
-    notes: "Covers Mansoura, Tanta, and Gharbia.",
-  },
-  {
-    id: "eng-3",
-    name: "Sara Adel",
-    initials: "SA",
-    avatarBg: "#be123c",
-    region: "Cairo East & New Cairo",
-    email: "sara.adel@viewtec.com.eg",
-    phone: "+20 101 663 2094",
-    jobTitle: "Clinical Specialist",
-    status: "Active",
-    performance: "Top performance",
-    notes: "Specialized in OCT and diagnostics training.",
-  },
-  {
-    id: "eng-4",
-    name: "Mohamed Fathy",
-    initials: "MF",
-    avatarBg: "#7c3aed",
-    region: "Giza & Upper Egypt",
-    email: "mohamed.fathy@viewtec.com.eg",
-    phone: "+20 102 517 4408",
-    jobTitle: "Field Engineer",
-    status: "Active",
-    performance: "Average",
-    notes: "Covers Fayoum, Beni Suef, and Giza South.",
-  },
-  {
-    id: "eng-5",
-    name: "Karim Nabil",
-    initials: "KN",
-    avatarBg: "#d97706",
-    region: "Alexandria",
-    email: "karim.nabil@viewtec.com.eg",
-    phone: "+20 111 902 3376",
-    jobTitle: "Field Engineer",
-    status: "Active",
-    performance: "Top performance",
-    notes: "Dedicated engineer for Alexandria Eye Hospital & coastal centers.",
-  },
-];
-
-const JOB_TITLES = [
-  "Field Engineer",
-  "Senior Field Engineer",
-  "Clinical Specialist",
-  "Service Lead",
-  "Biomedical Engineer",
-  "Account Manager",
-];
-
-const REGIONS = [
-  "Cairo West & Giza",
-  "Cairo East & New Cairo",
-  "Delta Region",
-  "Giza & Upper Egypt",
-  "Alexandria",
-  "Canal Cities",
-];
-
 const AVATAR_COLORS = ["#059669", "#475569", "#be123c", "#7c3aed", "#d97706", "#0284c7"];
 
 export default function TeamPage() {
   const { lookups } = useAuth();
   const { consumePendingForSave, resumePendingForTargetType } = useVoice();
+
+  const REGIONS = useMemo(
+    () => extractLookupNames(lookups?.regions),
+    [lookups?.regions]
+  );
+
   const [engineers, setEngineers] = useState<Engineer[]>([]);
+
+  const JOB_TITLES = useMemo(() => {
+    const titles = Array.from(
+      new Set(engineers.map((e) => e.jobTitle).filter(Boolean))
+    );
+    return titles;
+  }, [engineers]);
   const { exporting, startExport } = useAsyncExport();
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
@@ -202,8 +130,8 @@ export default function TeamPage() {
   const [formName, setFormName] = useState("");
   const [formEmail, setFormEmail] = useState("");
   const [formPhone, setFormPhone] = useState("");
-  const [formJobTitle, setFormJobTitle] = useState(JOB_TITLES[0]);
-  const [formRegion, setFormRegion] = useState(REGIONS[0]);
+  const [formJobTitle, setFormJobTitle] = useState("");
+  const [formRegion, setFormRegion] = useState("");
   const [formStatus, setFormStatus] = useState<Engineer["status"]>("Active");
   const [formPassword, setFormPassword] = useState("");
   const [formNotes, setFormNotes] = useState("");
@@ -236,8 +164,8 @@ export default function TeamPage() {
     setFormName("");
     setFormEmail("");
     setFormPhone("");
-    setFormJobTitle(JOB_TITLES[0]);
-    setFormRegion(REGIONS[0]);
+    setFormJobTitle(JOB_TITLES[0] ?? "");
+    setFormRegion(REGIONS[0] ?? "");
     setFormStatus("Active");
     setFormPassword("");
     setFormNotes("");
@@ -687,21 +615,19 @@ export default function TeamPage() {
                 {/* Job title */}
                 <div className={styles.formField}>
                   <label className={styles.formLabel}>Job title</label>
-                  <div className={styles.filterSelectWrapper}>
-                    <select
-                      className={styles.input}
-                      style={{ width: "100%", paddingRight: "32px" }}
-                      value={formJobTitle}
-                      onChange={(e) => setFormJobTitle(e.target.value)}
-                    >
-                      {JOB_TITLES.map((t) => (
-                        <option key={t} value={t}>
-                          {t}
-                        </option>
-                      ))}
-                    </select>
-
-                  </div>
+                  <input
+                    type="text"
+                    list="team-job-titles-list"
+                    placeholder="e.g. Field Engineer"
+                    className={styles.input}
+                    value={formJobTitle}
+                    onChange={(e) => setFormJobTitle(e.target.value)}
+                  />
+                  <datalist id="team-job-titles-list">
+                    {JOB_TITLES.map((t) => (
+                      <option key={t} value={t} />
+                    ))}
+                  </datalist>
                 </div>
 
                 {/* Region */}

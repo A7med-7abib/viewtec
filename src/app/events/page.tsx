@@ -5,10 +5,15 @@ import styles from "./events.module.css";
 import {
   ApiRequestError,
   conferencesService,
+  doctorsService,
   emitToast,
+  extractLookupNames,
+  formatShortDate,
   mapConferenceFromApi,
+  resolveLookupId,
   syncVoiceTranscriptToSavedRecord,
 } from "@/lib/api";
+import { useAuth } from "@/context/AuthContext";
 import { useVoice } from "@/context/VoiceContext";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
@@ -58,175 +63,43 @@ export interface ConferenceItem {
   dailyPlans?: DailyPlanItem[];
 }
 
-// Initial 9 conference records matching reference screenshot
-const INITIAL_CONFERENCES: ConferenceItem[] = [
-  {
-    id: "conf-1",
-    name: "Cairo Optical Fair (MIDO Cairo)",
-    status: "Past",
-    venue: "Egypt International Exhibition Center",
-    city: "Cairo",
-    doctors: ["Dr. Tarek Mounir"],
-    startDate: "2026-09-12",
-    endDate: "2026-09-14",
-    datesDisplay: "Sep 12 – Sep 14, 2026",
-    startTime: "12:00",
-    endTime: "20:00",
-    timeDisplay: "12:00 – 20:00",
-    assignedEngineers: [{ initials: "MF", bg: "#7c3aed" }],
-  },
-  {
-    id: "conf-2",
-    name: "RetinaCam Live Demo Day",
-    status: "Past",
-    venue: "Rod El Farag Eye Hospital",
-    city: "Cairo",
-    doctors: ["Dr. Khaled El-Ansari"],
-    startDate: "2026-10-22",
-    endDate: "2026-10-22",
-    datesDisplay: "Oct 22, 2026",
-    startTime: "11:00",
-    endTime: "16:00",
-    timeDisplay: "11:00 – 16:00",
-    assignedEngineers: [{ initials: "AM", bg: "#059669" }],
-  },
-  {
-    id: "conf-3",
-    name: "OCT Reading Training Session",
-    status: "Ongoing",
-    venue: "Dar El Oyoun — Training Lab",
-    city: "Cairo",
-    doctors: ["Dr. Amira Shawky", "Dr. Khaled El-Ansari"],
-    startDate: "2026-10-26",
-    endDate: "2026-10-27",
-    datesDisplay: "Oct 26 – Oct 27, 2026",
-    startTime: "09:00",
-    endTime: "15:00",
-    timeDisplay: "09:00 – 15:00",
-    assignedEngineers: [
-      { initials: "AM", bg: "#059669" },
-      { initials: "SA", bg: "#e11d48" },
-    ],
-  },
-  {
-    id: "conf-4",
-    name: "Phaco Hands-on Workshop",
-    status: "Upcoming",
-    venue: "ViewTec Training Center",
-    city: "Cairo",
-    doctors: ["Dr. Hossam El-Din Tarek"],
-    startDate: "2026-10-28",
-    endDate: "2026-10-28",
-    datesDisplay: "Oct 28, 2026",
-    startTime: "10:00",
-    endTime: "14:00",
-    timeDisplay: "10:00 – 14:00",
-    assignedEngineers: [
-      { initials: "MF", bg: "#7c3aed" },
-      { initials: "KN", bg: "#d97706" },
-    ],
-  },
-  {
-    id: "conf-5",
-    name: "EGOS Annual Ophthalmology Congress 2026",
-    status: "Upcoming",
-    venue: "Cairo International Convention Centre (CICC)",
-    city: "Cairo",
-    doctors: ["Dr. Yasser Abdel Ghani", "Dr. Amira Shawky"],
-    startDate: "2026-10-29",
-    endDate: "2026-10-31",
-    datesDisplay: "Oct 29 – Oct 31, 2026",
-    startTime: "09:00",
-    endTime: "18:00",
-    timeDisplay: "09:00 – 18:00",
-    assignedEngineers: [
-      { initials: "AM", bg: "#059669" },
-      { initials: "MF", bg: "#7c3aed" },
-      { initials: "KN", bg: "#d97706" },
-    ],
-  },
-  {
-    id: "conf-6",
-    name: "Vision Care Expo 2026",
-    status: "Upcoming",
-    venue: "Egypt International Exhibition Center",
-    city: "Cairo",
-    doctors: ["Dr. Mona Farid", "Dr. Yasser Abdel Ghani"],
-    startDate: "2026-11-08",
-    endDate: "2026-11-10",
-    datesDisplay: "Nov 8 – Nov 10, 2026",
-    startTime: "10:00",
-    endTime: "19:00",
-    timeDisplay: "10:00 – 19:00",
-    assignedEngineers: [
-      { initials: "AM", bg: "#059669" },
-      { initials: "SA", bg: "#e11d48" },
-    ],
-  },
-  {
-    id: "conf-7",
-    name: "Pan-Arab Retina Forum",
-    status: "Upcoming",
-    venue: "Luxor International Conference Hall",
-    city: "Luxor",
-    doctors: ["Dr. Hossam El-Din Tarek", "Dr. Amira Shawky"],
-    startDate: "2026-11-15",
-    endDate: "2026-11-17",
-    datesDisplay: "Nov 15 – Nov 17, 2026",
-    startTime: "09:00",
-    endTime: "17:00",
-    timeDisplay: "09:00 – 17:00",
-    assignedEngineers: [{ initials: "MF", bg: "#7c3aed" }],
-  },
-  {
-    id: "conf-8",
-    name: "Aswan Eye Care Forum",
-    status: "Cancelled",
-    venue: "Aswan Cultural Palace",
-    city: "Aswan",
-    doctors: ["Dr. Tarek Mounir"],
-    startDate: "2026-11-27",
-    endDate: "2026-11-28",
-    datesDisplay: "Nov 27 – Nov 28, 2026",
-    startTime: "10:00",
-    endTime: "16:00",
-    timeDisplay: "10:00 – 16:00",
-    assignedEngineers: [{ initials: "KN", bg: "#d97706" }],
-  },
-  {
-    id: "conf-9",
-    name: "Alexandria Ophthalmology Summit",
-    status: "Upcoming",
-    venue: "Bibliotheca Alexandrina Conference Center",
-    city: "Alexandria",
-    doctors: ["Dr. Amira Shawky", "Dr. Hossam El-Din Tarek"],
-    startDate: "2026-12-05",
-    endDate: "2026-12-07",
-    datesDisplay: "Dec 5 – Dec 7, 2026",
-    startTime: "09:00",
-    endTime: "17:00",
-    timeDisplay: "09:00 – 17:00",
-    assignedEngineers: [
-      { initials: "AM", bg: "#059669" },
-      { initials: "KN", bg: "#d97706" },
-    ],
-  },
-];
+function getTodayIso(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
 
 export default function EventsPage() {
+  const { lookups } = useAuth();
   const { consumePendingForSave, resumePendingForTargetType } = useVoice();
   const [conferences, setConferences] = useState<ConferenceItem[]>([]);
+  const [doctorRecords, setDoctorRecords] = useState<Array<Record<string, unknown>>>([]);
+
+  const availableCities = useMemo(() => {
+    const fromLookups = extractLookupNames(lookups?.governorates);
+    const fromConferences = conferences.map((c) => c.city).filter(Boolean);
+    return Array.from(new Set([...fromLookups, ...fromConferences]));
+  }, [lookups?.governorates, conferences]);
+
+  const doctorSuggestions = useMemo(
+    () => extractLookupNames(doctorRecords),
+    [doctorRecords]
+  );
 
   useEffect(() => {
     let active = true;
-    conferencesService
-      .list({ per_page: 50 })
-      .then((res) => {
+    Promise.all([
+      conferencesService.list({ per_page: 50 }),
+      doctorsService.list({ per_page: 100 }).catch(() => ({ data: [] })),
+    ])
+      .then(([res, doctorsRes]) => {
         if (!active) return;
         const rows = Array.isArray(res.data) ? res.data : [];
         setConferences(
           rows.map((c) => mapConferenceFromApi(c as Record<string, unknown>))
         );
+        if (Array.isArray(doctorsRes.data)) {
+          setDoctorRecords(doctorsRes.data as Array<Record<string, unknown>>);
+        }
       })
       .catch((err) => {
         if (!active) return;
@@ -278,12 +151,12 @@ export default function EventsPage() {
   // Add Conference Modal State
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [formName, setFormName] = useState("");
-  const [formStartDate, setFormStartDate] = useState("2026-10-27");
-  const [formEndDate, setFormEndDate] = useState("2026-10-27");
+  const [formStartDate, setFormStartDate] = useState(() => getTodayIso());
+  const [formEndDate, setFormEndDate] = useState(() => getTodayIso());
   const [formStartTime, setFormStartTime] = useState("09:00");
   const [formEndTime, setFormEndTime] = useState("17:00");
   const [formVenue, setFormVenue] = useState("");
-  const [formCity, setFormCity] = useState("Cairo");
+  const [formCity, setFormCity] = useState("");
   const [formGeneralNotes, setFormGeneralNotes] = useState("");
 
   // Dynamic Daily Plans State
@@ -358,13 +231,14 @@ export default function EventsPage() {
   };
 
   const handleOpenAddModal = () => {
+    const todayIso = getTodayIso();
     setFormName("");
-    setFormStartDate("2026-10-27");
-    setFormEndDate("2026-10-27");
+    setFormStartDate(todayIso);
+    setFormEndDate(todayIso);
     setFormStartTime("09:00");
     setFormEndTime("17:00");
     setFormVenue("");
-    setFormCity("Cairo");
+    setFormCity(availableCities[0] ?? "");
     setFormGeneralNotes("");
     setDailyPlans([{ doctorName: "", notes: "" }]);
     setIsAddModalOpen(true);
@@ -377,22 +251,12 @@ export default function EventsPage() {
       return;
     }
 
-    const sDate = new Date(formStartDate);
-    const eDate = new Date(formEndDate);
-    const startFormatted = sDate.toLocaleDateString("en-US", {
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-    });
-    const endFormatted = eDate.toLocaleDateString("en-US", {
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-    });
+    const startFormatted = formatShortDate(formStartDate);
+    const endFormatted = formatShortDate(formEndDate);
     const datesDisplay =
       formStartDate === formEndDate
         ? startFormatted
-        : `${startFormatted.replace(", 2026", "")} – ${endFormatted}`;
+        : `${startFormatted} – ${endFormatted}`;
 
     const doctorsFromPlans = dailyPlans
       .map((p) => p.doctorName.trim())
@@ -410,8 +274,13 @@ export default function EventsPage() {
       const current = new Date(formStartDate);
       current.setDate(current.getDate() + idx);
       const isoDayDate = current.toISOString().slice(0, 10);
+      const docName = dailyPlans[idx]?.doctorName?.trim() || "";
+      const matchedDoctorId = docName
+        ? resolveLookupId(doctorRecords, docName, 0)
+        : 0;
       return {
         day_date: isoDayDate,
+        ...(matchedDoctorId > 0 ? { doctor_id: matchedDoctorId } : {}),
         notes: dailyPlans[idx]?.notes || null,
       };
     });
@@ -467,23 +336,25 @@ export default function EventsPage() {
       const res = await conferencesService.create(payload);
       savedId = String(res.data?.id ?? "");
       resolveTargetId(savedId);
-      const newConference: ConferenceItem = {
-        id: savedId,
-        name: formName.trim(),
-        status: "Upcoming",
-        venue: formVenue.trim(),
-        city: formCity,
-        doctors: uniqueDoctors,
-        startDate: formStartDate,
-        endDate: formEndDate,
-        datesDisplay,
-        startTime: formStartTime,
-        endTime: formEndTime,
-        timeDisplay: `${formStartTime} – ${formEndTime}`,
-        assignedEngineers: [],
-        notes: initialDisplayNotes,
-        dailyPlans: plansPayload,
-      };
+      const newConference: ConferenceItem = res.data
+        ? mapConferenceFromApi(res.data as Record<string, unknown>)
+        : {
+            id: savedId,
+            name: formName.trim(),
+            status: "Upcoming",
+            venue: formVenue.trim(),
+            city: formCity,
+            doctors: uniqueDoctors,
+            startDate: formStartDate,
+            endDate: formEndDate,
+            datesDisplay,
+            startTime: formStartTime,
+            endTime: formEndTime,
+            timeDisplay: `${formStartTime} – ${formEndTime}`,
+            assignedEngineers: [],
+            notes: initialDisplayNotes,
+            dailyPlans: plansPayload,
+          };
 
       setConferences([newConference, ...conferences]);
       setIsAddModalOpen(false);
@@ -621,11 +492,11 @@ export default function EventsPage() {
             onChange={(e) => setFilterCity(e.target.value)}
           >
             <option value="All cities">All cities</option>
-            <option value="Cairo">Cairo</option>
-            <option value="Giza">Giza</option>
-            <option value="Alexandria">Alexandria</option>
-            <option value="Luxor">Luxor</option>
-            <option value="Aswan">Aswan</option>
+            {availableCities.map((city) => (
+              <option key={city} value={city}>
+                {city}
+              </option>
+            ))}
           </select>
         </div>
       </div>
@@ -734,30 +605,39 @@ export default function EventsPage() {
               </div>
             ))}
 
-            {Array.from({ length: 35 }).map((_, i) => {
-              const dayNum = ((i + 26) % 31) + 1;
-              const matches = conferences.filter(
-                (c) =>
-                  c.datesDisplay.includes(`Oct ${dayNum}`) ||
-                  c.datesDisplay.includes(`Nov ${dayNum}`) ||
-                  c.datesDisplay.includes(`Sep ${dayNum}`)
-              );
+            {(() => {
+              const now = new Date();
+              const year = now.getFullYear();
+              const month = now.getMonth();
+              const firstDayOfMonth = new Date(year, month, 1);
+              const gridStart = new Date(year, month, 1 - firstDayOfMonth.getDay());
+              return Array.from({ length: 35 }).map((_, i) => {
+                const cellDate = new Date(gridStart);
+                cellDate.setDate(gridStart.getDate() + i);
+                const dayNum = cellDate.getDate();
+                const cellIso = `${cellDate.getFullYear()}-${String(cellDate.getMonth() + 1).padStart(2, "0")}-${String(dayNum).padStart(2, "0")}`;
+                const matches = conferences.filter((c) => {
+                  const s = c.startDate.slice(0, 10);
+                  const e = (c.endDate || c.startDate).slice(0, 10);
+                  return s && cellIso >= s && cellIso <= e;
+                });
 
-              return (
-                <div key={i} className={styles.calendarDayCell}>
-                  <span className={styles.calendarDayNumber}>{dayNum}</span>
-                  {matches.map((m) => (
-                    <div
-                      key={m.id}
-                      className={styles.calendarEventItem}
-                      title={`${m.name} (${m.city})`}
-                    >
-                      {m.name}
-                    </div>
-                  ))}
-                </div>
-              );
-            })}
+                return (
+                  <div key={cellIso} className={styles.calendarDayCell}>
+                    <span className={styles.calendarDayNumber}>{dayNum}</span>
+                    {matches.map((m) => (
+                      <div
+                        key={m.id}
+                        className={styles.calendarEventItem}
+                        title={`${m.name} (${m.city})`}
+                      >
+                        {m.name}
+                      </div>
+                    ))}
+                  </div>
+                );
+              });
+            })()}
           </div>
         </div>
       )}
@@ -906,14 +786,20 @@ export default function EventsPage() {
                         </label>
                         <input
                           type="text"
+                          list="events-doctors-list"
                           required
                           className={styles.input}
-                          placeholder="e.g. Dr. Amira Shawky"
+                          placeholder="Select or type doctor name"
                           value={dailyPlans[index]?.doctorName || ""}
                           onChange={(e) =>
                             updateDailyPlan(index, "doctorName", e.target.value)
                           }
                         />
+                        <datalist id="events-doctors-list">
+                          {doctorSuggestions.map((doc) => (
+                            <option key={doc} value={doc} />
+                          ))}
+                        </datalist>
                       </div>
 
                       <div className={styles.formField}>
@@ -976,13 +862,12 @@ export default function EventsPage() {
                     value={formCity}
                     onChange={(e) => setFormCity(e.target.value)}
                   >
-                    <option value="Cairo">Cairo</option>
-                    <option value="Giza">Giza</option>
-                    <option value="Alexandria">Alexandria</option>
-                    <option value="Luxor">Luxor</option>
-                    <option value="Aswan">Aswan</option>
-                    <option value="Mansoura">Mansoura</option>
-                    <option value="Tanta">Tanta</option>
+                    <option value="">Select city...</option>
+                    {availableCities.map((city) => (
+                      <option key={city} value={city}>
+                        {city}
+                      </option>
+                    ))}
                   </select>
                 </div>
               </div>

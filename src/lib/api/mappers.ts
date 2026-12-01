@@ -25,6 +25,37 @@ export function extractName(val: unknown, fallback = ""): string {
   return String(obj.name ?? obj.name_en ?? obj.label ?? obj.name_ar ?? fallback);
 }
 
+export function extractLookupNames(items: unknown): string[] {
+  if (!Array.isArray(items)) return [];
+  return items
+    .map((item) => extractName(item, ""))
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+export function extractEnumOptions(
+  raw: unknown
+): Array<{ value: string; label: string }> {
+  if (Array.isArray(raw)) {
+    return raw
+      .map((item) => {
+        if (typeof item === "string") return { value: item, label: item };
+        const obj = asObj(item);
+        if (!obj) return null;
+        const value = String(obj.value ?? obj.code ?? obj.id ?? obj.name ?? "");
+        const label = extractName(obj, value);
+        return value ? { value, label: label || value } : null;
+      })
+      .filter((x): x is { value: string; label: string } => x !== null);
+  }
+  const obj = asObj(raw);
+  if (!obj) return [];
+  return Object.entries(obj).map(([value, label]) => ({
+    value,
+    label: String(label ?? value),
+  }));
+}
+
 export function makeInitials(name: string, fallback = "VT"): string {
   const cleaned = name.replace(/^Dr\.?\s*/i, "").trim();
   if (!cleaned) return fallback;
@@ -77,7 +108,7 @@ export function mapDoctorFromApi(d: Record<string, unknown>) {
   const primaryGov =
     govs[0] ||
     extractName(d.governorate) ||
-    extractName(asObj(workplacesRaw[0])?.governorate, "Cairo");
+    extractName(asObj(workplacesRaw[0])?.governorate, "");
 
   return {
     id: String(d.id ?? ""),
@@ -85,7 +116,7 @@ export function mapDoctorFromApi(d: Record<string, unknown>) {
     initials: makeInitials(name, "DR"),
     location: govs.length > 0 ? govs.join(" · ") : primaryGov,
     governorate: primaryGov,
-    specialization: extractName(d.specialization, "General Ophthalmology"),
+    specialization: extractName(d.specialization, ""),
     phone: String(d.phone ?? ""),
     workplaces,
     notes: String(d.notes ?? ""),
@@ -140,9 +171,9 @@ export function mapCenterFromApi(c: Record<string, unknown>) {
   return {
     id: String(c.id ?? ""),
     name: String(c.name ?? ""),
-    type: String(c.type_label ?? extractName(c.type, "Private Eye Center")),
+    type: String(c.type_label ?? extractName(c.type, "")),
     address: String(c.address ?? ""),
-    governorate: extractName(c.governorate, "Cairo"),
+    governorate: extractName(c.governorate, ""),
     phone: String(c.phone ?? ""),
     mapLink: String(c.map_url ?? c.mapLink ?? ""),
     locationSource: c.google_place_id ? "Google Places" : "Manual entry",
@@ -225,8 +256,10 @@ export function mapDemoFromApi(d: Record<string, unknown>) {
   return {
     id: String(d.id ?? ""),
     startDate: formatShortDate(d.start_date),
+    rawStartDate: String(d.start_date ?? "").slice(0, 10),
     startTime: String(d.start_time ?? ""),
     endDate: formatShortDate(d.end_date ?? d.start_date),
+    rawEndDate: String(d.end_date ?? d.start_date ?? "").slice(0, 10),
     center: extractName(d.center, String(d.location ?? "")),
     doctor: extractName(d.doctor, ""),
     product: extractName(d.product, ""),
@@ -250,6 +283,7 @@ export function mapVisitFromApi(v: Record<string, unknown>, idx = 0) {
   return {
     id: String(v.id ?? ""),
     date: formatShortDate(v.visit_date ?? v.date),
+    rawDate: String(v.visit_date ?? v.date ?? "").slice(0, 10),
     monthYear: formatMonthYear(v.visit_date ?? v.date),
     center: extractName(v.center, String(v.center_name ?? "")),
     device: extractName(v.product, String(v.device_name ?? "")),
@@ -281,6 +315,7 @@ export function mapTripFromApi(t: Record<string, unknown>) {
   return {
     id: String(t.id ?? ""),
     date: formatShortDate(t.trip_date ?? t.date),
+    rawDate: String(t.trip_date ?? t.date ?? "").slice(0, 10),
     monthYear: formatMonthYear(t.trip_date ?? t.date),
     stops,
     otherExpenses: Number(t.other_expenses ?? t.otherExpenses ?? 0),
@@ -353,6 +388,15 @@ export function mapConferenceFromApi(c: Record<string, unknown>) {
     (s) => s.toLowerCase() === statusRaw.toLowerCase()
   ) ?? "Upcoming") as "Ongoing" | "Upcoming" | "Past" | "Cancelled";
 
+  const participantsRaw = Array.isArray(c.participants) ? c.participants : [];
+  const assignedEngineers = participantsRaw.map((p, idx) => {
+    const pName = extractName(p, "EN");
+    return {
+      initials: makeInitials(pName, "EN"),
+      bg: AVATAR_PALETTE[idx % AVATAR_PALETTE.length],
+    };
+  });
+
   return {
     id: String(c.id ?? ""),
     name: String(c.name ?? ""),
@@ -366,7 +410,7 @@ export function mapConferenceFromApi(c: Record<string, unknown>) {
     startTime,
     endTime,
     timeDisplay: `${startTime} – ${endTime}`,
-    assignedEngineers: [],
+    assignedEngineers,
     notes: c.notes ? String(c.notes) : undefined,
     dailyPlans,
   };
@@ -389,6 +433,7 @@ export function mapSaleFromApi(s: Record<string, unknown>, idx = 0) {
 
   const rawPlan = String(s.payment_plan ?? "");
   const tradeIn = Number(s.trade_in ?? 0);
+  const downPayment = Number(s.down_payment ?? 0);
   const collectionType = (
     rawPlan === "installments"
       ? "Installments"
@@ -417,11 +462,33 @@ export function mapSaleFromApi(s: Record<string, unknown>, idx = 0) {
   const docName = extractName(s.doctor, "");
   const centerObj = asObj(s.center);
 
+  const installmentsRaw = Array.isArray(s.installments) ? s.installments : [];
+  const installments = installmentsRaw.map((inst, i) => {
+    const obj = asObj(inst) ?? {};
+    const instStatusRaw = String(obj.status ?? "").toLowerCase();
+    return {
+      id: Number(obj.id ?? i + 1),
+      number: Number(obj.seq ?? obj.number ?? i + 1),
+      dueDate: formatShortDate(obj.due_date ?? obj.dueDate),
+      channel: channelLabel,
+      amount: Number(obj.amount ?? 0),
+      status: (instStatusRaw === "paid" ? "Paid" : "Due") as "Due" | "Paid",
+    };
+  });
+
+  const amountSub =
+    downPayment > 0
+      ? `Down: EGP ${Math.round(downPayment / 1000)}K`
+      : tradeIn > 0
+        ? `Trade-in: EGP ${Math.round(tradeIn / 1000)}K`
+        : undefined;
+
   return {
     id: String(s.id ?? ""),
     date: formatShortDate(s.sale_date ?? s.date),
+    rawDate: String(s.sale_date ?? s.date ?? "").slice(0, 10),
     center: extractName(s.center, ""),
-    location: extractName(centerObj?.governorate, String(centerObj?.address ?? "Cairo")),
+    location: extractName(centerObj?.governorate, String(centerObj?.address ?? "")),
     doctor: docName,
     doctorInitials: docName ? makeInitials(docName, "DR") : "",
     doctorBg: AVATAR_PALETTE[idx % AVATAR_PALETTE.length],
@@ -431,6 +498,7 @@ export function mapSaleFromApi(s: Record<string, unknown>, idx = 0) {
     unitPrice: Number(s.unit_price ?? amount),
     quantity: Number(s.quantity ?? 1),
     amount,
+    amountSub,
     collectionType,
     collectionSub:
       balance <= 0
@@ -445,7 +513,8 @@ export function mapSaleFromApi(s: Record<string, unknown>, idx = 0) {
     engineer: extractName(s.engineer, ""),
     discount: Number(s.discount ?? 0),
     tradeIn,
-    downPayment: Number(s.down_payment ?? 0),
+    downPayment,
+    installments: installments.length > 0 ? installments : undefined,
   };
 }
 
@@ -503,7 +572,15 @@ export function mapOpportunityFromApi(o: Record<string, unknown>, idx = 0) {
     fails: "fails",
   };
   const stage = stageMap[rawStage] ?? "interest";
-  const agreedPrice = Number(o.agreed_price ?? 0);
+  const saleObj = asObj(o.sale);
+  const agreedPrice = Number(saleObj?.final_amount ?? o.agreed_price ?? 0);
+  const demosRaw = Array.isArray(o.demos) ? o.demos : [];
+  const latestDemo = asObj(demosRaw[demosRaw.length - 1] ?? demosRaw[0]);
+  const demoDate = latestDemo?.start_date
+    ? `${formatShortDate(latestDemo.start_date)}${latestDemo.start_time ? ` · ${String(latestDemo.start_time)}` : ""}`
+    : undefined;
+  const quotationsRaw = Array.isArray(o.quotations) ? o.quotations : [];
+  const latestQuote = asObj(quotationsRaw[quotationsRaw.length - 1] ?? quotationsRaw[0]);
 
   return {
     id: String(o.id ?? ""),
@@ -519,15 +596,23 @@ export function mapOpportunityFromApi(o: Record<string, unknown>, idx = 0) {
     stage,
     note: String(o.notes ?? o.requirements ?? ""),
     createdAt: formatShortDate(o.created_at ?? o.stage_changed_at),
+    demoDate,
     dealValue: agreedPrice > 0 ? `EGP ${agreedPrice.toLocaleString()}` : undefined,
     expectedDate: o.expected_purchase_date
       ? `Expected ${formatShortDate(o.expected_purchase_date)}`
       : undefined,
-    quotationCode: o.quotation_no ? String(o.quotation_no) : undefined,
+    quotationCode: o.quotation_no
+      ? String(o.quotation_no)
+      : latestQuote?.number
+        ? String(latestQuote.number)
+        : undefined,
+    invoiceCode: saleObj?.id ? `INV-${saleObj.id}` : undefined,
+    purchaseDate: saleObj?.sale_date ? formatShortDate(saleObj.sale_date) : undefined,
     totalAmount: agreedPrice > 0 ? `EGP ${agreedPrice.toLocaleString()}` : undefined,
     purchaseStatus: stage === "purchase" ? ("Won" as const) : undefined,
     paymentStatus:
-      String(o.payment_status ?? "").toLowerCase() === "paid"
+      String(o.payment_status ?? saleObj?.status ?? "").toLowerCase() === "paid" ||
+      String(saleObj?.status ?? "").toLowerCase() === "fully_paid"
         ? ("Paid" as const)
         : ("Partial" as const),
     failStatus: stage === "fails" ? ("Lost" as const) : undefined,
@@ -537,23 +622,31 @@ export function mapOpportunityFromApi(o: Record<string, unknown>, idx = 0) {
 
 export function mapEngineerFromApi(u: Record<string, unknown>, idx = 0) {
   const name = String(u.name ?? "");
-  const isActive =
-    u.status !== undefined
-      ? String(u.status).toLowerCase() === "active"
-      : u.is_active !== false;
+  const rawStatus = String(u.status ?? "").toLowerCase();
+  const status: "Active" | "Inactive" | "Pending" =
+    rawStatus === "disabled" || rawStatus === "inactive" || u.is_active === false
+      ? "Inactive"
+      : rawStatus === "on_leave" || rawStatus === "pending"
+        ? "Pending"
+        : "Active";
 
   return {
     id: String(u.id ?? ""),
     name,
     initials: makeInitials(name, "EN"),
     avatarBg: AVATAR_PALETTE[idx % AVATAR_PALETTE.length],
-    region: extractName(u.region, "Cairo"),
+    region: extractName(u.region, ""),
     email: String(u.email ?? ""),
     phone: String(u.phone ?? ""),
     jobTitle: String(u.job_title ?? u.role_label ?? "Field Engineer"),
-    status: (isActive ? "Active" : "Inactive") as "Active" | "Inactive",
-    performance: "Top performance" as const,
+    status,
+    performance: (String(u.performance ?? "Top performance") as
+      | "Top performance"
+      | "Average"
+      | "Under review"),
     notes: String(u.notes ?? ""),
+    registeredDate: formatShortDate(u.created_at),
+    lastActive: formatShortDate(u.last_active_at),
   };
 }
 

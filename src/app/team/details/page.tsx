@@ -12,10 +12,13 @@ import {
   adminUsersService,
   ApiRequestError,
   emitToast,
+  extractLookupNames,
   formatShortDate,
   mapEngineerFromApi,
+  resolveLookupId,
   tasksService,
 } from "@/lib/api";
+import { useAuth } from "@/context/AuthContext";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faChevronLeft,
@@ -50,19 +53,21 @@ const TIME_HOURS = [
   { label: "5 PM", hour: 17 },
 ];
 
-const WEEK_DAYS = [
-  { name: "SUN", dateNum: "25", isToday: false, dayIndex: 0 },
-  { name: "MON", dateNum: "26", isToday: false, dayIndex: 1 },
-  { name: "TUE", dateNum: "27", isToday: true, dayIndex: 2 },
-  { name: "WED", dateNum: "28", isToday: false, dayIndex: 3 },
-  { name: "THU", dateNum: "29", isToday: false, dayIndex: 4 },
-  { name: "FRI", dateNum: "30", isToday: false, dayIndex: 5 },
-  { name: "SAT", dateNum: "31", isToday: false, dayIndex: 6 },
-];
+function toLocalIsoDate(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
 
 function EngineerDetailsContent() {
+  const { lookups } = useAuth();
   const searchParams = useSearchParams();
   const engineerIdParam = searchParams.get("id") || "";
+  const availableRegions = useMemo(
+    () => extractLookupNames(lookups?.regions),
+    [lookups?.regions]
+  );
 
   // State
   const [currentEngineer, setCurrentEngineer] = useState<Engineer | null>(null);
@@ -70,6 +75,35 @@ function EngineerDetailsContent() {
   const [tasks, setTasks] = useState<ScheduleTask[]>([]);
   const [visits, setVisits] = useState<EngineerVisit[]>([]);
   const [trips, setTrips] = useState<EngineerTrip[]>([]);
+  const [weekOffset, setWeekOffset] = useState(0);
+
+  const weekDays = useMemo(() => {
+    const today = new Date();
+    const todayIso = toLocalIsoDate(today);
+    const sunday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - today.getDay() + weekOffset * 7);
+    const dayNames = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
+    return dayNames.map((name, dayIndex) => {
+      const d = new Date(sunday);
+      d.setDate(sunday.getDate() + dayIndex);
+      const iso = toLocalIsoDate(d);
+      return {
+        name,
+        dateNum: String(d.getDate()),
+        monthShort: d.toLocaleDateString("en-US", { month: "short" }),
+        iso,
+        isToday: iso === todayIso,
+        dayIndex,
+      };
+    });
+  }, [weekOffset]);
+
+  const weekRangeText = useMemo(() => {
+    if (weekDays.length < 7) return "";
+    const start = new Date(`${weekDays[0].iso}T00:00:00`);
+    const end = new Date(`${weekDays[6].iso}T00:00:00`);
+    const fmt = (d: Date) => d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+    return `${fmt(start)} – ${fmt(end)}, ${end.getFullYear()}`;
+  }, [weekDays]);
 
   const [activeTab, setActiveTab] = useState<"weekly" | "visits" | "transportation">("weekly");
   const [activeView, setActiveView] = useState<"week" | "day" | "month">("week");
@@ -247,6 +281,11 @@ function EngineerDetailsContent() {
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!currentEngineer) return;
+    const regionId = resolveLookupId(
+      lookups?.regions as Array<Record<string, unknown>> | undefined,
+      profileRegion,
+      0
+    );
     try {
       await adminUsersService.update(currentEngineer.id, {
         name: profileName,
@@ -254,6 +293,7 @@ function EngineerDetailsContent() {
         email: profileEmail,
         job_title: profileJobTitle,
         notes: profileNotes,
+        ...(regionId > 0 ? { region_id: regionId } : {}),
       });
       setCurrentEngineer({
         ...currentEngineer,
@@ -288,7 +328,8 @@ function EngineerDetailsContent() {
       demo: "teal",
     };
 
-    const dateStr = `2026-10-${25 + Number(newTaskDay)}`;
+    const chosenDay = weekDays.find((d) => d.dayIndex === Number(newTaskDay));
+    const dateStr = chosenDay?.iso ?? toLocalIsoDate(new Date());
     try {
       const res = await tasksService.create({
         engineer_id: Number(currentEngineer.id) || currentEngineer.id,
@@ -508,14 +549,14 @@ function EngineerDetailsContent() {
             <span className={styles.metaItem}>
               <FontAwesomeIcon icon={faCalendarDays} className={styles.metaIcon} />
               <span>
-                Registered <span className={styles.metaBold}>{currentEngineer.registeredDate || "Mar 15, 2024"}</span>
+                Registered <span className={styles.metaBold}>{currentEngineer.registeredDate || "—"}</span>
               </span>
             </span>
 
             <span className={styles.metaItem}>
               <FontAwesomeIcon icon={faHeartPulse} className={styles.metaIcon} />
               <span>
-                Last active <span className={styles.metaBold}>{currentEngineer.lastActive || "Oct 27"}</span>
+                Last active <span className={styles.metaBold}>{currentEngineer.lastActive || "—"}</span>
               </span>
             </span>
           </div>
@@ -553,14 +594,28 @@ function EngineerDetailsContent() {
           {/* Calendar Toolbar */}
           <div className={styles.calendarToolbar}>
             <div className={styles.navControls}>
-              <button type="button" className={styles.navArrowBtn} title="Previous week">
+              <button
+                type="button"
+                className={styles.navArrowBtn}
+                title="Previous week"
+                onClick={() => setWeekOffset((w) => w - 1)}
+              >
                 <FontAwesomeIcon icon={faChevronLeft} />
               </button>
-              <span className={styles.dateRangeText}>Oct 25 – Oct 31, 2026</span>
-              <button type="button" className={styles.navArrowBtn} title="Next week">
+              <span className={styles.dateRangeText}>{weekRangeText}</span>
+              <button
+                type="button"
+                className={styles.navArrowBtn}
+                title="Next week"
+                onClick={() => setWeekOffset((w) => w + 1)}
+              >
                 <FontAwesomeIcon icon={faChevronRight} />
               </button>
-              <button type="button" className={styles.todayBtn}>
+              <button
+                type="button"
+                className={styles.todayBtn}
+                onClick={() => setWeekOffset(0)}
+              >
                 Today
               </button>
             </div>
@@ -617,8 +672,10 @@ function EngineerDetailsContent() {
               </div>
 
               {/* Day Rows */}
-              {WEEK_DAYS.map((day) => {
-                const dayTasks = engineerTasks.filter((task) => task.dayIndex === day.dayIndex);
+              {weekDays.map((day) => {
+                const dayTasks = engineerTasks.filter(
+                  (task) => task.dateStr.slice(0, 10) === day.iso
+                );
 
                 return (
                   <div key={day.name} className={styles.dayRow}>
@@ -860,9 +917,9 @@ function EngineerDetailsContent() {
                     value={newTaskDay}
                     onChange={(e) => setNewTaskDay(Number(e.target.value))}
                   >
-                    {WEEK_DAYS.map((d) => (
+                    {weekDays.map((d) => (
                       <option key={d.dayIndex} value={d.dayIndex}>
-                        {d.name} ({d.dateNum} Oct)
+                        {d.name} ({d.dateNum} {d.monthShort})
                       </option>
                     ))}
                   </select>
@@ -1010,10 +1067,16 @@ function EngineerDetailsContent() {
                     <label className={styles.formLabel}>Region</label>
                     <input
                       type="text"
+                      list="details-regions-list"
                       className={styles.formInput}
                       value={profileRegion}
                       onChange={(e) => setProfileRegion(e.target.value)}
                     />
+                    <datalist id="details-regions-list">
+                      {availableRegions.map((r) => (
+                        <option key={r} value={r} />
+                      ))}
+                    </datalist>
                   </div>
                 </div>
 
@@ -1136,9 +1199,18 @@ function EngineerDetailsContent() {
                     fontSize: "13px",
                     cursor: "pointer",
                   }}
-                  onClick={() => {
-                    setTasks((prev) => prev.filter((t) => t.id !== selectedTask.id));
-                    setSelectedTask(null);
+                  onClick={async () => {
+                    try {
+                      await tasksService.remove(selectedTask.id);
+                      setTasks((prev) => prev.filter((t) => t.id !== selectedTask.id));
+                      setSelectedTask(null);
+                      emitToast("success", "Task deleted.");
+                    } catch (err) {
+                      emitToast(
+                        "error",
+                        err instanceof ApiRequestError ? err.message : "Failed to delete task."
+                      );
+                    }
                   }}
                 >
                   Delete Task

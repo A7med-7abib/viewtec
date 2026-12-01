@@ -1,9 +1,21 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import styles from "./dashboard.module.css";
-import { ApiRequestError, dashboardService, emitToast } from "@/lib/api";
+import {
+  ApiRequestError,
+  centersService,
+  dashboardService,
+  emitToast,
+  mapCenterFromApi,
+  mapOpportunityFromApi,
+  mapSaleFromApi,
+  mapVisitFromApi,
+  opportunitiesService,
+  salesService,
+  visitsService,
+} from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
@@ -81,13 +93,14 @@ function MiniSparkline({
   width?: number;
   height?: number;
 }) {
-  const min = Math.min(...points);
-  const max = Math.max(...points);
+  const safePoints = points.length >= 2 ? points : points.length === 1 ? [0, points[0]] : [0, 0];
+  const min = Math.min(...safePoints);
+  const max = Math.max(...safePoints);
   const range = max - min || 1;
 
-  const pts = points
+  const pts = safePoints
     .map((val, idx) => {
-      const x = (idx / (points.length - 1)) * (width - 4) + 2;
+      const x = (idx / Math.max(safePoints.length - 1, 1)) * (width - 4) + 2;
       const y = height - 4 - ((val - min) / range) * (height - 8);
       return `${x},${y}`;
     })
@@ -103,10 +116,10 @@ function MiniSparkline({
         strokeLinejoin="round"
         points={pts}
       />
-      {points.length > 0 && (
+      {safePoints.length > 0 && (
         <circle
           cx={(width - 4) + 2}
-          cy={height - 4 - ((points[points.length - 1] - min) / range) * (height - 8)}
+          cy={height - 4 - ((safePoints[safePoints.length - 1] - min) / range) * (height - 8)}
           r="3"
           fill={color}
         />
@@ -115,10 +128,60 @@ function MiniSparkline({
   );
 }
 
+interface DashboardKpiSummary {
+  totalRevenue: number;
+  dealsCount: number;
+  revenueTrendText: string;
+  revenueSparkline: number[];
+  totalCollected: number;
+  collectionRatePct: number;
+  pendingAmount: number;
+  collectedSparkline: number[];
+  totalVisits: number;
+  activeEngineers: number;
+  visitsSparkline: number[];
+  centersCount: number;
+  installedDevicesCount: number;
+  governoratesCount: number;
+  centersSparkline: number[];
+  fullyPaidCount: number;
+  fullyPaidAmount: number;
+  activePlanCount: number;
+  activePlanPending: number;
+  overdueCount: number;
+  overdueAmount: number;
+}
+
+const EMPTY_KPIS: DashboardKpiSummary = {
+  totalRevenue: 0,
+  dealsCount: 0,
+  revenueTrendText: "Live from backend",
+  revenueSparkline: [0, 0],
+  totalCollected: 0,
+  collectionRatePct: 0,
+  pendingAmount: 0,
+  collectedSparkline: [0, 0],
+  totalVisits: 0,
+  activeEngineers: 0,
+  visitsSparkline: [0, 0],
+  centersCount: 0,
+  installedDevicesCount: 0,
+  governoratesCount: 0,
+  centersSparkline: [0, 0],
+  fullyPaidCount: 0,
+  fullyPaidAmount: 0,
+  activePlanCount: 0,
+  activePlanPending: 0,
+  overdueCount: 0,
+  overdueAmount: 0,
+};
+
 // ===================== MAIN DASHBOARD COMPONENT =====================
 
 export default function DashboardPage() {
   const { user } = useAuth();
+  const [loading, setLoading] = useState(true);
+  const [kpis, setKpis] = useState<DashboardKpiSummary>(EMPTY_KPIS);
   const [MONTHLY_SALES_DATA, setMonthlySalesData] = useState<MonthlySalesDatum[]>([]);
   const [SALES_CATEGORIES, setSalesCategories] = useState<SalesCategoryDatum[]>([]);
   const [CENTERS_CHART_DATA, setCentersChartData] = useState<CenterChartDatum[]>([]);
@@ -127,20 +190,93 @@ export default function DashboardPage() {
   const [FUNNEL_STAGES_DATA, setFunnelStagesData] = useState<FunnelStageDatum[]>([]);
   const [PAYMENT_METHODS, setPaymentMethods] = useState<PaymentMethodDatum[]>([]);
 
+  const currentPeriodLabel = useMemo(() => {
+    const now = new Date();
+    const q = Math.floor(now.getMonth() / 3) + 1;
+    return `Q${q} ${now.getFullYear()}`;
+  }, []);
+
   useEffect(() => {
     let active = true;
-    const loader =
-      user?.role === "admin"
-        ? dashboardService.adminDashboard({ range: "this_month" })
-        : dashboardService.engineerDashboard({ scope: "me" });
+    const isAdmin = user?.role === "admin";
+    const loader = isAdmin
+      ? dashboardService.adminDashboard({ range: "this_month" })
+      : dashboardService.engineerDashboard({ scope: "me" });
 
-    loader
-      .then((res) => {
+    Promise.all([
+      loader.catch((err) => {
+        throw err;
+      }),
+      isAdmin
+        ? dashboardService.salesPerformance({ granularity: "monthly" }).catch(() => ({ data: {} }))
+        : Promise.resolve({ data: {} }),
+      isAdmin
+        ? dashboardService.engineerComparison({ metric: "visits", range: "this_month" }).catch(() => ({ data: {} }))
+        : Promise.resolve({ data: {} }),
+      salesService.list({ per_page: 100 }).catch(() => ({ data: [] })),
+      centersService.list({ per_page: 100 }).catch(() => ({ data: [] })),
+      visitsService.list({ per_page: 100 }).catch(() => ({ data: [] })),
+      opportunitiesService.list({ per_page: 100 }).catch(() => ({ data: [] })),
+    ])
+      .then(([res, perfRes, engCompRes, salesRes, centersRes, visitsRes, oppsRes]) => {
         if (!active) return;
         const d = (res.data ?? {}) as Record<string, unknown>;
         const charts = (d.charts ?? {}) as Record<string, unknown>;
+        const apiKpis = (d.kpis ?? {}) as Record<string, unknown>;
         const colors = ["#059669", "#2563eb", "#7c3aed", "#d97706", "#e11d48", "#0d9488"];
 
+        const rawSales = Array.isArray(salesRes.data) ? salesRes.data : [];
+        const mappedSales = rawSales.map((s, idx) => mapSaleFromApi(s as Record<string, unknown>, idx));
+        const rawCenters = Array.isArray(centersRes.data) ? centersRes.data : [];
+        const mappedCenters = rawCenters.map((c) => mapCenterFromApi(c as Record<string, unknown>));
+        const rawVisits = Array.isArray(visitsRes.data) ? visitsRes.data : [];
+        const mappedVisits = rawVisits.map((v, idx) => mapVisitFromApi(v as Record<string, unknown>, idx));
+        const rawOpps = Array.isArray(oppsRes.data) ? oppsRes.data : [];
+        const mappedOpps = rawOpps.map((o, idx) => mapOpportunityFromApi(o as Record<string, unknown>, idx));
+
+        // 1. Monthly sales data
+        const perfData = (perfRes.data ?? {}) as Record<string, unknown>;
+        const perfBuckets = Array.isArray(perfData.buckets) ? perfData.buckets : [];
+        let monthlySeries: MonthlySalesDatum[] = [];
+        if (Array.isArray(d.monthly_sales) && d.monthly_sales.length > 0) {
+          monthlySeries = (d.monthly_sales as Array<Record<string, unknown>>).map((m) => ({
+            month: String(m.month ?? m.label ?? ""),
+            revenue: Number(m.revenue ?? 0),
+            collected: Number(m.collected ?? 0),
+          }));
+        } else if (perfBuckets.length > 0) {
+          monthlySeries = (perfBuckets as Array<Record<string, unknown>>).map((b) => ({
+            month: String(b.label ?? b.month ?? b.period ?? ""),
+            revenue: Number(b.revenue ?? b.total ?? 0),
+            collected: Number(b.collected ?? b.paid ?? 0),
+          }));
+        } else if (mappedSales.length > 0) {
+          const byMonth = new Map<string, { revenue: number; collected: number; sortKey: string }>();
+          rawSales.forEach((raw, idx) => {
+            const sale = mappedSales[idx];
+            const iso = String((raw as Record<string, unknown>).sale_date ?? "");
+            const dt = iso ? new Date(`${iso.slice(0, 10)}T00:00:00`) : null;
+            const monthLabel =
+              dt && !isNaN(dt.getTime())
+                ? dt.toLocaleDateString("en-US", { month: "short" })
+                : sale.date.split(" ")[0] || "N/A";
+            const sortKey = iso.slice(0, 7) || monthLabel;
+            const cur = byMonth.get(sortKey) ?? { revenue: 0, collected: 0, sortKey };
+            cur.revenue += sale.amount;
+            cur.collected += sale.collectedAmount;
+            byMonth.set(sortKey, { ...cur, sortKey: monthLabel });
+          });
+          monthlySeries = Array.from(byMonth.entries())
+            .sort(([a], [b]) => a.localeCompare(b))
+            .map(([, val]) => ({
+              month: val.sortKey,
+              revenue: val.revenue,
+              collected: val.collected,
+            }));
+        }
+        setMonthlySalesData(monthlySeries);
+
+        // 2. Visit types breakdown
         const rawVisitsByType = Array.isArray(charts.visits_by_type)
           ? charts.visits_by_type
           : Array.isArray(d.visit_types)
@@ -164,8 +300,23 @@ export default function DashboardPage() {
               };
             })
           );
+        } else if (mappedVisits.length > 0) {
+          const counts = new Map<string, number>();
+          mappedVisits.forEach((v) => counts.set(v.visitType, (counts.get(v.visitType) ?? 0) + 1));
+          const totalV = mappedVisits.length || 1;
+          setVisitTypesData(
+            Array.from(counts.entries()).map(([type, count], idx) => ({
+              type,
+              count,
+              color: colors[idx % colors.length],
+              pct: Math.round((count / totalV) * 100),
+            }))
+          );
+        } else {
+          setVisitTypesData([]);
         }
 
+        // 3. Sales by category
         const rawSalesByType = Array.isArray(charts.sales_by_type)
           ? charts.sales_by_type
           : Array.isArray(d.sales_categories)
@@ -187,18 +338,46 @@ export default function DashboardPage() {
             rawSalesByType.map((item, idx) => {
               const obj = item as Record<string, unknown>;
               const amount = Number(obj.amount ?? obj.revenue ?? 0);
+              const count = Number(obj.count ?? 0);
               return {
                 name: String(obj.label ?? obj.name ?? obj.type ?? ""),
                 amount,
                 percentage: Math.round((amount / totalS) * 1000) / 10,
                 color: colors[idx % colors.length],
-                sub: String(obj.sub ?? ""),
+                sub: String(obj.sub ?? (count > 0 ? `${count} deal${count === 1 ? "" : "s"}` : "")),
               };
             })
           );
+        } else if (mappedSales.length > 0) {
+          const catMap = new Map<string, { amount: number; count: number }>();
+          mappedSales.forEach((s) => {
+            const cur = catMap.get(s.type) ?? { amount: 0, count: 0 };
+            cur.amount += s.amount;
+            cur.count += 1;
+            catMap.set(s.type, cur);
+          });
+          const totalS = mappedSales.reduce((acc, s) => acc + s.amount, 0) || 1;
+          setSalesCategories(
+            Array.from(catMap.entries()).map(([name, val], idx) => ({
+              name,
+              amount: val.amount,
+              percentage: Math.round((val.amount / totalS) * 1000) / 10,
+              color: colors[idx % colors.length],
+              sub: `${val.count} deal${val.count === 1 ? "" : "s"}`,
+            }))
+          );
+        } else {
+          setSalesCategories([]);
         }
 
-        if (Array.isArray(d.visits_by_engineer)) {
+        // 4. Engineer leaderboard
+        const engCompData = (engCompRes.data ?? {}) as Record<string, unknown>;
+        const engCompRows = Array.isArray(engCompData.engineers)
+          ? engCompData.engineers
+          : Array.isArray(engCompData.items)
+            ? engCompData.items
+            : [];
+        if (Array.isArray(d.visits_by_engineer) && d.visits_by_engineer.length > 0) {
           setEngineerVisits(
             d.visits_by_engineer.map((item, idx) => {
               const obj = item as Record<string, unknown>;
@@ -210,20 +389,177 @@ export default function DashboardPage() {
               };
             })
           );
+        } else if (engCompRows.length > 0) {
+          setEngineerVisits(
+            (engCompRows as Array<Record<string, unknown>>).map((obj, idx) => ({
+              name: String(obj.engineer_name ?? obj.name ?? ""),
+              visits: Number(obj.visits_count ?? obj.value ?? obj.count ?? 0),
+              dealsK: Math.round(Number(obj.revenue ?? 0) / 1000),
+              color: colors[idx % colors.length],
+            }))
+          );
+        } else {
+          const engMap = new Map<string, { visits: number; revenue: number }>();
+          mappedVisits.forEach((v) => {
+            if (!v.engineer.name) return;
+            const cur = engMap.get(v.engineer.name) ?? { visits: 0, revenue: 0 };
+            cur.visits += 1;
+            engMap.set(v.engineer.name, cur);
+          });
+          mappedSales.forEach((s) => {
+            if (!s.engineer) return;
+            const cur = engMap.get(s.engineer) ?? { visits: 0, revenue: 0 };
+            cur.revenue += s.amount;
+            engMap.set(s.engineer, cur);
+          });
+          setEngineerVisits(
+            Array.from(engMap.entries()).map(([name, val], idx) => ({
+              name,
+              visits: val.visits,
+              dealsK: Math.round(val.revenue / 1000),
+              color: colors[idx % colors.length],
+            }))
+          );
         }
 
-        if (Array.isArray(d.monthly_sales)) {
-          setMonthlySalesData(d.monthly_sales as MonthlySalesDatum[]);
-        }
-        if (Array.isArray(d.centers_activity)) {
+        // 5. Centers activity comparison
+        if (Array.isArray(d.centers_activity) && d.centers_activity.length > 0) {
           setCentersChartData(d.centers_activity as CenterChartDatum[]);
+        } else {
+          setCentersChartData(
+            mappedCenters.slice(0, 6).map((c) => {
+              const centerVisits = mappedVisits.filter((v) => v.center === c.name).length;
+              const centerSalesK = Math.round(
+                mappedSales
+                  .filter((s) => s.center === c.name)
+                  .reduce((sum, s) => sum + s.amount, 0) / 1000
+              );
+              return {
+                name: c.name,
+                devices: c.devicesCount,
+                visits: centerVisits,
+                doctors: c.doctorsCount,
+                salesK: centerSalesK,
+                gov: c.governorate || "—",
+              };
+            })
+          );
         }
-        if (Array.isArray(d.funnel_stages)) {
+
+        // 6. Funnel stages
+        if (Array.isArray(d.funnel_stages) && d.funnel_stages.length > 0) {
           setFunnelStagesData(d.funnel_stages as FunnelStageDatum[]);
+        } else {
+          const stagesMeta: Array<{
+            key: "interest" | "consideration" | "intent" | "purchase" | "fails";
+            name: string;
+            color: string;
+          }> = [
+            { key: "interest", name: "Interest", color: "#059669" },
+            { key: "consideration", name: "Consideration", color: "#2563eb" },
+            { key: "intent", name: "Intent", color: "#7c3aed" },
+            { key: "purchase", name: "Purchase", color: "#0d9488" },
+            { key: "fails", name: "Lost / Fails", color: "#e11d48" },
+          ];
+          const totalOpps = mappedOpps.length || 1;
+          setFunnelStagesData(
+            stagesMeta.map((st) => {
+              const items = mappedOpps.filter((o) => o.stage === st.key);
+              const valSum = items.reduce((sum, o) => {
+                const n = Number((o.totalAmount ?? o.dealValue ?? "").replace(/[^0-9.]/g, "")) || 0;
+                return sum + n;
+              }, 0);
+              return {
+                name: st.name,
+                count: items.length,
+                rate: `${Math.round((items.length / totalOpps) * 100)}%`,
+                color: st.color,
+                valueText: valSum > 0 ? `EGP ${Math.round(valSum / 1000)}K` : `${items.length} opp${items.length === 1 ? "" : "s"}`,
+              };
+            })
+          );
         }
-        if (Array.isArray(d.payment_methods)) {
+
+        // 7. Payment methods
+        if (Array.isArray(d.payment_methods) && d.payment_methods.length > 0) {
           setPaymentMethods(d.payment_methods as PaymentMethodDatum[]);
+        } else if (mappedSales.length > 0) {
+          const pmMap = new Map<string, { count: number; amount: number }>();
+          mappedSales.forEach((s) => {
+            const cur = pmMap.get(s.collectionType) ?? { count: 0, amount: 0 };
+            cur.count += 1;
+            cur.amount += s.amount;
+            pmMap.set(s.collectionType, cur);
+          });
+          setPaymentMethods(
+            Array.from(pmMap.entries()).map(([method, val], idx) => ({
+              method,
+              count: val.count,
+              amount: val.amount,
+              color: colors[idx % colors.length],
+            }))
+          );
+        } else {
+          setPaymentMethods([]);
         }
+
+        // 8. KPIs Summary
+        const salesYtd = (apiKpis.sales_ytd ?? {}) as Record<string, unknown>;
+        const visitsKpi = (apiKpis.visits ?? {}) as Record<string, unknown>;
+
+        const salesRevenue = mappedSales.reduce((sum, s) => sum + s.amount, 0);
+        const salesCollected = mappedSales.reduce((sum, s) => sum + s.collectedAmount, 0);
+        const totalRevenue = Number(salesYtd.revenue ?? salesRevenue);
+        const totalCollected = Number(salesYtd.collected ?? salesCollected);
+        const dealsCount = Number(salesYtd.deals_count ?? mappedSales.length);
+        const pendingAmount = Math.max(0, totalRevenue - totalCollected);
+        const collectionRatePct =
+          totalRevenue > 0 ? Math.round((totalCollected / totalRevenue) * 1000) / 10 : 0;
+
+        const totalVisits = Number(visitsKpi.count ?? mappedVisits.length);
+        const uniqueEngineers = new Set(
+          mappedVisits.map((v) => v.engineer.name).filter(Boolean)
+        ).size;
+
+        const centersCount = mappedCenters.length;
+        const installedDevicesCount = mappedCenters.reduce((sum, c) => sum + c.devicesCount, 0);
+        const governoratesCount = new Set(
+          mappedCenters.map((c) => c.governorate).filter(Boolean)
+        ).size;
+
+        const fullyPaid = mappedSales.filter((s) => s.status === "Fully Paid");
+        const activePlans = mappedSales.filter((s) => s.status === "Active");
+        const overduePlans = mappedSales.filter((s) => s.status === "Overdue");
+
+        setKpis({
+          totalRevenue,
+          dealsCount,
+          revenueTrendText: `${dealsCount} active record${dealsCount === 1 ? "" : "s"}`,
+          revenueSparkline:
+            monthlySeries.length >= 2
+              ? monthlySeries.map((m) => m.revenue)
+              : [0, totalRevenue],
+          totalCollected,
+          collectionRatePct,
+          pendingAmount,
+          collectedSparkline:
+            monthlySeries.length >= 2
+              ? monthlySeries.map((m) => m.collected)
+              : [0, totalCollected],
+          totalVisits,
+          activeEngineers: uniqueEngineers,
+          visitsSparkline: [0, totalVisits],
+          centersCount,
+          installedDevicesCount,
+          governoratesCount,
+          centersSparkline: [0, centersCount],
+          fullyPaidCount: fullyPaid.length,
+          fullyPaidAmount: fullyPaid.reduce((s, dItem) => s + dItem.amount, 0),
+          activePlanCount: activePlans.length,
+          activePlanPending: activePlans.reduce((s, dItem) => s + dItem.balance, 0),
+          overdueCount: overduePlans.length,
+          overdueAmount: overduePlans.reduce((s, dItem) => s + dItem.balance, 0),
+        });
       })
       .catch((err) => {
         if (!active) return;
@@ -231,7 +567,11 @@ export default function DashboardPage() {
           "error",
           err instanceof ApiRequestError ? err.message : "Failed to load dashboard data."
         );
+      })
+      .finally(() => {
+        if (active) setLoading(false);
       });
+
     return () => {
       active = false;
     };
@@ -256,17 +596,28 @@ export default function DashboardPage() {
   const padBottom = 30;
   const plotW = chartW - padLeft - padRight;
   const plotH = chartH - padTop - padBottom;
-  const maxRevenueVal = 1000000;
+  const maxRawRevenue = Math.max(
+    ...MONTHLY_SALES_DATA.map((d) => Math.max(d.revenue, d.collected)),
+    0
+  );
+  const maxRevenueVal = maxRawRevenue > 0 ? Math.ceil(maxRawRevenue * 1.15) : 1000;
+  const revenueTicks = [0, 0.25, 0.5, 0.75, 1].map((r) => Math.round(maxRevenueVal * r));
   const denomSales = Math.max(MONTHLY_SALES_DATA.length - 1, 1);
 
   const revPoints = MONTHLY_SALES_DATA.map((d, i) => {
-    const x = padLeft + (i / denomSales) * plotW;
+    const x =
+      MONTHLY_SALES_DATA.length === 1
+        ? padLeft + plotW / 2
+        : padLeft + (i / denomSales) * plotW;
     const y = padTop + plotH - (d.revenue / maxRevenueVal) * plotH;
     return { x, y, ...d };
   });
 
   const colPoints = MONTHLY_SALES_DATA.map((d, i) => {
-    const x = padLeft + (i / denomSales) * plotW;
+    const x =
+      MONTHLY_SALES_DATA.length === 1
+        ? padLeft + plotW / 2
+        : padLeft + (i / denomSales) * plotW;
     const y = padTop + plotH - (d.collected / maxRevenueVal) * plotH;
     return { x, y, ...d };
   });
@@ -308,7 +659,11 @@ export default function DashboardPage() {
   const bPadB = 35;
   const bPlotW = barChartW - bPadL - bPadR;
   const bPlotH = barChartH - bPadT - bPadB;
-  const maxCenterVal = 5;
+  const maxCenterVal = Math.max(
+    ...CENTERS_CHART_DATA.map((c) => Math.max(c.devices, c.visits, c.doctors)),
+    5
+  );
+  const centerTicks = [0, 0.25, 0.5, 0.75, 1].map((r) => Math.round(maxCenterVal * r));
 
   const groupWidth = bPlotW / Math.max(CENTERS_CHART_DATA.length, 1);
   const barWidth = 11;
@@ -319,15 +674,13 @@ export default function DashboardPage() {
       <div className={styles.pageHeader}>
         <div className={styles.headerLeft}>
           <h1 className={styles.pageTitle}>
-            
             Dashboard
           </h1>
-        
         </div>
         <div className={styles.headerActions}>
           <div className={styles.datePill}>
             <FontAwesomeIcon icon={faCalendarDays} />
-            <span>Q3 & Q4 2026</span>
+            <span>{currentPeriodLabel}</span>
           </div>
           <Link href="/sales" className={styles.quickNavBtn}>
             <span>Manage Sales</span>
@@ -348,13 +701,17 @@ export default function DashboardPage() {
           </div>
           <div className={styles.kpiBody}>
             <div className={styles.kpiNumbers}>
-              <span className={styles.kpiValue}>EGP 646,000</span>
-              <span className={styles.kpiSubtitle}>Across 4 signed deals</span>
+              <span className={styles.kpiValue}>
+                {loading ? "—" : `EGP ${kpis.totalRevenue.toLocaleString()}`}
+              </span>
+              <span className={styles.kpiSubtitle}>
+                Across {kpis.dealsCount} deal{kpis.dealsCount === 1 ? "" : "s"}
+              </span>
               <div className={`${styles.kpiBadge} ${styles.badgeUp}`}>
-                <span>↑ +18.4% vs last mo</span>
+                <span>{kpis.revenueTrendText}</span>
               </div>
             </div>
-            <MiniSparkline points={[210, 290, 424, 646, 860]} color="#059669" />
+            <MiniSparkline points={kpis.revenueSparkline} color="#059669" />
           </div>
         </div>
 
@@ -368,13 +725,15 @@ export default function DashboardPage() {
           </div>
           <div className={styles.kpiBody}>
             <div className={styles.kpiNumbers}>
-              <span className={styles.kpiValue}>EGP 486,000</span>
-              <span className={styles.kpiSubtitle}>75.2% Collection rate</span>
+              <span className={styles.kpiValue}>
+                {loading ? "—" : `EGP ${kpis.totalCollected.toLocaleString()}`}
+              </span>
+              <span className={styles.kpiSubtitle}>{kpis.collectionRatePct}% Collection rate</span>
               <div className={`${styles.kpiBadge} ${styles.badgeUp}`}>
-                <span>EGP 160K pending</span>
+                <span>EGP {Math.round(kpis.pendingAmount / 1000)}K pending</span>
               </div>
             </div>
-            <MiniSparkline points={[170, 230, 304, 486, 620]} color="#2563eb" />
+            <MiniSparkline points={kpis.collectedSparkline} color="#2563eb" />
           </div>
         </div>
 
@@ -388,13 +747,17 @@ export default function DashboardPage() {
           </div>
           <div className={styles.kpiBody}>
             <div className={styles.kpiNumbers}>
-              <span className={styles.kpiValue}>12 Visits</span>
-              <span className={styles.kpiSubtitle}>First-time & maintenance</span>
+              <span className={styles.kpiValue}>
+                {loading ? "—" : `${kpis.totalVisits} Visit${kpis.totalVisits === 1 ? "" : "s"}`}
+              </span>
+              <span className={styles.kpiSubtitle}>First-time &amp; maintenance</span>
               <div className={`${styles.kpiBadge} ${styles.badgeNeutral}`}>
-                <span>4 active engineers</span>
+                <span>
+                  {kpis.activeEngineers} active engineer{kpis.activeEngineers === 1 ? "" : "s"}
+                </span>
               </div>
             </div>
-            <MiniSparkline points={[2, 3, 5, 8, 12]} color="#7c3aed" />
+            <MiniSparkline points={kpis.visitsSparkline} color="#7c3aed" />
           </div>
         </div>
 
@@ -408,13 +771,19 @@ export default function DashboardPage() {
           </div>
           <div className={styles.kpiBody}>
             <div className={styles.kpiNumbers}>
-              <span className={styles.kpiValue}>8 Centers</span>
-              <span className={styles.kpiSubtitle}>12 Our Devices installed</span>
+              <span className={styles.kpiValue}>
+                {loading ? "—" : `${kpis.centersCount} Center${kpis.centersCount === 1 ? "" : "s"}`}
+              </span>
+              <span className={styles.kpiSubtitle}>
+                {kpis.installedDevicesCount} Our Devices installed
+              </span>
               <div className={`${styles.kpiBadge} ${styles.badgeUp}`}>
-                <span>4 Governorates</span>
+                <span>
+                  {kpis.governoratesCount} Governorate{kpis.governoratesCount === 1 ? "" : "s"}
+                </span>
               </div>
             </div>
-            <MiniSparkline points={[3, 4, 6, 7, 8]} color="#d97706" />
+            <MiniSparkline points={kpis.centersSparkline} color="#d97706" />
           </div>
         </div>
       </div>
@@ -469,10 +838,10 @@ export default function DashboardPage() {
                 </defs>
 
                 {/* Y-Axis Horizontal Gridlines */}
-                {[0, 250000, 500000, 750000, 1000000].map((val) => {
+                {revenueTicks.map((val, idx) => {
                   const y = padTop + plotH - (val / maxRevenueVal) * plotH;
                   return (
-                    <g key={val}>
+                    <g key={`${idx}-${val}`}>
                       <line
                         x1={padLeft}
                         y1={y}
@@ -481,7 +850,7 @@ export default function DashboardPage() {
                         className={styles.chartGridLine}
                       />
                       <text x={padLeft - 8} y={y + 3.5} textAnchor="end" className={styles.axisText}>
-                        {val === 0 ? "0" : `${val / 1000}K`}
+                        {val === 0 ? "0" : val >= 1000 ? `${Math.round(val / 1000)}K` : val}
                       </text>
                     </g>
                   );
@@ -489,7 +858,10 @@ export default function DashboardPage() {
 
                 {/* X-Axis Month Labels */}
                 {MONTHLY_SALES_DATA.map((d, i) => {
-                  const x = padLeft + (i / denomSales) * plotW;
+                  const x =
+                    MONTHLY_SALES_DATA.length === 1
+                      ? padLeft + plotW / 2
+                      : padLeft + (i / denomSales) * plotW;
                   return (
                     <text
                       key={d.month}
@@ -596,7 +968,7 @@ export default function DashboardPage() {
               </svg>
 
               {/* Floating Tooltip */}
-              {hoveredPointIndex !== null && (
+              {hoveredPointIndex !== null && MONTHLY_SALES_DATA[hoveredPointIndex] && (
                 <div
                   className={styles.chartTooltipFloating}
                   style={{
@@ -605,7 +977,7 @@ export default function DashboardPage() {
                   }}
                 >
                   <div className={styles.chartTooltipTitle}>
-                    {MONTHLY_SALES_DATA[hoveredPointIndex].month} 2026
+                    {MONTHLY_SALES_DATA[hoveredPointIndex].month}
                   </div>
                   {(salesViewMode === "both" || salesViewMode === "revenue") && (
                     <div className={styles.chartTooltipRow} style={{ color: "#34d399" }}>
@@ -628,14 +1000,14 @@ export default function DashboardPage() {
                 onClick={() => setSalesViewMode(salesViewMode === "revenue" ? "both" : "revenue")}
               >
                 <div className={styles.legendDot} style={{ backgroundColor: "#059669" }} />
-                <span>Total Revenue (EGP 646K)</span>
+                <span>Total Revenue (EGP {Math.round(kpis.totalRevenue / 1000)}K)</span>
               </div>
               <div
                 className={styles.legendItem}
                 onClick={() => setSalesViewMode(salesViewMode === "collected" ? "both" : "collected")}
               >
                 <div className={styles.legendDot} style={{ backgroundColor: "#2563eb" }} />
-                <span>Collected Cash (EGP 486K)</span>
+                <span>Collected Cash (EGP {Math.round(kpis.totalCollected / 1000)}K)</span>
               </div>
             </div>
           </div>
@@ -742,10 +1114,10 @@ export default function DashboardPage() {
             <div className={styles.barChartWrapper}>
               <svg viewBox={`0 0 ${barChartW} ${barChartH}`} className={styles.svgChart}>
                 {/* Horizontal Gridlines */}
-                {[0, 1, 2, 3, 4, 5].map((val) => {
+                {centerTicks.map((val, idx) => {
                   const y = bPadT + bPlotH - (val / maxCenterVal) * bPlotH;
                   return (
-                    <g key={val}>
+                    <g key={`${idx}-${val}`}>
                       <line
                         x1={bPadL}
                         y1={y}
@@ -917,7 +1289,7 @@ export default function DashboardPage() {
             <div style={{ display: "flex", flexDirection: "column", gap: "8px", marginBottom: "18px" }}>
               <div style={{ display: "flex", justifyContent: "space-between", fontSize: "12px", fontWeight: 600 }}>
                 <span>Visit Types Breakdown</span>
-                <span style={{ color: "#64748b" }}>12 Total Visits</span>
+                <span style={{ color: "#64748b" }}>{kpis.totalVisits} Total Visits</span>
               </div>
               {/* Segmented Bar */}
               <div
@@ -1049,7 +1421,7 @@ export default function DashboardPage() {
               </p>
             </div>
             <span style={{ fontSize: "12px", color: "#059669", fontWeight: 700 }}>
-              EGP 646,000 Total
+              EGP {kpis.totalRevenue.toLocaleString()} Total
             </span>
           </div>
 
@@ -1058,7 +1430,8 @@ export default function DashboardPage() {
               {/* Payment Method Bars */}
               <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
                 {PAYMENT_METHODS.map((pm) => {
-                  const pct = Math.round((pm.amount / 646000) * 100) || 0;
+                  const denom = kpis.totalRevenue || PAYMENT_METHODS.reduce((s, x) => s + x.amount, 0) || 1;
+                  const pct = Math.round((pm.amount / denom) * 100) || 0;
                   return (
                     <div key={pm.method} className={styles.progressItem}>
                       <div className={styles.progressHeader}>
@@ -1104,9 +1477,11 @@ export default function DashboardPage() {
                     FULLY PAID
                   </div>
                   <div style={{ fontSize: "18px", fontWeight: 800, color: "#047857" }}>
-                    2 Deals
+                    {kpis.fullyPaidCount} Deal{kpis.fullyPaidCount === 1 ? "" : "s"}
                   </div>
-                  <div style={{ fontSize: "11px", color: "#059669" }}>EGP 386,000</div>
+                  <div style={{ fontSize: "11px", color: "#059669" }}>
+                    EGP {kpis.fullyPaidAmount.toLocaleString()}
+                  </div>
                 </div>
 
                 <div
@@ -1121,9 +1496,11 @@ export default function DashboardPage() {
                     ACTIVE PLAN
                   </div>
                   <div style={{ fontSize: "18px", fontWeight: 800, color: "#1d4ed8" }}>
-                    1 Deal
+                    {kpis.activePlanCount} Deal{kpis.activePlanCount === 1 ? "" : "s"}
                   </div>
-                  <div style={{ fontSize: "11px", color: "#2563eb" }}>EGP 40,000 pending</div>
+                  <div style={{ fontSize: "11px", color: "#2563eb" }}>
+                    EGP {kpis.activePlanPending.toLocaleString()} pending
+                  </div>
                 </div>
 
                 <div
@@ -1138,9 +1515,11 @@ export default function DashboardPage() {
                     OVERDUE
                   </div>
                   <div style={{ fontSize: "18px", fontWeight: 800, color: "#b91c1c" }}>
-                    1 Deal
+                    {kpis.overdueCount} Deal{kpis.overdueCount === 1 ? "" : "s"}
                   </div>
-                  <div style={{ fontSize: "11px", color: "#dc2626" }}>EGP 120,000 due</div>
+                  <div style={{ fontSize: "11px", color: "#dc2626" }}>
+                    EGP {kpis.overdueAmount.toLocaleString()} due
+                  </div>
                 </div>
               </div>
             </div>

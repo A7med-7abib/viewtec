@@ -25,6 +25,7 @@ import {
   demosService,
   doctorsService,
   emitToast,
+  extractLookupNames,
   mapDemoFromApi,
   mapDemoStatusToApi,
   resolveLookupId,
@@ -36,8 +37,10 @@ import { useVoice } from "@/context/VoiceContext";
 interface DemoItem {
   id: string;
   startDate: string;
+  rawStartDate?: string;
   startTime: string;
   endDate: string;
+  rawEndDate?: string;
   center: string;
   doctor: string;
   product: string;
@@ -47,72 +50,6 @@ interface DemoItem {
   notes: string;
 }
 
-const initialDemos: DemoItem[] = [
-  {
-    id: "demo-1",
-    startDate: "Oct 28, 2026",
-    startTime: "11:00",
-    endDate: "Oct 28, 2026",
-    center: "Magrabi Eye Center — Heliopolis",
-    doctor: "Dr. Hossam El-Din Tarek",
-    product: "PhacoSurg Pro X",
-    engineer: "Ahmed Mahmoud (you)",
-    salesman: "Dina Samir",
-    status: "Scheduled",
-    notes: "Live phaco demo during cataract list.",
-  },
-  {
-    id: "demo-2",
-    startDate: "Oct 27, 2026",
-    startTime: "11:00",
-    endDate: "Oct 27, 2026",
-    center: "Magrabi Eye Center — Heliopolis",
-    doctor: "Dr. Amira Shawky",
-    product: "NovaVision OCT-V8",
-    engineer: "Ahmed Mahmoud (you)",
-    salesman: "Laila Mounib",
-    status: "Scheduled",
-    notes: "OCT-A walkthrough for the retina unit.",
-  },
-
-];
-
-const centerOptions = [
-  "Magrabi Eye Center — Heliopolis",
-  "Al Watany Eye Hospital",
-  "Horus Laser & Eye Center",
-  "Nour El Horreya Eye Clinic",
-  "Dar El Oyoun",
-  "Alexandria Eye Hospital",
-  "Tanta Eye Care Center",
-];
-
-const doctorOptions = [
-  "— None —",
-  "Dr. Hossam El-Din Tarek",
-  "Dr. Amira Shawky",
-  "Dr. Nourhan Kamal",
-  "Dr. Mona Farid",
-  "Dr. Yasser Abdel Ghani",
-  "Dr. Mona El-Sayed",
-];
-
-const engineerOptions = [
-  "Ahmed Mahmoud (you)",
-  "Tamer Hosny",
-  "Kareem Fathy",
-];
-
-
-const productOptions = [
-  "NovaVision OCT-V8",
-  "PhacoSurg Pro X",
-  "UltraScan Biometer",
-  "RetinaCam Duo",
-  "ClearLine Perimeter",
-  "SlideKerat Topographer",
-];
-
 const statusOptions: DemoItem["status"][] = [
   "Scheduled",
   "Completed",
@@ -120,12 +57,34 @@ const statusOptions: DemoItem["status"][] = [
   "Cancelled",
 ];
 
+function getTodayIso(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
 export default function DemoPage() {
-  const { lookups } = useAuth();
+  const { lookups, user } = useAuth();
   const { consumePendingForSave, resumePendingForTargetType } = useVoice();
   const [demos, setDemos] = useState<DemoItem[]>([]);
   const [centerRecords, setCenterRecords] = useState<Array<Record<string, unknown>>>([]);
   const [doctorRecords, setDoctorRecords] = useState<Array<Record<string, unknown>>>([]);
+
+  const centerOptions = useMemo(
+    () => extractLookupNames(centerRecords),
+    [centerRecords]
+  );
+  const doctorOptions = useMemo(
+    () => ["— None —", ...extractLookupNames(doctorRecords)],
+    [doctorRecords]
+  );
+  const engineerOptions = useMemo(
+    () => extractLookupNames(lookups?.engineers),
+    [lookups?.engineers]
+  );
+  const productOptions = useMemo(
+    () => extractLookupNames(lookups?.products),
+    [lookups?.products]
+  );
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedStatus, setSelectedStatus] = useState("all");
   const [selectedEngineer, setSelectedEngineer] = useState("all");
@@ -193,25 +152,25 @@ export default function DemoPage() {
   const [editingDemoId, setEditingDemoId] = useState<string | null>(null);
 
   // Form Fields
-  const [formCenter, setFormCenter] = useState(centerOptions[0]);
-  const [formDoctor, setFormDoctor] = useState(doctorOptions[0]);
-  const [formEngineer, setFormEngineer] = useState(engineerOptions[0]);
-  const [formProduct, setFormProduct] = useState(productOptions[0]);
-  const [formStartDate, setFormStartDate] = useState("2026-10-28");
-  const [formEndDate, setFormEndDate] = useState("2026-10-29");
+  const [formCenter, setFormCenter] = useState("");
+  const [formDoctor, setFormDoctor] = useState("— None —");
+  const [formEngineer, setFormEngineer] = useState("");
+  const [formProduct, setFormProduct] = useState("");
+  const [formStartDate, setFormStartDate] = useState(() => getTodayIso());
+  const [formEndDate, setFormEndDate] = useState(() => getTodayIso());
   const [formTime, setFormTime] = useState("10:30");
   const [formStatus, setFormStatus] = useState<DemoItem["status"]>("Scheduled");
   const [formNotes, setFormNotes] = useState("");
 
   const handleOpenAddModal = () => {
+    const todayIso = getTodayIso();
     setEditingDemoId(null);
-    setFormCenter(centerOptions[0]);
-    setFormDoctor(doctorOptions[0]);
-    setFormEngineer(engineerOptions[0]);
- 
-    setFormProduct(productOptions[0]);
-    setFormStartDate("2026-10-28");
-    setFormEndDate("2026-10-29");
+    setFormCenter(centerOptions[0] ?? "");
+    setFormDoctor(doctorOptions[0] ?? "— None —");
+    setFormEngineer(user?.name || engineerOptions[0] || "");
+    setFormProduct(productOptions[0] ?? "");
+    setFormStartDate(todayIso);
+    setFormEndDate(todayIso);
     setFormTime("10:30");
     setFormStatus("Scheduled");
     setFormNotes("");
@@ -219,13 +178,14 @@ export default function DemoPage() {
   };
 
   const handleOpenEditModal = (demo: DemoItem) => {
+    const todayIso = getTodayIso();
     setEditingDemoId(demo.id);
     setFormCenter(demo.center);
-    setFormDoctor(demo.doctor || doctorOptions[0]);
+    setFormDoctor(demo.doctor || "— None —");
     setFormEngineer(demo.engineer);
     setFormProduct(demo.product);
-    setFormStartDate("2026-10-28");
-    setFormEndDate("2026-10-29");
+    setFormStartDate(demo.rawStartDate || todayIso);
+    setFormEndDate(demo.rawEndDate || demo.rawStartDate || todayIso);
     setFormTime(demo.startTime || "10:30");
     setFormStatus(demo.status);
     setFormNotes(demo.notes);
@@ -253,14 +213,14 @@ export default function DemoPage() {
     const formatDateStr = (dateInput: string) => {
       try {
         const d = new Date(dateInput);
-        if (isNaN(d.getTime())) return "Oct 28, 2026";
+        if (isNaN(d.getTime())) return dateInput;
         return d.toLocaleDateString("en-US", {
           month: "short",
           day: "numeric",
           year: "numeric",
         });
       } catch {
-        return "Oct 28, 2026";
+        return dateInput;
       }
     };
 
@@ -333,20 +293,25 @@ export default function DemoPage() {
 
     try {
       if (editingDemoId) {
-        await demosService.update(editingDemoId, payload);
+        const res = await demosService.update(editingDemoId, payload);
         resolveTargetId(editingDemoId);
+        const mapped = res.data
+          ? mapDemoFromApi(res.data as Record<string, unknown>)
+          : null;
         setDemos((prev) =>
           prev.map((d) =>
             d.id === editingDemoId
-              ? {
+              ? mapped ?? {
                   ...d,
                   center: formCenter,
                   doctor: formDoctor === "— None —" ? "" : formDoctor,
                   engineer: formEngineer,
                   product: formProduct,
                   startDate: formatDateStr(formStartDate),
+                  rawStartDate: formStartDate,
                   startTime: formTime,
                   endDate: formatDateStr(formEndDate),
+                  rawEndDate: formEndDate,
                   status: formStatus,
                   notes: initialDisplayNotes,
                 }
@@ -358,19 +323,23 @@ export default function DemoPage() {
         const res = await demosService.create(payload);
         savedId = String(res.data?.id ?? "");
         resolveTargetId(savedId);
-        const newDemo: DemoItem = {
-          id: savedId,
-          center: formCenter,
-          doctor: formDoctor === "— None —" ? "" : formDoctor,
-          engineer: formEngineer,
-          salesman: formEngineer,
-          product: formProduct,
-          startDate: formatDateStr(formStartDate),
-          startTime: formTime,
-          endDate: formatDateStr(formEndDate),
-          status: formStatus,
-          notes: initialDisplayNotes,
-        };
+        const newDemo: DemoItem = res.data
+          ? mapDemoFromApi(res.data as Record<string, unknown>)
+          : {
+              id: savedId,
+              center: formCenter,
+              doctor: formDoctor === "— None —" ? "" : formDoctor,
+              engineer: formEngineer,
+              salesman: formEngineer,
+              product: formProduct,
+              startDate: formatDateStr(formStartDate),
+              rawStartDate: formStartDate,
+              startTime: formTime,
+              endDate: formatDateStr(formEndDate),
+              rawEndDate: formEndDate,
+              status: formStatus,
+              notes: initialDisplayNotes,
+            };
         setDemos([newDemo, ...demos]);
         emitToast("success", "Demo scheduled.");
       }

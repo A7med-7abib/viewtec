@@ -23,6 +23,7 @@ import VoiceRecorderButton from "../_Components/VoiceRecorderButton/VoiceRecorde
 import {
   ApiRequestError,
   emitToast,
+  formatMonthYear,
   mapTripFromApi,
   syncVoiceTranscriptToSavedRecord,
   tripsService,
@@ -38,6 +39,7 @@ interface RouteStop {
 interface TripItem {
   id: string;
   date: string;
+  rawDate?: string;
   monthYear: string;
   stops: RouteStop[];
   otherExpenses: number;
@@ -45,124 +47,18 @@ interface TripItem {
   notes: string;
 }
 
-const initialTrips: TripItem[] = [
-  {
-    id: "trip-1",
-    date: "Oct 27, 2026",
-    monthYear: "October 2026",
-    stops: [
-      { location: "Nasr City", costFromPrev: 0 },
-      { location: "Mohandessin", costFromPrev: 120 },
-    ],
-    otherExpenses: 0,
-    totalCost: 120,
-    notes: "Uber both ways.",
-  },
-  {
-    id: "trip-2",
-    date: "Oct 26, 2026",
-    monthYear: "October 2026",
-    stops: [
-      { location: "Nasr City", costFromPrev: 0 },
-      { location: "Dokki", costFromPrev: 95 },
-    ],
-    otherExpenses: 0,
-    totalCost: 95,
-    notes: "—",
-  },
-  {
-    id: "trip-3",
-    date: "Oct 26, 2026",
-    monthYear: "October 2026",
-    stops: [
-      { location: "Dokki", costFromPrev: 0 },
-      { location: "Heliopolis", costFromPrev: 130 },
-    ],
-    otherExpenses: 0,
-    totalCost: 130,
-    notes: "Collected installment — Magrabi.",
-  },
-  {
-    id: "trip-4",
-    date: "Oct 25, 2026",
-    monthYear: "October 2026",
-    stops: [
-      { location: "Nasr City", costFromPrev: 0 },
-      { location: "Mohandessin", costFromPrev: 110 },
-      { location: "Dokki", costFromPrev: 65 },
-      { location: "Mansoura", costFromPrev: 680 },
-    ],
-    otherExpenses: 0,
-    totalCost: 855,
-    notes: "Multi-stop day — Mansoura University Eye Hospital.",
-  },
-  {
-    id: "trip-5",
-    date: "Oct 24, 2026",
-    monthYear: "October 2026",
-    stops: [
-      { location: "Nasr City", costFromPrev: 0 },
-      { location: "Nasr City", costFromPrev: 40 },
-    ],
-    otherExpenses: 0,
-    totalCost: 40,
-    notes: "Device picked up for check.",
-  },
-  {
-    id: "trip-6",
-    date: "Oct 21, 2026",
-    monthYear: "October 2026",
-    stops: [
-      { location: "Heliopolis", costFromPrev: 0 },
-      { location: "Dokki", costFromPrev: 110 },
-    ],
-    otherExpenses: 0,
-    totalCost: 110,
-    notes: "—",
-  },
-  {
-    id: "trip-7",
-    date: "Oct 20, 2026",
-    monthYear: "October 2026",
-    stops: [
-      { location: "Nasr City", costFromPrev: 0 },
-      { location: "Rod El Farag", costFromPrev: 85 },
-    ],
-    otherExpenses: 0,
-    totalCost: 85,
-    notes: "—",
-  },
-  {
-    id: "trip-8",
-    date: "Oct 15, 2026",
-    monthYear: "October 2026",
-    stops: [
-      { location: "Heliopolis", costFromPrev: 0 },
-      { location: "Nasr City", costFromPrev: 75 },
-    ],
-    otherExpenses: 0,
-    totalCost: 75,
-    notes: "Collected payment at HQ — Dina.",
-  },
-  {
-    id: "trip-9",
-    date: "Oct 10, 2026",
-    monthYear: "October 2026",
-    stops: [
-      { location: "Nasr City", costFromPrev: 0 },
-      { location: "Tanta", costFromPrev: 320 },
-    ],
-    otherExpenses: 0,
-    totalCost: 320,
-    notes: "Routine field service visit.",
-  },
-];
-
-const monthOptions = ["October 2026", "September 2026", "August 2026"];
+function getTodayIso(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
 
 export default function TransportationPage() {
   const { consumePendingForSave, resumePendingForTargetType } = useVoice();
   const [trips, setTrips] = useState<TripItem[]>([]);
+  const monthOptions = useMemo(
+    () => Array.from(new Set(trips.map((t) => t.monthYear).filter(Boolean))),
+    [trips]
+  );
   const { exporting, startExport } = useAsyncExport();
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedMonth, setSelectedMonth] = useState("all");
@@ -221,9 +117,9 @@ export default function TransportationPage() {
   const [editingTripId, setEditingTripId] = useState<string | null>(null);
 
   // Form Fields
-  const [formDate, setFormDate] = useState("2026-10-27");
+  const [formDate, setFormDate] = useState(() => getTodayIso());
   const [formStops, setFormStops] = useState<RouteStop[]>([
-    { location: "Nasr City", costFromPrev: 0 },
+    { location: "", costFromPrev: 0 },
     { location: "", costFromPrev: 0 },
   ]);
   const [formOtherExpenses, setFormOtherExpenses] = useState<number | "">("");
@@ -247,9 +143,9 @@ export default function TransportationPage() {
   // Open Modal to Add
   const handleOpenAddModal = () => {
     setEditingTripId(null);
-    setFormDate("2026-10-27");
+    setFormDate(getTodayIso());
     setFormStops([
-      { location: "Nasr City", costFromPrev: 0 },
+      { location: "", costFromPrev: 0 },
       { location: "", costFromPrev: 0 },
     ]);
     setFormOtherExpenses("");
@@ -260,7 +156,7 @@ export default function TransportationPage() {
   // Open Modal to Edit
   const handleOpenEditModal = (trip: TripItem) => {
     setEditingTripId(trip.id);
-    setFormDate("2026-10-27");
+    setFormDate(trip.rawDate || getTodayIso());
     setFormStops(trip.stops.map((s) => ({ ...s })));
     setFormOtherExpenses(trip.otherExpenses || "");
     setFormNotes(trip.notes === "—" ? "" : trip.notes);
@@ -316,19 +212,19 @@ export default function TransportationPage() {
     const formatDateStr = (dateInput: string) => {
       try {
         const d = new Date(dateInput);
-        if (isNaN(d.getTime())) return "Oct 27, 2026";
+        if (isNaN(d.getTime())) return dateInput;
         return d.toLocaleDateString("en-US", {
           month: "short",
           day: "numeric",
           year: "numeric",
         });
       } catch {
-        return "Oct 27, 2026";
+        return dateInput;
       }
     };
 
     const cleanStops = formStops.map((s, idx) => ({
-      location: s.location.trim() || (idx === 0 ? "Nasr City" : "Destination"),
+      location: s.location.trim() || (idx === 0 ? "Origin" : "Destination"),
       costFromPrev: idx === 0 ? 0 : Number(s.costFromPrev) || 0,
     }));
 
@@ -382,14 +278,19 @@ export default function TransportationPage() {
 
     try {
       if (editingTripId) {
-        await tripsService.update(editingTripId, payload);
+        const res = await tripsService.update(editingTripId, payload);
         resolveTargetId(editingTripId);
+        const mapped = res.data
+          ? mapTripFromApi(res.data as Record<string, unknown>)
+          : null;
         setTrips((prev) =>
           prev.map((t) =>
             t.id === editingTripId
-              ? {
+              ? mapped ?? {
                   ...t,
                   date: formatDateStr(formDate),
+                  rawDate: formDate,
+                  monthYear: formatMonthYear(formDate),
                   stops: cleanStops,
                   otherExpenses: othersNum,
                   totalCost: calculatedTotalCost,
@@ -403,15 +304,18 @@ export default function TransportationPage() {
         const res = await tripsService.create(payload);
         savedId = String(res.data?.id ?? "");
         resolveTargetId(savedId);
-        const newTrip: TripItem = {
-          id: savedId,
-          date: formatDateStr(formDate),
-          monthYear: "October 2026",
-          stops: cleanStops,
-          otherExpenses: othersNum,
-          totalCost: calculatedTotalCost,
-          notes: initialDisplayNotes,
-        };
+        const newTrip: TripItem = res.data
+          ? mapTripFromApi(res.data as Record<string, unknown>)
+          : {
+              id: savedId,
+              date: formatDateStr(formDate),
+              rawDate: formDate,
+              monthYear: formatMonthYear(formDate),
+              stops: cleanStops,
+              otherExpenses: othersNum,
+              totalCost: calculatedTotalCost,
+              notes: initialDisplayNotes,
+            };
         setTrips([newTrip, ...trips]);
         emitToast("success", "Trip created.");
       }

@@ -471,9 +471,10 @@
   align-items: center;
   justify-content: space-between;
   border-bottom: 1px solid #f1f5f9;
-  padding-bottom: 16px;
+  padding: 10px;
   gap: 8px;
   overflow-x: auto;
+  overflow: hidden;
 }
 
 .stepItem {

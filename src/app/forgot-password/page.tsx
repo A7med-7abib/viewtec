@@ -57,7 +57,7 @@ export default function ForgotPasswordPage() {
               {submitting ? "Sending..." : "Send Reset Link"}
             </button>
             <div className="text-center">
-              <Link href="/login" className="small text-decoration-none">
+              <Link href="/login" className="small text-decoration-none text-black">
                 Back to Sign In
               </Link>
             </div>

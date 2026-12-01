@@ -7,10 +7,15 @@ import {
   centersService,
   doctorsService,
   emitToast,
+  extractLookupNames,
+  extractName,
+  formatShortDate,
   generateIdempotencyKey,
+  makeInitials,
   mapPaymentChannelToApi,
   mapSaleFromApi,
   mapSaleTypeToApi,
+  productsService,
   resolveLookupId,
   salesService,
 } from "@/lib/api";
@@ -47,6 +52,7 @@ export interface InstallmentScheduleItem {
 export interface SaleDeal {
   id: string;
   date: string;
+  rawDate?: string;
   center: string;
   location: string;
   doctor: string;
@@ -74,171 +80,13 @@ export interface SaleDeal {
   installments?: InstallmentScheduleItem[];
 }
 
-// --- INITIAL DATA ---
-const INITIAL_DEALS: SaleDeal[] = [
-  {
-    id: "sale-1",
-    date: "Oct 19, 2026",
-    center: "Mansoura University Eye Hospital",
-    location: "Mansoura · Dakahlia",
-    doctor: "Dr. Sherine Abdel Malak",
-    doctorInitials: "SA",
-    doctorBg: "#d97706",
-    type: "Maintenance",
-    product: "Annual PM contract",
-    productSub: "12-month contract",
-    unitPrice: 80000,
-    quantity: 1,
-    amount: 80000,
-    collectionType: "Installments",
-    collectionSub: "EGP 40,000 collected · Bank Transfer",
-    collectedAmount: 40000,
-    progressPercent: 50,
-    isOverdue: false,
-    balance: 40000,
-    status: "Active",
-    channel: "Bank Transfer",
-    engineer: "Mostafa Elsayed",
-    discount: 0,
-    tradeIn: 0,
-    downPayment: 40000,
-    installments: [
-      { id: 1, number: 1, dueDate: "Oct 19, 2026", channel: "Bank Transfer", amount: 40000, status: "Paid" },
-      { id: 2, number: 2, dueDate: "Jan 19, 2027", channel: "Bank Transfer", amount: 40000, status: "Due" },
-    ],
-  },
-  {
-    id: "sale-2",
-    date: "Oct 14, 2026",
-    center: "Al Watany Eye Hospital",
-    location: "Nasr City · Cairo",
-    doctor: "Dr. Nourhan Kamal",
-    doctorInitials: "NK",
-    doctorBg: "#7c3aed",
-    type: "Consumables",
-    product: "Phaco tips & cartridges",
-    productSub: "pack(x200)",
-    unitPrice: 46000,
-    quantity: 1,
-    amount: 46000,
-    collectionType: "Cash",
-    collectionSub: "Paid in full",
-    collectedAmount: 46000,
-    progressPercent: 100,
-    balance: 0,
-    status: "Fully Paid",
-    channel: "Cash",
-    engineer: "Sara Adel",
-    discount: 0,
-    tradeIn: 0,
-    downPayment: 0,
-  },
-  {
-    id: "sale-3",
-    date: "Oct 5, 2026",
-    center: "Rod El Farag Eye Hospital",
-    location: "Rod El Farag · Cairo",
-    doctor: "Dr. Sherine Abdel Malak",
-    doctorInitials: "SA",
-    doctorBg: "#d97706",
-    type: "Device Sale",
-    product: "RetinaCam Duo",
-    productSub: "",
-    unitPrice: 340000,
-    quantity: 1,
-    amount: 340000,
-    collectionType: "Cash",
-    collectionSub: "Paid in full",
-    collectedAmount: 340000,
-    progressPercent: 100,
-    balance: 0,
-    status: "Fully Paid",
-    channel: "Cash",
-    engineer: "Ahmed Mahmoud",
-    discount: 0,
-    tradeIn: 0,
-    downPayment: 0,
-  },
-  {
-    id: "sale-4",
-    date: "Sep 15, 2026",
-    center: "Nour El Horreya Eye Clinic",
-    location: "Dokki · Giza",
-    doctor: "Dr. Hossam El-Din Tarek",
-    doctorInitials: "HT",
-    doctorBg: "#059669",
-    type: "Device Sale",
-    product: "UltraScan Biometer",
-    productSub: "",
-    unitPrice: 180000,
-    quantity: 1,
-    amount: 180000,
-    amountSub: "Down: EGP 60K",
-    collectionType: "Installments",
-    collectionSub: "EGP 60,000 collected · Vodafone Cash",
-    collectedAmount: 60000,
-    progressPercent: 33,
-    isOverdue: true,
-    balance: 120000,
-    status: "Overdue",
-    channel: "Vodafone Cash",
-    engineer: "Hany Wassef",
-    discount: 0,
-    tradeIn: 0,
-    downPayment: 60000,
-    installments: [
-      { id: 1, number: 1, dueDate: "Sep 15, 2026", channel: "Vodafone Cash", amount: 60000, status: "Paid" },
-      { id: 2, number: 2, dueDate: "Oct 15, 2026", channel: "Vodafone Cash", amount: 60000, status: "Due" },
-      { id: 3, number: 3, dueDate: "Nov 15, 2026", channel: "Vodafone Cash", amount: 60000, status: "Due" },
-    ],
-  },
-
-];
-
-// --- CATALOGS ---
-const PRODUCT_CATALOG: Record<string, { type: SaleType; price: number; sub: string }> = {
-  "NovaVision OCT-V8": { type: "Device Sale", price: 1200000, sub: "High-res OCT & Angiography" },
-  "RetinaCam Duo": { type: "Device Sale", price: 340000, sub: "Digital Fundus Camera" },
-  "PhacoSurg Pro X": { type: "Device Sale", price: 600000, sub: "Advanced Anterior Vitrectomy" },
-  "UltraScan Biometer": { type: "Device Sale", price: 180000, sub: "High-precision Optical Biometer" },
-  "ClearLine Perimeter": { type: "Device Sale", price: 210000, sub: "Automated Visual Field Analyzer" },
-  "SlideKerat Topographer": { type: "Device Sale", price: 290000, sub: "Corneal Topography System" },
-  "Phaco tips & cartridges pack(x200)": { type: "Consumables", price: 46000, sub: "Pack of 200 sterile kits" },
-  "Annual PM contract": { type: "Maintenance", price: 80000, sub: "12-month comprehensive service" },
-};
-
-const CENTERS_LIST = [
-  { name: "Magrabi Eye Center — Heliopolis", location: "Heliopolis · Cairo" },
-  { name: "Dar El Oyoun", location: "Nasr City · Cairo" },
-  { name: "Al Watany Eye Hospital", location: "Nasr City · Cairo" },
-  { name: "Mansoura University Eye Hospital", location: "Mansoura · Dakahlia" },
-  { name: "Rod El Farag Eye Hospital", location: "Rod El Farag · Cairo" },
-  { name: "Nour El Horreya Eye Clinic", location: "Dokki · Giza" },
-  { name: "Alexandria Eye Hospital", location: "Downtown · Alexandria" },
-  { name: "Tanta Eye Care Center", location: "Tanta · Gharbia" },
-];
-
-const DOCTORS_LIST = [
-  { name: "Not linked to a doctor", initials: "", bg: "#94a3b8" },
-  { name: "Dr. Hossam El-Din Tarek", initials: "HT", bg: "#059669" },
-  { name: "Dr. Sherine Abdel Malak", initials: "SA", bg: "#d97706" },
-  { name: "Dr. Nourhan Kamal", initials: "NK", bg: "#7c3aed" },
-  { name: "Dr. Khaled El-Ansari", initials: "KA", bg: "#059669" },
-  { name: "Dr. Mona El-Sayed", initials: "ME", bg: "#2563eb" },
-  { name: "Dr. Amira Shawky", initials: "AS", bg: "#e11d48" },
-  { name: "Dr. Tarek Mounir", initials: "TM", bg: "#475569" },
-  { name: "Dr. Yasser Abdel Ghani", initials: "YA", bg: "#059669" },
-];
-
-const ENGINEERS_LIST = [
-  "Ahmed Mahmoud",
-  "Mostafa Elsayed",
-  "Sara Adel",
-  "Omar Farouk",
-  "Dina Samir",
-  "Laila Mounib",
-  "Hany Wassef",
-];
+function getTodayIso(offsetMonths = 0): string {
+  const d = new Date();
+  if (offsetMonths !== 0) {
+    d.setMonth(d.getMonth() + offsetMonths);
+  }
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
 
 // --- HELPERS ---
 function formatDateForDisplay(isoDate: string): string {
@@ -263,7 +111,7 @@ function generateSchedule(
   const items: InstallmentScheduleItem[] = [];
 
   for (let i = 1; i <= count; i++) {
-    const dateObj = new Date((firstDueDate || "2026-12-28") + "T00:00:00");
+    const dateObj = new Date((firstDueDate || getTodayIso(1)) + "T00:00:00");
     const monthOffset = frequency === "Monthly" ? (i - 1) : (i - 1) * 3;
     dateObj.setMonth(dateObj.getMonth() + monthOffset);
     const formattedDate = dateObj.toLocaleDateString("en-US", {
@@ -290,11 +138,59 @@ function generateSchedule(
 
 // ===================== COMPONENT =====================
 export default function SalesPage() {
-  const { lookups } = useAuth();
+  const { lookups, user } = useAuth();
   const [deals, setDeals] = useState<SaleDeal[]>([]);
   const [centerRecords, setCenterRecords] = useState<Array<Record<string, unknown>>>([]);
   const [doctorRecords, setDoctorRecords] = useState<Array<Record<string, unknown>>>([]);
+  const [productRecords, setProductRecords] = useState<Array<Record<string, unknown>>>([]);
   const idempotencyKeyRef = useRef<string | null>(null);
+
+  const CENTERS_LIST = useMemo(
+    () =>
+      centerRecords.map((c) => ({
+        name: String(c.name ?? ""),
+        location: extractName(c.governorate, String(c.address ?? "")),
+      })),
+    [centerRecords]
+  );
+
+  const DOCTORS_LIST = useMemo(
+    () => [
+      { name: "Not linked to a doctor", initials: "", bg: "#94a3b8" },
+      ...doctorRecords.map((d) => {
+        const name = String(d.name ?? "");
+        return {
+          name,
+          initials: makeInitials(name, "DR"),
+          bg: "#059669",
+        };
+      }),
+    ],
+    [doctorRecords]
+  );
+
+  const ENGINEERS_LIST = useMemo(
+    () => extractLookupNames(lookups?.engineers),
+    [lookups?.engineers]
+  );
+
+  const PRODUCT_CATALOG = useMemo(() => {
+    const map: Record<string, { type: SaleType; price: number; sub: string }> = {};
+    const source =
+      productRecords.length > 0
+        ? productRecords
+        : ((lookups?.products as Array<Record<string, unknown>> | undefined) ?? []);
+    source.forEach((p) => {
+      const name = String(p.name ?? "");
+      if (!name) return;
+      map[name] = {
+        type: "Device Sale",
+        price: Number(p.catalog_price ?? 0),
+        sub: String(p.sku ?? p.description ?? ""),
+      };
+    });
+    return map;
+  }, [productRecords, lookups?.products]);
 
   useEffect(() => {
     let active = true;
@@ -302,8 +198,9 @@ export default function SalesPage() {
       salesService.list({ per_page: 50 }),
       centersService.list({ per_page: 100 }).catch(() => ({ data: [] })),
       doctorsService.list({ per_page: 100 }).catch(() => ({ data: [] })),
+      productsService.list({ per_page: 100 }).catch(() => ({ data: [] })),
     ])
-      .then(([res, centersRes, doctorsRes]) => {
+      .then(([res, centersRes, doctorsRes, productsRes]) => {
         if (!active) return;
         const rows = Array.isArray(res.data) ? res.data : [];
         setDeals(rows.map((s, idx) => mapSaleFromApi(s as Record<string, unknown>, idx)));
@@ -312,6 +209,9 @@ export default function SalesPage() {
         }
         if (Array.isArray(doctorsRes.data)) {
           setDoctorRecords(doctorsRes.data as Array<Record<string, unknown>>);
+        }
+        if (Array.isArray(productsRes.data)) {
+          setProductRecords(productsRes.data as Array<Record<string, unknown>>);
         }
       })
       .catch((err) => {
@@ -345,13 +245,13 @@ export default function SalesPage() {
 
   // --- Form Fields (Step 1) ---
   const [formCenter, setFormCenter] = useState("");
-  const [formDate, setFormDate] = useState("2026-11-28");
+  const [formDate, setFormDate] = useState(() => getTodayIso());
   const [formSaleType, setFormSaleType] = useState<SaleType>("Device Sale");
   const [formDoctor, setFormDoctor] = useState("Not linked to a doctor");
-  const [formProduct, setFormProduct] = useState("NovaVision OCT-V8");
-  const [formUnitPrice, setFormUnitPrice] = useState(1200000);
+  const [formProduct, setFormProduct] = useState("");
+  const [formUnitPrice, setFormUnitPrice] = useState(0);
   const [formQuantity, setFormQuantity] = useState(1);
-  const [formEngineer, setFormEngineer] = useState("Ahmed Mahmoud");
+  const [formEngineer, setFormEngineer] = useState("");
 
   // --- Form Fields (Step 2) ---
   const [formDiscount, setFormDiscount] = useState(0);
@@ -360,12 +260,12 @@ export default function SalesPage() {
   // --- Form Fields (Step 3 & 4) ---
   const [formPaymentPlan, setFormPaymentPlan] = useState<"Full Payment" | "Installments">("Full Payment");
   const [formChannel, setFormChannel] = useState<PaymentChannel>("Cash");
-  const [formAmountReceivedNow, setFormAmountReceivedNow] = useState(1200000);
-  const [formPaymentDate, setFormPaymentDate] = useState("2026-11-28");
+  const [formAmountReceivedNow, setFormAmountReceivedNow] = useState(0);
+  const [formPaymentDate, setFormPaymentDate] = useState(() => getTodayIso());
   const [formDownPayment, setFormDownPayment] = useState(0);
   const [formNumInstallments, setFormNumInstallments] = useState(3);
   const [formFrequency, setFormFrequency] = useState<"Monthly" | "Quarterly">("Monthly");
-  const [formFirstDueDate, setFormFirstDueDate] = useState("2026-12-28");
+  const [formFirstDueDate, setFormFirstDueDate] = useState(() => getTodayIso(1));
   const [formInstallmentsList, setFormInstallmentsList] = useState<InstallmentScheduleItem[]>([]);
 
   // --- Derived Calculations (Step 1 & 2) ---
@@ -447,25 +347,29 @@ export default function SalesPage() {
 
   // --- Open Create ---
   const openCreateModal = () => {
+    const todayIso = getTodayIso();
+    const firstProdName = Object.keys(PRODUCT_CATALOG)[0] ?? "";
+    const firstProdPrice = firstProdName ? PRODUCT_CATALOG[firstProdName].price : 0;
+    const firstProdType = firstProdName ? PRODUCT_CATALOG[firstProdName].type : "Device Sale";
     setEditingDealId(null);
-    setFormCenter(CENTERS_LIST[0].name);
-    setFormDate("2026-11-28");
-    setFormSaleType("Device Sale");
+    setFormCenter(CENTERS_LIST[0]?.name ?? "");
+    setFormDate(todayIso);
+    setFormSaleType(firstProdType);
     setFormDoctor("Not linked to a doctor");
-    setFormProduct("NovaVision OCT-V8");
-    setFormUnitPrice(1200000);
+    setFormProduct(firstProdName);
+    setFormUnitPrice(firstProdPrice);
     setFormQuantity(1);
-    setFormEngineer("Ahmed Mahmoud");
+    setFormEngineer(user?.name || ENGINEERS_LIST[0] || "");
     setFormDiscount(0);
     setFormTradeIn(0);
     setFormPaymentPlan("Full Payment");
     setFormChannel("Cash");
-    setFormAmountReceivedNow(1200000);
-    setFormPaymentDate("2026-11-28");
+    setFormAmountReceivedNow(firstProdPrice);
+    setFormPaymentDate(todayIso);
     setFormDownPayment(0);
     setFormNumInstallments(3);
     setFormFrequency("Monthly");
-    setFormFirstDueDate("2026-12-28");
+    setFormFirstDueDate(getTodayIso(1));
     setFormInstallmentsList([]);
     prevScheduleParamsRef.current = "";
     setIsModalOpen(true);
@@ -473,9 +377,10 @@ export default function SalesPage() {
 
   // --- Open Edit ---
   const openEditModal = (deal: SaleDeal) => {
+    const todayIso = getTodayIso();
     setEditingDealId(deal.id);
     setFormCenter(deal.center);
-    setFormDate("2026-11-28");
+    setFormDate(deal.rawDate || todayIso);
     setFormSaleType(deal.type);
     setFormDoctor(deal.doctor || "Not linked to a doctor");
     setFormProduct(deal.product);
@@ -501,6 +406,42 @@ export default function SalesPage() {
 
     prevScheduleParamsRef.current = "";
     setIsModalOpen(true);
+  };
+
+  // --- Open Installments Modal (fetching fresh schedule from backend) ---
+  const openInstallmentsModal = async (deal: SaleDeal) => {
+    setViewingInstallmentsDeal(deal);
+    try {
+      const res = await salesService.schedule(deal.id);
+      const schedObj = (res.data ?? {}) as unknown as Record<string, unknown>;
+      const rawInsts = Array.isArray(schedObj.installments)
+        ? schedObj.installments
+        : Array.isArray(res.data)
+          ? (res.data as Array<Record<string, unknown>>)
+          : [];
+      if (rawInsts.length > 0) {
+        const mappedInsts: InstallmentScheduleItem[] = rawInsts.map((inst, idx) => {
+          const obj = inst as Record<string, unknown>;
+          const st = String(obj.status ?? "").toLowerCase();
+          return {
+            id: Number(obj.id ?? idx + 1),
+            number: Number(obj.seq ?? obj.number ?? idx + 1),
+            dueDate: formatShortDate(obj.due_date ?? obj.dueDate),
+            channel: deal.channel,
+            amount: Number(obj.amount ?? 0),
+            status: st === "paid" ? "Paid" : "Due",
+          };
+        });
+        setViewingInstallmentsDeal((prev) =>
+          prev && prev.id === deal.id ? { ...prev, installments: mappedInsts } : prev
+        );
+        setDeals((prev) =>
+          prev.map((d) => (d.id === deal.id ? { ...d, installments: mappedInsts } : d))
+        );
+      }
+    } catch {
+      // Keep existing mapped installments if schedule request fails
+    }
   };
 
   // --- Delete ---
@@ -706,8 +647,11 @@ export default function SalesPage() {
 
     try {
       if (editingDealId) {
-        await salesService.update(editingDealId, apiSalePayload);
-        setDeals((prev) => prev.map((d) => (d.id === editingDealId ? newDeal : d)));
+        const res = await salesService.update(editingDealId, apiSalePayload);
+        const savedDeal = res.data
+          ? mapSaleFromApi(res.data as Record<string, unknown>)
+          : newDeal;
+        setDeals((prev) => prev.map((d) => (d.id === editingDealId ? savedDeal : d)));
         emitToast("success", "Sale updated.");
       } else {
         if (!idempotencyKeyRef.current) {
@@ -717,9 +661,11 @@ export default function SalesPage() {
           apiSalePayload,
           idempotencyKeyRef.current
         );
-        newDeal.id = String(res.data?.id ?? "");
+        const savedDeal = res.data
+          ? mapSaleFromApi(res.data as Record<string, unknown>)
+          : { ...newDeal, id: String(res.data?.id ?? "") };
         idempotencyKeyRef.current = generateIdempotencyKey();
-        setDeals((prev) => [newDeal, ...prev]);
+        setDeals((prev) => [savedDeal, ...prev]);
         emitToast("success", "Sale created.");
       }
       setIsModalOpen(false);
@@ -934,7 +880,7 @@ export default function SalesPage() {
                   <td className={styles.td}>
                     <div className={styles.actionsCell}>
                       {deal.collectionType === "Installments" && (
-                        <button className={styles.installmentsActionBtn} onClick={() => setViewingInstallmentsDeal(deal)}>
+                        <button className={styles.installmentsActionBtn} onClick={() => void openInstallmentsModal(deal)}>
                           Installments
                         </button>
                       )}

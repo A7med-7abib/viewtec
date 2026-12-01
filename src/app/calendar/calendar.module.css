@@ -303,27 +303,6 @@
   );
 }
 
-/* Current Time Indicator Red Line */
-.currentTimeIndicator {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 2px;
-  background-color: #ef4444;
-  z-index: 20;
-  pointer-events: none;
-}
-
-.currentTimeDot {
-  position: absolute;
-  top: -4px;
-  left: -4px;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background-color: #ef4444;
-  border: 2px solid #ffffff;
-}
 
 /* Task Cards on Timeline */
 .taskCard {

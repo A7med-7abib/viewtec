@@ -5,6 +5,7 @@ import styles from "./products.module.css";
 import {
   ApiRequestError,
   emitToast,
+  extractLookupNames,
   mapProductFromApi,
   mapProductStatusToApi,
   productsService,
@@ -46,132 +47,6 @@ export interface ProductItem {
   description?: string;
 }
 
-// Initial products matching uploaded Image 1
-const INITIAL_PRODUCTS: ProductItem[] = [
-  {
-    id: "prod-1",
-    name: "NovaVision OCT-V8",
-    brand: "NovaVision",
-    model: "OCT-V8",
-    acronym: "NO",
-    bannerColor: "#0d9488",
-    status: "Available",
-    specializations: ["Retina", "Glaucoma"],
-    stockCount: 6,
-    installedCount: 4,
-    description:
-      "Next-generation high-resolution spectral domain OCT with integrated angiography capabilities.",
-  },
-  {
-    id: "prod-2",
-    name: "PhacoSurg Pro X",
-    brand: "NovaVision",
-    model: "PSX-2",
-    acronym: "PPX",
-    bannerColor: "#7c3aed",
-    status: "Available",
-    specializations: ["Cataract"],
-    stockCount: 5,
-    installedCount: 3,
-    description:
-      "Advanced anterior vitrectomy and cold phacoemulsification system for cataract surgery.",
-  },
-  {
-    id: "prod-3",
-    name: "RetinaCam Duo",
-    brand: "NovaVision",
-    model: "RCD-2",
-    acronym: "RD",
-    bannerColor: "#d97706",
-    status: "Available",
-    specializations: ["Retina"],
-    stockCount: 4,
-    installedCount: 2,
-    description:
-      "Ultra-widefield digital fundus camera for non-mydriatic screening and fluorescence angiography.",
-  },
-  {
-    id: "prod-4",
-    name: "UltraScan Biometer",
-    brand: "OptoMed",
-    model: "USB-11",
-    acronym: "UB",
-    bannerColor: "#0f766e",
-    status: "Available",
-    specializations: ["Cataract"],
-    stockCount: 3,
-    installedCount: 2,
-    description:
-      "Swept-source optical biometry unit providing precise axial length and corneal curvature measurements.",
-  },
-  {
-    id: "prod-5",
-    name: "ClearLine Perimeter",
-    brand: "ClearLine",
-    model: "CLP-9",
-    acronym: "CP",
-    bannerColor: "#8b5cf6",
-    status: "Available",
-    specializations: ["Glaucoma"],
-    stockCount: 2,
-    installedCount: 1,
-    description:
-      "Automated static visual field analyzer with kinetic perimetry options and progression analytics.",
-  },
-  {
-    id: "prod-6",
-    name: "SlideKerat Topographer",
-    brand: "Keratek",
-    model: "SK-7",
-    acronym: "ST",
-    bannerColor: "#d97706",
-    status: "Demo unit",
-    specializations: ["Refraction"],
-    stockCount: 1,
-    installedCount: 0,
-    description:
-      "High-precision corneal topography and Scheimpflug tomography system for refractive evaluation.",
-  },
-  {
-    id: "prod-7",
-    name: "Phaco Tips & Cartridges Pack",
-    brand: "NovaVision",
-    model: "PT-200",
-    acronym: "PT&",
-    bannerColor: "#334155",
-    status: "Available",
-    specializations: ["Cataract"],
-    stockCount: 40,
-    installedCount: 0,
-    description:
-      "Sterile single-use phaco tips, infusion sleeves, and IOL injector cartridges pack of 200 units.",
-  },
-  {
-    id: "prod-8",
-    name: "YAG Laser Vitreolysis Unit",
-    brand: "LaserOne",
-    model: "YV-5",
-    acronym: "YLV",
-    bannerColor: "#e11d48",
-    status: "Archived",
-    specializations: ["Others"],
-    stockCount: 0,
-    installedCount: 0,
-    description:
-      "Photodisruptor Nd:YAG laser system for capsulotomy, iridotomy, and vitreolysis treatment.",
-  },
-];
-
-const SPECIALIZATIONS_LIST = [
-  "Cataract",
-  "Glaucoma",
-  "Retina",
-  "Infection Control",
-  "Oculoplasty",
-  "Refraction",
-  "Others",
-];
-
 const BANNER_COLORS = [
   "#0d9488",
   "#7c3aed",
@@ -186,6 +61,12 @@ const BANNER_COLORS = [
 export default function ProductsPage() {
   const { lookups } = useAuth();
   const { consumePendingForSave, resumePendingForTargetType } = useVoice();
+
+  const SPECIALIZATIONS_LIST = useMemo(
+    () => extractLookupNames(lookups?.product_specializations),
+    [lookups?.product_specializations]
+  );
+
   const [products, setProducts] = useState<ProductItem[]>([]);
   const [selectedImageFile, setSelectedImageFile] = useState<File | null>(null);
 
@@ -270,7 +151,9 @@ export default function ProductsPage() {
     setFormBrand("");
     setFormModel("");
     setFormDescription("");
-    setFormSpecializations(["Cataract"]);
+    setFormSpecializations(
+      SPECIALIZATIONS_LIST.length > 0 ? [SPECIALIZATIONS_LIST[0]] : []
+    );
     setFormStatus("Available");
     setFormStockCount(1);
     setFormInstalledCount(0);
@@ -399,7 +282,7 @@ export default function ProductsPage() {
 
     const apiPayload = {
       name: formName.trim(),
-      brand: formBrand.trim() || "NovaVision",
+      brand: formBrand.trim() || null,
       sku: skuVal,
       description: existingDesc || null,
       status: mapProductStatusToApi(formStatus),
@@ -414,12 +297,15 @@ export default function ProductsPage() {
 
     try {
       let signedImageUrl = formImageUrl || undefined;
+      let savedApiRecord: Record<string, unknown> | null = null;
 
       if (editingProductId) {
-        await productsService.update(editingProductId, apiPayload);
+        const res = await productsService.update(editingProductId, apiPayload);
+        savedApiRecord = (res.data as Record<string, unknown>) ?? null;
         resolveTargetId(editingProductId);
       } else {
         const res = await productsService.create(apiPayload);
+        savedApiRecord = (res.data as Record<string, unknown>) ?? null;
         savedId = String(res.data?.id ?? "");
         resolveTargetId(savedId);
       }
@@ -431,20 +317,27 @@ export default function ProductsPage() {
         }
       }
 
-      const savedProduct: ProductItem = {
-        id: savedId,
-        name: apiPayload.name,
-        brand: apiPayload.brand,
-        model: skuVal,
-        acronym: autoAcronym,
-        bannerColor: formBannerColor,
-        status: formStatus,
-        imageUrl: signedImageUrl,
-        specializations: chosenSpecs,
-        stockCount: formStockCount,
-        installedCount: formInstalledCount,
-        description: initialDisplayDesc,
-      };
+      const savedProduct: ProductItem = savedApiRecord
+        ? {
+            ...mapProductFromApi(savedApiRecord),
+            bannerColor: formBannerColor,
+            imageUrl: signedImageUrl || (savedApiRecord.image_url ? String(savedApiRecord.image_url) : undefined),
+            description: String(savedApiRecord.description ?? initialDisplayDesc),
+          }
+        : {
+            id: savedId,
+            name: apiPayload.name,
+            brand: apiPayload.brand || "",
+            model: skuVal,
+            acronym: autoAcronym,
+            bannerColor: formBannerColor,
+            status: formStatus,
+            imageUrl: signedImageUrl,
+            specializations: chosenSpecs,
+            stockCount: formStockCount,
+            installedCount: formInstalledCount,
+            description: initialDisplayDesc,
+          };
 
       if (editingProductId) {
         setProducts((prev) =>
@@ -774,7 +667,7 @@ export default function ProductsPage() {
                   })}
                 </div>
                 <span className={styles.helperText}>
-                  Choose one or more specializations.
+
                 </span>
               </div>
 
@@ -782,7 +675,7 @@ export default function ProductsPage() {
               <div className={styles.formRow}>
                 <div className={styles.formField}>
                   <label className={styles.formLabel}>Status</label>
-                  <div className={styles.filterSelectWrapper}>
+                  <div >
                     <select
                       className={styles.input}
                       value={formStatus}

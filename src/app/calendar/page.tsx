@@ -19,12 +19,15 @@ import styles from "./calendar.module.css";
 import VoiceRecorderButton from "../_Components/VoiceRecorderButton/VoiceRecorderButton";
 import {
   ApiRequestError,
+  centersService,
   emitToast,
   mapTaskFromApi,
   mapTaskPriorityToApi,
+  resolveLookupId,
   syncVoiceTranscriptToSavedRecord,
   tasksService,
 } from "@/lib/api";
+import { useAuth } from "@/context/AuthContext";
 import { useVoice } from "@/context/VoiceContext";
 
 interface CalendarTask {
@@ -42,89 +45,12 @@ interface CalendarTask {
   completed: boolean;
 }
 
-const initialTasks: CalendarTask[] = [
-  {
-    id: "task-1",
-    dayIndex: 1, // Mon 26
-    dateStr: "2026-10-26",
-    title: "RetinaCam Duo — post-campaign follow-up",
-    location: "Dar El Oyoun",
-    startTime: "11:00",
-    endTime: "12:30",
-    startHourDecimal: 11.0,
-    endHourDecimal: 12.5,
-    priority: "Normal",
-    completed: true,
-  },
-  {
-    id: "task-2",
-    dayIndex: 2, // Tue 27
-    dateStr: "2026-10-27",
-    title: "OCT Training — Day 2 attendance",
-    location: "Dar El Oyoun",
-    startTime: "09:00",
-    endTime: "12:00",
-    startHourDecimal: 9.0,
-    endHourDecimal: 12.0,
-    isEvent: true,
-    priority: "High",
-    completed: false,
-  },
-  {
-    id: "task-3",
-    dayIndex: 2, // Tue 27
-    dateStr: "2026-10-27",
-    title: "UltraScan — installation and setup",
-    location: "Nour El Horreya Eye Clinic",
-    startTime: "13:00",
-    endTime: "14:00",
-    startHourDecimal: 13.0,
-    endHourDecimal: 14.0,
-    priority: "Urgent",
-    completed: false,
-  },
-  {
-    id: "task-4",
-    dayIndex: 2, // Tue 27
-    dateStr: "2026-10-27",
-    title: "Magrabi demo presentation",
-    location: "ViewTec HQ — Heliopolis",
-    startTime: "16:00",
-    endTime: "17:00",
-    startHourDecimal: 16.0,
-    endHourDecimal: 17.0,
-    priority: "Teal",
-    completed: false,
-  },
-  {
-    id: "task-5",
-    dayIndex: 4, // Thu 29
-    dateStr: "2026-10-29",
-    title: "EGOS Congress — ViewTec booth duty",
-    location: "Cairo International Convention Centre (CICC)",
-    startTime: "09:00",
-    endTime: "14:00",
-    startHourDecimal: 9.0,
-    endHourDecimal: 14.0,
-    isEvent: true,
-    priority: "High",
-    completed: false,
-  },
-  {
-    id: "task-6",
-    dayIndex: 4, // Thu 29
-    dateStr: "2026-10-29",
-    title: "Dr. Amira Shawky meeting",
-    location: "Magrabi Eye Center",
-    startTime: "15:30",
-    endTime: "16:30",
-    startHourDecimal: 15.5,
-    endHourDecimal: 16.5,
-    priority: "Normal",
-    completed: false,
-  },
-];
-
+function toLocalIsoDate(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
 
 const timeSlots = [
   "8 AM",
@@ -140,20 +66,27 @@ const timeSlots = [
 ];
 
 export default function CalendarPage() {
+  const { user } = useAuth();
   const { consumePendingForSave, resumePendingForTargetType } = useVoice();
   const [tasks, setTasks] = useState<CalendarTask[]>([]);
+  const [centerRecords, setCenterRecords] = useState<Array<Record<string, unknown>>>([]);
   const [selectedStatus, setSelectedStatus] = useState("all");
   const [searchTerm, setSearchTerm] = useState("");
   const [weekOffset, setWeekOffset] = useState(0);
 
   useEffect(() => {
     let active = true;
-    tasksService
-      .list({ per_page: 50 })
-      .then((res) => {
+    Promise.all([
+      tasksService.list({ per_page: 50 }),
+      centersService.list({ per_page: 100 }).catch(() => ({ data: [] })),
+    ])
+      .then(([res, centersRes]) => {
         if (!active) return;
         const rows = Array.isArray(res.data) ? res.data : [];
         setTasks(rows.map((t) => mapTaskFromApi(t as Record<string, unknown>)));
+        if (Array.isArray(centersRes.data)) {
+          setCenterRecords(centersRes.data as Array<Record<string, unknown>>);
+        }
       })
       .catch((err) => {
         if (!active) return;
@@ -197,7 +130,7 @@ export default function CalendarPage() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
   const [formNote, setFormNote] = useState("");
-  const [formDate, setFormDate] = useState("2026-10-27");
+  const [formDate, setFormDate] = useState(() => toLocalIsoDate(new Date()));
   const [formPriority, setFormPriority] = useState<CalendarTask["priority"]>("Normal");
   const [formStartTime, setFormStartTime] = useState("09:00");
   const [formEndTime, setFormEndTime] = useState("10:00");
@@ -205,34 +138,38 @@ export default function CalendarPage() {
 
   // Current dynamic week days
   const currentWeekDays = useMemo(() => {
-    // Base Sunday: Oct 25, 2026
-    const sunday = new Date(2026, 9, 25);
-    sunday.setDate(sunday.getDate() + weekOffset * 7);
+    const today = new Date();
+    const todayIso = toLocalIsoDate(today);
+    const sunday = new Date(
+      today.getFullYear(),
+      today.getMonth(),
+      today.getDate() - today.getDay() + weekOffset * 7
+    );
 
     const dayNames = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
     return dayNames.map((name, idx) => {
       const d = new Date(sunday);
       d.setDate(sunday.getDate() + idx);
-      const isToday = weekOffset === 0 && idx === 2; // Tuesday Oct 27
+      const iso = toLocalIsoDate(d);
       return {
         name,
         number: d.getDate(),
-        isToday,
+        iso,
+        isToday: iso === todayIso,
       };
     });
   }, [weekOffset]);
 
   // Dynamic week range text
   const weekRangeText = useMemo(() => {
-    const sunday = new Date(2026, 9, 25);
-    sunday.setDate(sunday.getDate() + weekOffset * 7);
-    const saturday = new Date(sunday);
-    saturday.setDate(sunday.getDate() + 6);
+    if (currentWeekDays.length < 7) return "";
+    const sunday = new Date(`${currentWeekDays[0].iso}T00:00:00`);
+    const saturday = new Date(`${currentWeekDays[6].iso}T00:00:00`);
 
     const formatShort = (d: Date) =>
       d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
     return `${formatShort(sunday)} – ${formatShort(saturday)}, ${saturday.getFullYear()}`;
-  }, [weekOffset]);
+  }, [currentWeekDays]);
 
   const handleToggleTask = async (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -255,7 +192,7 @@ export default function CalendarPage() {
   const handleOpenAddModal = () => {
     setEditingTaskId(null);
     setFormNote("");
-    setFormDate("2026-10-27");
+    setFormDate(toLocalIsoDate(new Date()));
     setFormPriority("Normal");
     setFormStartTime("09:00");
     setFormEndTime("10:00");
@@ -342,11 +279,16 @@ export default function CalendarPage() {
     const initialDisplayNote =
       existingNote || (hasPendingVoice ? "Transcribing voice note..." : "");
 
+    const matchedCenterId = formCenter.trim()
+      ? resolveLookupId(centerRecords, formCenter.trim(), 0)
+      : 0;
+
     const payload = {
       note: existingNote || "Transcribing voice note...",
       task_date: formDate,
       start_time: formStartTime || null,
       end_time: formEndTime || null,
+      center_id: matchedCenterId > 0 ? matchedCenterId : null,
       center_text: formCenter.trim() || null,
       priority: mapTaskPriorityToApi(formPriority),
       ...(transcriptionId ? { voice_transcription_id: transcriptionId } : {}),
@@ -354,44 +296,46 @@ export default function CalendarPage() {
 
     try {
       if (editingTaskId) {
-        await tasksService.update(editingTaskId, payload);
+        const res = await tasksService.update(editingTaskId, payload);
         resolveTargetId(editingTaskId);
+        const mapped = res.data
+          ? mapTaskFromApi(res.data as Record<string, unknown>)
+          : {
+              id: editingTaskId,
+              dayIndex: dayIdx,
+              dateStr: formDate,
+              title: initialDisplayNote,
+              location: formCenter.trim(),
+              startTime: formStartTime,
+              endTime: formEndTime,
+              startHourDecimal: Math.max(8, startDec),
+              endHourDecimal: Math.max(startDec + 0.5, endDec),
+              priority: formPriority,
+              completed: false,
+            };
         setTasks((prev) =>
-          prev.map((t) =>
-            t.id === editingTaskId
-              ? {
-                  ...t,
-                  dayIndex: dayIdx,
-                  dateStr: formDate,
-                  title: initialDisplayNote,
-                  location: formCenter.trim() || "Local Center",
-                  startTime: formStartTime,
-                  endTime: formEndTime,
-                  startHourDecimal: Math.max(8, startDec),
-                  endHourDecimal: Math.max(startDec + 0.5, endDec),
-                  priority: formPriority,
-                }
-              : t
-          )
+          prev.map((t) => (t.id === editingTaskId ? { ...t, ...mapped } : t))
         );
         emitToast("success", "Task updated.");
       } else {
         const res = await tasksService.create(payload);
         savedId = String(res.data?.id ?? "");
         resolveTargetId(savedId);
-        const newTask: CalendarTask = {
-          id: savedId,
-          dayIndex: dayIdx,
-          dateStr: formDate,
-          title: initialDisplayNote,
-          location: formCenter.trim() || "Local Center",
-          startTime: formStartTime,
-          endTime: formEndTime,
-          startHourDecimal: Math.max(8, startDec),
-          endHourDecimal: Math.max(startDec + 0.5, endDec),
-          priority: formPriority,
-          completed: false,
-        };
+        const newTask: CalendarTask = res.data
+          ? mapTaskFromApi(res.data as Record<string, unknown>)
+          : {
+              id: savedId,
+              dayIndex: dayIdx,
+              dateStr: formDate,
+              title: initialDisplayNote,
+              location: formCenter.trim(),
+              startTime: formStartTime,
+              endTime: formEndTime,
+              startHourDecimal: Math.max(8, startDec),
+              endHourDecimal: Math.max(startDec + 0.5, endDec),
+              priority: formPriority,
+              completed: false,
+            };
         setTasks([...tasks, newTask]);
         emitToast("success", "Task created.");
       }
@@ -560,8 +504,10 @@ export default function CalendarPage() {
             </div>
 
             {/* Day Rows */}
-            {currentWeekDays.map((day, dIdx) => {
-              const dayTasks = filteredTasks.filter((t) => t.dayIndex === dIdx);
+            {currentWeekDays.map((day) => {
+              const dayTasks = filteredTasks.filter(
+                (t) => t.dateStr.slice(0, 10) === day.iso
+              );
 
               return (
                 <div key={day.name} className={styles.dayRow}>
@@ -580,16 +526,7 @@ export default function CalendarPage() {
 
                   {/* Right Timeline Area */}
                   <div className={styles.timelineCol}>
-                    {/* Red Current Time Indicator on Tuesday around 1:45 PM */}
-                    {day.isToday && (
-                      <div
-                        className={styles.currentTimeIndicator}
-                        style={{ left: "57.5%" }}
-                      >
-                        <div className={styles.currentTimeDot} />
-                      </div>
-                    )}
-
+                  
                     {/* Scheduled Task Cards */}
                     {dayTasks.map((task) => (
                       <div
@@ -691,14 +628,20 @@ export default function CalendarPage() {
                 </label>
                 <input
                   type="text"
+                  list="calendar-centers-list"
                   required
                   placeholder="Type to search centers..."
                   className={styles.input}
                   value={formCenter}
                   onChange={(e) => setFormCenter(e.target.value)}
                 />
+                <datalist id="calendar-centers-list">
+                  {centerRecords.map((c) => (
+                    <option key={String(c.id)} value={String(c.name ?? "")} />
+                  ))}
+                </datalist>
                 <span className={styles.assignedText}>
-                  Assigned to: Ahmed Mahmoud (you) — engineers always create tasks
+                  Assigned to: {user?.name || "You"} — engineers always create tasks
                   under their own calendar.
                 </span>
               </div>

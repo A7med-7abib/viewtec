@@ -20,6 +20,9 @@ import {
   ApiRequestError,
   centersService,
   emitToast,
+  extractLookupNames,
+  formatMonthYear,
+  makeInitials,
   mapVisitFromApi,
   mapVisitTypeToApi,
   resolveLookupId,
@@ -33,6 +36,7 @@ import VoiceRecorderButton from "../_Components/VoiceRecorderButton/VoiceRecorde
 interface VisitItem {
   id: string;
   date: string;
+  rawDate?: string;
   monthYear: string;
   center: string;
   device: string;
@@ -50,65 +54,6 @@ interface VisitItem {
   notes: string;
 }
 
-const initialVisits: VisitItem[] = [
-  {
-    id: "visit-1",
-    date: "Oct 29, 2026",
-    monthYear: "October 2026",
-    center: "Al Watany Eye Hospital",
-    device: "SlideKerat Topographer",
-    visitType: "First Time",
-    engineer: {
-      name: "Sara Adel",
-      initials: "SA",
-      bg: "#be123c",
-    },
-    notes: "Topographer install after demo approval.",
-  },
-  {
-    id: "visit-2",
-    date: "Oct 27, 2026",
-    monthYear: "October 2026",
-    center: "Magrabi Eye Center",
-    device: "NovaVision OCT-V8",
-    visitType: "Check Device",
-    engineer: {
-      name: "Ahmed Mahmoud",
-      initials: "AM",
-      bg: "#059669",
-    },
-    notes:
-      "OCT error E-204 — waiting for mainboard from Cairo s...",
-  },
-
-];
-
-const centerList = [
-  "Magrabi Eye Center — Heliopolis",
-  "Al Watany Eye Hospital",
-  "Dar El Oyoun",
-  "Mansoura University Eye Hospital",
-  "Nour El Horreya Eye Clinic",
-  "Tanta Eye Care Center",
-  "Rod El Farag Eye Hospital",
-  "Alexandria Eye Hospital",
-];
-
-const deviceList = [
-  "NovaVision OCT-V8",
-  "PhacoSurg Pro X",
-  "UltraScan Biometer",
-  "ClearLine Perimeter",
-  "SlideKerat Topographer",
-  "RetinaCam Duo",
-];
-
-const engineerList = [
-  { name: "Ahmed Mahmoud (you)", raw: "Ahmed Mahmoud", initials: "AM", bg: "#059669" },
-  { name: "Sara Adel", raw: "Sara Adel", initials: "SA", bg: "#be123c" },
-  { name: "Mostafa Elsayed", raw: "Mostafa Elsayed", initials: "ME", bg: "#475569" },
-];
-
 const visitTypeList: VisitItem["visitType"][] = [
   "First Time",
   "Check Device",
@@ -117,13 +62,39 @@ const visitTypeList: VisitItem["visitType"][] = [
   "Follow-up",
 ];
 
-const monthList = ["October 2026", "September 2026", "August 2026"];
+function getTodayIso(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
 
 export default function VisitsPage() {
-  const { lookups } = useAuth();
+  const { lookups, user } = useAuth();
   const { consumePendingForSave, resumePendingForTargetType } = useVoice();
   const [visits, setVisits] = useState<VisitItem[]>([]);
   const [centerRecords, setCenterRecords] = useState<Array<Record<string, unknown>>>([]);
+
+  const centerList = useMemo(
+    () => extractLookupNames(centerRecords),
+    [centerRecords]
+  );
+  const deviceList = useMemo(
+    () => extractLookupNames(lookups?.products),
+    [lookups?.products]
+  );
+  const engineerList = useMemo(() => {
+    const names = extractLookupNames(lookups?.engineers);
+    return names.map((name) => ({
+      name,
+      raw: name,
+      initials: makeInitials(name, "EN"),
+      bg: "#059669",
+    }));
+  }, [lookups?.engineers]);
+  const monthList = useMemo(
+    () => Array.from(new Set(visits.map((v) => v.monthYear).filter(Boolean))),
+    [visits]
+  );
+
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedType, setSelectedType] = useState("all");
   const [selectedEngineer, setSelectedEngineer] = useState("all");
@@ -134,10 +105,10 @@ export default function VisitsPage() {
   const [editingVisitId, setEditingVisitId] = useState<string | null>(null);
 
   // Form Fields
-  const [formCenter, setFormCenter] = useState(centerList[0]);
-  const [formDevice, setFormDevice] = useState(deviceList[0]);
-  const [formEngineerName, setFormEngineerName] = useState(engineerList[0].name);
-  const [formDate, setFormDate] = useState("2026-10-27");
+  const [formCenter, setFormCenter] = useState("");
+  const [formDevice, setFormDevice] = useState("");
+  const [formEngineerName, setFormEngineerName] = useState("");
+  const [formDate, setFormDate] = useState(() => getTodayIso());
   const [formType, setFormType] = useState<VisitItem["visitType"]>("First Time");
   const [formNotes, setFormNotes] = useState("");
   const [notesSource, setNotesSource] = useState<"typed" | "voice">("typed");
@@ -198,10 +169,10 @@ export default function VisitsPage() {
 
   const handleOpenAddModal = () => {
     setEditingVisitId(null);
-    setFormCenter(centerList[0]);
-    setFormDevice(deviceList[0]);
-    setFormEngineerName(engineerList[0].name);
-    setFormDate("2026-10-27");
+    setFormCenter(centerList[0] ?? "");
+    setFormDevice(deviceList[0] ?? "");
+    setFormEngineerName(user?.name || engineerList[0]?.name || "");
+    setFormDate(getTodayIso());
     setFormType("First Time");
     setFormNotes("");
     setNotesSource("typed");
@@ -215,8 +186,8 @@ export default function VisitsPage() {
     );
     setFormDevice(visit.device);
     const eng = engineerList.find((e) => e.raw === visit.engineer.name);
-    setFormEngineerName(eng ? eng.name : engineerList[0].name);
-    setFormDate("2026-10-27");
+    setFormEngineerName(eng ? eng.name : visit.engineer.name || engineerList[0]?.name || "");
+    setFormDate(visit.rawDate || getTodayIso());
     setFormType(visit.visitType);
     setFormNotes(visit.notes);
     setNotesSource("typed");
@@ -244,19 +215,24 @@ export default function VisitsPage() {
     const formatDateStr = (dateInput: string) => {
       try {
         const d = new Date(dateInput);
-        if (isNaN(d.getTime())) return "Oct 27, 2026";
+        if (isNaN(d.getTime())) return dateInput;
         return d.toLocaleDateString("en-US", {
           month: "short",
           day: "numeric",
           year: "numeric",
         });
       } catch {
-        return "Oct 27, 2026";
+        return dateInput;
       }
     };
 
     const selectedEngObj =
-      engineerList.find((e) => e.name === formEngineerName) || engineerList[0];
+      engineerList.find((e) => e.name === formEngineerName) || {
+        name: formEngineerName,
+        raw: formEngineerName,
+        initials: makeInitials(formEngineerName || "EN", "EN"),
+        bg: "#059669",
+      };
 
     const cleanCenterName = formCenter.split(" — ")[0].split(" (")[0].trim();
     const centerId = resolveLookupId(centerRecords, cleanCenterName, 1);
@@ -319,16 +295,21 @@ export default function VisitsPage() {
 
     try {
       if (editingVisitId) {
-        await visitsService.update(editingVisitId, basePayload);
+        const res = await visitsService.update(editingVisitId, basePayload);
         resolveTargetId(editingVisitId);
+        const mapped = res.data
+          ? mapVisitFromApi(res.data as Record<string, unknown>)
+          : null;
         setVisits((prev) =>
           prev.map((v) =>
             v.id === editingVisitId
-              ? {
+              ? mapped ?? {
                   ...v,
                   center: formCenter,
                   device: formDevice,
                   date: formatDateStr(formDate),
+                  rawDate: formDate,
+                  monthYear: formatMonthYear(formDate),
                   visitType: formType,
                   engineer: {
                     name: selectedEngObj.raw,
@@ -345,20 +326,23 @@ export default function VisitsPage() {
         const res = await visitsService.create(basePayload);
         savedId = String(res.data?.id ?? "");
         resolveTargetId(savedId);
-        const newVisit: VisitItem = {
-          id: savedId,
-          date: formatDateStr(formDate),
-          monthYear: "October 2026",
-          center: formCenter,
-          device: formDevice,
-          visitType: formType,
-          engineer: {
-            name: selectedEngObj.raw,
-            initials: selectedEngObj.initials,
-            bg: selectedEngObj.bg,
-          },
-          notes: initialDisplayNotes,
-        };
+        const newVisit: VisitItem = res.data
+          ? mapVisitFromApi(res.data as Record<string, unknown>)
+          : {
+              id: savedId,
+              date: formatDateStr(formDate),
+              rawDate: formDate,
+              monthYear: formatMonthYear(formDate),
+              center: formCenter,
+              device: formDevice,
+              visitType: formType,
+              engineer: {
+                name: selectedEngObj.raw,
+                initials: selectedEngObj.initials,
+                bg: selectedEngObj.bg,
+              },
+              notes: initialDisplayNotes,
+            };
         setVisits([newVisit, ...visits]);
         emitToast("success", "Visit saved.");
       }

@@ -26,6 +26,8 @@ import {
   ApiRequestError,
   centersService,
   emitToast,
+  extractEnumOptions,
+  extractLookupNames,
   mapCenterFromApi,
   mapCenterTypeToApi,
   resolveLookupId,
@@ -72,151 +74,35 @@ interface Center {
   staff: StaffMember[];
 }
 
-const initialCenters: Center[] = [
-  {
-    id: "center-1",
-    name: "Magrabi Eye Center — Heliopolis",
-    type: "Private Eye Center",
-    address: "12 El-Merghany St., Heliopolis — Cairo",
-    governorate: "Cairo",
-    phone: "+20 22 417 5560",
-    mapLink: "https://maps.google.com/?q=Magrabi+Eye+Center+Heliopolis",
-    locationSource: "Manual entry",
-    doctorsCount: 3,
-    devicesCount: 2,
-    competitorsCount: 1,
-    products: ["NovaVision OCT-V8", "RetinaCam Duo"],
-    competitorProducts: ["Zeiss Cirrus 6000"],
-    notes:
-      "Flagship private group. Very receptive to OCT upgrades; decision maker is Dr. Hossam. Quarterly equipment comm...",
-    doctors: [
-      {
-        name: "Dr. Hossam El-Din Tarek",
-        initials: "HT",
-        bg: "#059669",
-        specialization: "Cataract & Refractive",
-      },
-      {
-        name: "Dr. Amira Shawky",
-        initials: "AS",
-        bg: "#be123c",
-        specialization: "Retina",
-      },
-      {
-        name: "Dr. Tarek Mounir",
-        initials: "TM",
-        bg: "#334155",
-        specialization: "Oculoplasty",
-      },
-    ],
-    staff: [],
-  },
-  {
-    id: "center-2",
-    name: "Dar El Oyoun",
-    type: "Private Eye Center",
-    address: "26 Abbas El-Akkad St., Nasr City — Cairo",
-    governorate: "Cairo",
-    phone: "+20 22 270 3340",
-    mapLink: "https://maps.google.com/?q=Dar+El+Oyoun+Nasr+City",
-    locationSource: "Manual entry",
-    doctorsCount: 2,
-    devicesCount: 2,
-    competitorsCount: 1,
-    products: ["PhacoSurg Pro X", "UltraScan Biometer"],
-    competitorProducts: ["Alcon Centurion"],
-    notes:
-      "High surgical volume (~40 cataract/week). Phaco consumables contract renewing in Q1. Strong relationship with Dr. Yasser.",
-    doctors: [
-      {
-        name: "Dr. Yasser Abdel Ghani",
-        initials: "YA",
-        bg: "#0f766e",
-        specialization: "Glaucoma",
-      },
-      {
-        name: "Dr. Karim Adel",
-        initials: "KA",
-        bg: "#059669",
-        specialization: "Cornea",
-      },
-    ],
-    staff: [],
-  },
-  {
-    id: "center-3",
-    name: "Al Watany Eye Hospital",
-    type: "Private Hospital",
-    address: "31 Gameat El-Dowal, Mohandessin — Giza",
-    governorate: "Giza",
-    phone: "+20 23 762 1100",
-    mapLink: "https://maps.google.com/?q=Al+Watany+Eye+Hospital",
-    locationSource: "Manual entry",
-    doctorsCount: 2,
-    devicesCount: 3,
-    competitorsCount: 1,
-    products: [
-      "NovaVision OCT-V8",
-      "ClearLine Perimeter",
-      "SlideKerat Topographer",
-    ],
-    competitorProducts: ["Heidelberg Spectralis"],
-    notes:
-      "Diagnostics expansion planned. Requested OCT demo twice; finance prefers 6-installment plans.",
-    doctors: [
-      {
-        name: "Dr. Nader Kamel",
-        initials: "NK",
-        bg: "#7c3aed",
-        specialization: "Retina",
-      },
-      {
-        name: "Dr. Mona Fouad",
-        initials: "MF",
-        bg: "#e11d48",
-        specialization: "Glaucoma",
-      },
-    ],
-    staff: [],
-  },
-
-];
-
-const availableTypes = [
-  "Private Eye Center",
-  "Private Hospital",
-  "Private Clinic",
-  "Government Hospital",
-  "University Center",
-];
-
-const availableGovernorates = [
-  "Cairo",
-  "Giza",
-  "Alexandria",
-  "Gharbia",
-  "Dakahlia",
-];
-
-const positionOptions = [
-  "Hospital Manager",
-  "Medical director",
-  "Doctor",
-  "Surgeon",
-  "Nurse",
-  "Examination techncian",
-  "Receptionist",
-  "Operations Manager",
-  "Accountant",
-  "Storekeeper",
-  "Other",
-];
-
-
-
 export default function CentersPage() {
   const { lookups } = useAuth();
   const { consumePendingForSave, resumePendingForTargetType } = useVoice();
+
+  const availableTypes = useMemo(() => {
+    const opts = extractEnumOptions(lookups?.enums?.center_types);
+    return opts.map((o) => o.label);
+  }, [lookups?.enums?.center_types]);
+
+  const availableGovernorates = useMemo(
+    () => extractLookupNames(lookups?.governorates),
+    [lookups?.governorates]
+  );
+
+  const positionOptions = useMemo(
+    () => extractEnumOptions(lookups?.enums?.center_staff_positions),
+    [lookups?.enums?.center_staff_positions]
+  );
+
+  const departmentOptions = useMemo(
+    () => extractEnumOptions(lookups?.enums?.center_staff_departments),
+    [lookups?.enums?.center_staff_departments]
+  );
+
+  const productSuggestions = useMemo(
+    () => extractLookupNames(lookups?.products),
+    [lookups?.products]
+  );
+
   const [centers, setCenters] = useState<Center[]>([]);
   const { exporting, startExport } = useAsyncExport();
   const [searchTerm, setSearchTerm] = useState("");
@@ -282,23 +168,18 @@ export default function CentersPage() {
 
   // Step 1: Location & Information
   const [formName, setFormName] = useState("");
-  const [formType, setFormType] = useState(availableTypes[0]);
-  const [formGov, setFormGov] = useState(availableGovernorates[0]);
+  const [formType, setFormType] = useState("");
+  const [formGov, setFormGov] = useState("");
   const [formPhone, setFormPhone] = useState("");
   const [formAddress, setFormAddress] = useState("");
   const [formMapLink, setFormMapLink] = useState("");
   const [formNotes, setFormNotes] = useState("");
 
   // Step 2: Center Requirements (Tags)
-  const [ourProducts, setOurProducts] = useState<string[]>([
-    "NovaVision OCT-V8",
-    "RetinaCam Duo",
-  ]);
+  const [ourProducts, setOurProducts] = useState<string[]>([]);
   const [newOurProductInput, setNewOurProductInput] = useState("");
 
-  const [competitorProducts, setCompetitorProducts] = useState<string[]>([
-    "Zeiss Cirrus 6000",
-  ]);
+  const [competitorProducts, setCompetitorProducts] = useState<string[]>([]);
   const [newCompetitorInput, setNewCompetitorInput] = useState("");
 
   // Step 3: Staff & Team Members
@@ -325,14 +206,14 @@ export default function CentersPage() {
     setEditingCenterId(null);
     setCurrentStep(1);
     setFormName("");
-    setFormType(availableTypes[0]);
-    setFormGov(availableGovernorates[0]);
+    setFormType(availableTypes[0] ?? "");
+    setFormGov(availableGovernorates[0] ?? "");
     setFormPhone("");
     setFormAddress("");
     setFormMapLink("");
     setFormNotes("");
-    setOurProducts(["NovaVision OCT-V8", "RetinaCam Duo"]);
-    setCompetitorProducts(["Zeiss Cirrus 6000"]);
+    setOurProducts([]);
+    setCompetitorProducts([]);
     setStaffList([]);
     setIsModalOpen(true);
   };
@@ -466,6 +347,38 @@ export default function CentersPage() {
         { targetType: "center", targetField: "notes" }
       );
 
+    const productItems = lookups?.products as Array<Record<string, unknown>> | undefined;
+    const installedProductsPayload = ourProducts
+      .map((name) => {
+        const pid = resolveLookupId(productItems, name, 0);
+        return pid > 0 ? { product_id: pid, quantity: 1 } : null;
+      })
+      .filter((x): x is { product_id: number; quantity: number } => x !== null);
+
+    const competitorsPayload = competitorProducts.map((brandOrName) => ({
+      brand: brandOrName,
+      product_name: brandOrName,
+    }));
+
+    const defaultDept = departmentOptions[0]?.value ?? "administration";
+    const defaultPos = positionOptions[0]?.value ?? "other";
+    const staffPayload = staffList.map((s) => {
+      const posOpt = positionOptions.find(
+        (p) => p.label.toLowerCase() === s.position.toLowerCase() || p.value === s.position
+      );
+      const deptOpt = departmentOptions.find(
+        (d) => d.label.toLowerCase() === s.department.toLowerCase() || d.value === s.department
+      );
+      return {
+        name: s.name,
+        phone_cc: s.countryCode.split(" ")[0] || "+20",
+        phone: s.phone,
+        position: posOpt?.value ?? defaultPos,
+        department: deptOpt?.value ?? defaultDept,
+        ...(s.email ? { email: s.email } : {}),
+      };
+    });
+
     const payload = {
       name: formName.trim(),
       type: mapCenterTypeToApi(formType),
@@ -474,6 +387,9 @@ export default function CentersPage() {
       address: formAddress.trim() || null,
       map_url: mapUrl,
       notes: existingNotes || null,
+      ...(installedProductsPayload.length > 0 ? { installed_products: installedProductsPayload } : {}),
+      ...(competitorsPayload.length > 0 ? { competitors: competitorsPayload } : {}),
+      ...(staffPayload.length > 0 ? { staff: staffPayload } : {}),
       ...(transcriptionId ? { voice_transcription_id: transcriptionId } : {}),
     };
 
@@ -482,12 +398,15 @@ export default function CentersPage() {
 
     try {
       if (editingCenterId) {
-        await centersService.update(editingCenterId, payload);
+        const res = await centersService.update(editingCenterId, payload);
         resolveTargetId(editingCenterId);
+        const mapped = res.data
+          ? mapCenterFromApi(res.data as Record<string, unknown>)
+          : null;
         setCenters((prev) =>
           prev.map((c) => {
             if (c.id === editingCenterId) {
-              const updated: Center = {
+              const updated: Center = mapped ?? {
                 ...c,
                 name: formName,
                 type: formType,
@@ -517,24 +436,26 @@ export default function CentersPage() {
         const res = await centersService.create(payload);
         savedId = String(res.data?.id ?? "");
         resolveTargetId(savedId);
-        const newCenter: Center = {
-          id: savedId,
-          name: formName,
-          type: formType,
-          governorate: formGov,
-          phone: formPhone,
-          address: formAddress,
-          mapLink: mapUrl,
-          locationSource: "Manual entry",
-          doctorsCount: staffList.length,
-          devicesCount: ourProducts.length,
-          competitorsCount: competitorProducts.length,
-          products: ourProducts,
-          competitorProducts: competitorProducts,
-          notes: initialDisplayNotes,
-          doctors: [],
-          staff: staffList,
-        };
+        const newCenter: Center = res.data
+          ? mapCenterFromApi(res.data as Record<string, unknown>)
+          : {
+              id: savedId,
+              name: formName,
+              type: formType,
+              governorate: formGov,
+              phone: formPhone,
+              address: formAddress,
+              mapLink: mapUrl,
+              locationSource: "Manual entry",
+              doctorsCount: staffList.length,
+              devicesCount: ourProducts.length,
+              competitorsCount: competitorProducts.length,
+              products: ourProducts,
+              competitorProducts: competitorProducts,
+              notes: initialDisplayNotes,
+              doctors: [],
+              staff: staffList,
+            };
         setCenters([newCenter, ...centers]);
         emitToast("success", "Center created.");
       }
@@ -1264,12 +1185,18 @@ export default function CentersPage() {
                       ))}
                       <input
                         type="text"
+                        list="centers-our-products-list"
                         placeholder="Type device and press Enter"
                         className={styles.tagInnerInput}
                         value={newOurProductInput}
                         onChange={(e) => setNewOurProductInput(e.target.value)}
                         onKeyDown={handleAddOurProduct}
                       />
+                      <datalist id="centers-our-products-list">
+                        {productSuggestions.map((prod) => (
+                          <option key={prod} value={prod} />
+                        ))}
+                      </datalist>
                     </div>
                   </div>
 
@@ -1400,14 +1327,31 @@ export default function CentersPage() {
                         >
                           <option value="">Select position...</option>
                           {positionOptions.map((pos) => (
-                            <option key={pos} value={pos}>
-                              {pos}
+                            <option key={pos.value} value={pos.label}>
+                              {pos.label}
                             </option>
                           ))}
                         </select>
                       </div>
 
                       {/* Department */}
+                      {departmentOptions.length > 0 && (
+                        <div className={styles.formField}>
+                          <label className={styles.formLabel}>Department</label>
+                          <select
+                            className={styles.input}
+                            value={staffDepartment}
+                            onChange={(e) => setStaffDepartment(e.target.value)}
+                          >
+                            <option value="">Select department...</option>
+                            {departmentOptions.map((dept) => (
+                              <option key={dept.value} value={dept.label}>
+                                {dept.label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
                       
                     </div>
 

@@ -22,6 +22,8 @@ import {
   centersService,
   doctorsService,
   emitToast,
+  extractLookupNames,
+  extractName,
   mapDoctorFromApi,
   resolveLookupId,
   syncVoiceTranscriptToSavedRecord,
@@ -48,61 +50,6 @@ interface Doctor {
   workplaces: WorkplaceEntry[];
   notes: string;
 }
-
-const initialDoctors: Doctor[] = [
-  {
-    id: "doc-1",
-    name: "Dr. Hossam El-Din Tarek",
-    initials: "HT",
-    
-    location: "Cairo · Giza",
-    governorate: "Cairo",
-    specialization: "Cataract & Refractive",
-    phone: "+20 100 771 2345",
-    workplaces: [
-      {
-        name: "Magrabi Eye Center — Heliopolis",
-        days: ["Sa", "Mo", "We"],
-      },
-      {
-        name: "Nour El Horreya Eye Clinic",
-        days: ["Su", "Tu"],
-      },
-    ],
-    notes: "Key opinion leader. Prefers morning visits b...",
-  },
-  {
-    id: "doc-2",
-    name: "Dr. Amira Shawky",
-    initials: "AS",
-   
-    location: "Cairo",
-    governorate: "Cairo",
-    specialization: "Retina",
-    phone: "+20 101 448 9021",
-    workplaces: [
-      {
-        name: "Magrabi Eye Center — Heliopolis",
-        days: ["Su", "Th"],
-      },
-      {
-        name: "Horus Laser & Eye Center",
-        days: ["Mo"],
-      },
-    ],
-    notes: "Interested in OCT angiography features.",
-  },
-
-];
-
-const availableSpecializations = [
-  "Cataract & Refractive",
-  "Retina",
-  "Glaucoma",
-  "Pediatric Ophthalmology",
-  "Cornea",
-  "Oculoplastics",
-];
 
 const allWeekDays = ["Sa", "Su", "Mo", "Tu", "We", "Th", "Fr"];
 
@@ -156,6 +103,17 @@ function getSpecBadgeStyle(spec: string) {
 export default function DoctorsPage() {
   const { lookups } = useAuth();
   const { consumePendingForSave, resumePendingForTargetType } = useVoice();
+
+  const availableSpecializations = useMemo(
+    () => extractLookupNames(lookups?.doctor_specializations),
+    [lookups?.doctor_specializations]
+  );
+
+  const availableGovernorates = useMemo(
+    () => extractLookupNames(lookups?.governorates),
+    [lookups?.governorates]
+  );
+
   const [doctors, setDoctors] = useState<Doctor[]>([]);
   const [centerRecords, setCenterRecords] = useState<Array<Record<string, unknown>>>([]);
   const { exporting, startExport } = useAsyncExport();
@@ -220,37 +178,34 @@ export default function DoctorsPage() {
 
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editingDoctorId, setEditingDoctorId] = useState<string | null>(null);
   const [formName, setFormName] = useState("");
-  const [formSpec, setFormSpec] = useState(availableSpecializations[0]);
+  const [formSpec, setFormSpec] = useState("");
   const [formPhone, setFormPhone] = useState("");
   const [formWorkplaces, setFormWorkplaces] = useState<WorkplaceEntry[]>([
-    { name: "", days: ["Sa", "Mo"] },
+    { name: "", days: [] },
   ]);
   const [formNotes, setFormNotes] = useState("");
 
-  // Derived Governorates
+  // Derived Governorates from matched backend centers
   const derivedGovernorates = useMemo(() => {
     const list: string[] = [];
     formWorkplaces.forEach((wp) => {
-      const lower = wp.name.toLowerCase();
-      if (lower.includes("heliopolis") || lower.includes("cairo") || lower.includes("as-salam")) {
-        if (!list.includes("Cairo")) list.push("Cairo");
-      }
-      if (lower.includes("giza") || lower.includes("nour el horreya") || lower.includes("roayah")) {
-        if (!list.includes("Giza")) list.push("Giza");
-      }
-      if (lower.includes("alexandria")) {
-        if (!list.includes("Alexandria")) list.push("Alexandria");
-      }
-      if (lower.includes("tanta") || lower.includes("gharbia")) {
-        if (!list.includes("Gharbia")) list.push("Gharbia");
-      }
-      if (lower.includes("mansoura") || lower.includes("dakahlia")) {
-        if (!list.includes("Dakahlia")) list.push("Dakahlia");
+      const needle = wp.name.trim().toLowerCase();
+      if (!needle) return;
+      const matched = centerRecords.find((c) => {
+        const cname = String(c.name ?? "").toLowerCase();
+        return cname === needle || cname.includes(needle) || needle.includes(cname);
+      });
+      if (matched) {
+        const govName = extractName(matched.governorate, "");
+        if (govName && !list.includes(govName)) {
+          list.push(govName);
+        }
       }
     });
     return list.length > 0 ? list.join(" · ") : "";
-  }, [formWorkplaces]);
+  }, [formWorkplaces, centerRecords]);
 
   // Unique workplaces for dropdown filter
   const allUniqueWorkplaces = useMemo(() => {
@@ -286,8 +241,32 @@ export default function DoctorsPage() {
     });
   }, [doctors, searchTerm, selectedGov, selectedSpec, selectedWorkplace]);
 
+  const handleOpenAddModal = () => {
+    setEditingDoctorId(null);
+    setFormName("");
+    setFormSpec(availableSpecializations[0] ?? "");
+    setFormPhone("");
+    setFormWorkplaces([{ name: "", days: [] }]);
+    setFormNotes("");
+    setIsModalOpen(true);
+  };
+
+  const handleOpenEditModal = (doc: Doctor) => {
+    setEditingDoctorId(doc.id);
+    setFormName(doc.name);
+    setFormSpec(doc.specialization || availableSpecializations[0] || "");
+    setFormPhone(doc.phone);
+    setFormWorkplaces(
+      doc.workplaces.length > 0
+        ? doc.workplaces.map((w) => ({ name: w.name, days: [...w.days] }))
+        : [{ name: "", days: [] }]
+    );
+    setFormNotes(doc.notes || "");
+    setIsModalOpen(true);
+  };
+
   const handleAddWorkplace = () => {
-    setFormWorkplaces([...formWorkplaces, { name: "", days: ["Sa", "Mo"] }]);
+    setFormWorkplaces([...formWorkplaces, { name: "", days: [] }]);
   };
 
   const handleRemoveWorkplace = (index: number) => {
@@ -317,20 +296,7 @@ export default function DoctorsPage() {
     e.preventDefault();
     if (!formName.trim()) return;
 
-    // generate initials
-    const words = formName.replace("Dr.", "").trim().split(" ");
-    let inits = "DR";
-    if (words.length >= 2) {
-      inits = (words[0][0] + words[1][0]).toUpperCase();
-    } else if (words.length === 1 && words[0].length >= 2) {
-      inits = words[0].slice(0, 2).toUpperCase();
-    }
-
     const cleanWorkplaces = formWorkplaces.filter((w) => w.name.trim() !== "");
-    const finalWorkplaces =
-      cleanWorkplaces.length > 0
-        ? cleanWorkplaces
-        : [{ name: "Private Clinic", days: ["Sa", "Mo"] }];
 
     const doctorName = formName.startsWith("Dr.") ? formName : `Dr. ${formName}`;
     const specId = resolveLookupId(
@@ -347,7 +313,7 @@ export default function DoctorsPage() {
       .filter((x): x is { center_id: number; days: string[] } => x !== null);
 
     const existingNotes = formNotes.trim();
-    let savedId = "";
+    let savedId = editingDoctorId || "";
 
     const { hasPendingVoice, transcriptionId, resolveTargetId, rejectTarget } =
       consumePendingForSave(
@@ -392,34 +358,36 @@ export default function DoctorsPage() {
       existingNotes || (hasPendingVoice ? "Transcribing voice note..." : "");
 
     try {
-      const res = await doctorsService.create(apiPayload);
-      savedId = String(res.data?.id ?? "");
-      resolveTargetId(savedId);
-      const created = res.data
-        ? {
+      if (editingDoctorId) {
+        const res = await doctorsService.update(editingDoctorId, apiPayload);
+        resolveTargetId(editingDoctorId);
+        if (res.data) {
+          const updated = {
             ...mapDoctorFromApi(res.data as Record<string, unknown>),
             notes: String(res.data.notes ?? initialDisplayNotes),
-          }
-        : {
-            id: savedId,
-            name: doctorName,
-            initials: inits,
-            location: derivedGovernorates || "Cairo",
-            governorate: derivedGovernorates
-              ? derivedGovernorates.split(" · ")[0]
-              : "Cairo",
-            specialization: formSpec,
-            phone: formPhone,
-            workplaces: finalWorkplaces,
-            notes: initialDisplayNotes,
           };
-      setDoctors([created, ...doctors]);
+          setDoctors((prev) => prev.map((d) => (d.id === editingDoctorId ? updated : d)));
+        }
+        emitToast("success", "Doctor updated.");
+      } else {
+        const res = await doctorsService.create(apiPayload);
+        savedId = String(res.data?.id ?? "");
+        resolveTargetId(savedId);
+        if (res.data) {
+          const created = {
+            ...mapDoctorFromApi(res.data as Record<string, unknown>),
+            notes: String(res.data.notes ?? initialDisplayNotes),
+          };
+          setDoctors([created, ...doctors]);
+        }
+        emitToast("success", "Doctor saved.");
+      }
       setIsModalOpen(false);
+      setEditingDoctorId(null);
       setFormName("");
       setFormPhone("");
       setFormNotes("");
       setFormWorkplaces([{ name: "", days: [] }]);
-      emitToast("success", "Doctor saved.");
     } catch (err) {
       savedId = "";
       rejectTarget();
@@ -471,7 +439,7 @@ export default function DoctorsPage() {
           <button
             type="button"
             className={styles.addBtn}
-            onClick={() => setIsModalOpen(true)}
+            onClick={handleOpenAddModal}
           >
             <FontAwesomeIcon icon={faPlus} />
             <span>Add Doctor</span>
@@ -505,11 +473,11 @@ export default function DoctorsPage() {
               onChange={(e) => setSelectedGov(e.target.value)}
             >
               <option value="all">All governorates</option>
-              <option value="Cairo">Cairo</option>
-              <option value="Giza">Giza</option>
-              <option value="Alexandria">Alexandria</option>
-              <option value="Gharbia">Gharbia</option>
-              <option value="Dakahlia">Dakahlia</option>
+              {availableGovernorates.map((g) => (
+                <option key={g} value={g}>
+                  {g}
+                </option>
+              ))}
             </select>
             <FontAwesomeIcon
               icon={faChevronDown}
@@ -652,6 +620,7 @@ export default function DoctorsPage() {
                       type="button"
                       className={styles.actionBtn}
                       title="Edit Doctor"
+                      onClick={() => handleOpenEditModal(doc)}
                     >
                       <FontAwesomeIcon icon={faPen} />
                     </button>
@@ -684,7 +653,9 @@ export default function DoctorsPage() {
             {/* Modal Header */}
             <div className={styles.modalHeader}>
               <div>
-                <h2 className={styles.modalTitle}>Add Doctor</h2>
+                <h2 className={styles.modalTitle}>
+                  {editingDoctorId ? "Edit Doctor" : "Add Doctor"}
+                </h2>
                 <p className={styles.modalSubtitle}>
                   Register a doctor and assign every workplace they practice at,
                   with visiting days.
@@ -779,12 +750,18 @@ export default function DoctorsPage() {
                 </div>
 
                 <div className={styles.workplaceFormList}>
+                  <datalist id="doctors-centers-datalist">
+                    {centerRecords.map((c) => (
+                      <option key={String(c.id)} value={String(c.name ?? "")} />
+                    ))}
+                  </datalist>
                   {formWorkplaces.map((wp, idx) => (
                     <div key={idx} className={styles.workplaceFormItem}>
                       <div className={styles.workplaceInputRow}>
                         <input
                           type="text"
-                          placeholder="e.g. Magrabi Eye Center — Heliopolis"
+                          list="doctors-centers-datalist"
+                          placeholder="Select or type center name"
                           className={styles.input}
                           style={{ flex: 1 }}
                           value={wp.name}
