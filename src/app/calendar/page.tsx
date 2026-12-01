@@ -140,7 +140,7 @@ const timeSlots = [
 ];
 
 export default function CalendarPage() {
-  const { consumePendingForSave } = useVoice();
+  const { consumePendingForSave, resumePendingForTargetType } = useVoice();
   const [tasks, setTasks] = useState<CalendarTask[]>([]);
   const [selectedStatus, setSelectedStatus] = useState("all");
   const [searchTerm, setSearchTerm] = useState("");
@@ -166,6 +166,32 @@ export default function CalendarPage() {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    return resumePendingForTargetType(
+      "task",
+      (targetId) => {
+        setTasks((prev) =>
+          prev.map((t) =>
+            t.id === targetId ? { ...t, title: "Transcribing voice note..." } : t
+          )
+        );
+      },
+      async (targetId, transcript) => {
+        try {
+          const latest = await tasksService.get(targetId);
+          const freshText = String(latest.data?.note ?? "").trim() || transcript;
+          setTasks((prev) =>
+            prev.map((t) => (t.id === targetId ? { ...t, title: freshText } : t))
+          );
+        } catch {
+          setTasks((prev) =>
+            prev.map((t) => (t.id === targetId ? { ...t, title: transcript } : t))
+          );
+        }
+      }
+    );
+  }, [resumePendingForTargetType]);
 
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -283,31 +309,33 @@ export default function CalendarPage() {
     const existingNote = formNote.trim();
     let savedId = editingTaskId || "";
 
-    const { hasPendingVoice, transcriptionId } = consumePendingForSave(
-      "tasks.note",
-      async (transcript, tid) => {
-        if (!savedId) return;
-        const merged = existingNote ? `${existingNote} ${transcript}` : transcript;
-        await syncVoiceTranscriptToSavedRecord({
-          recordId: savedId,
-          transcript: merged,
-          transcriptionId: tid,
-          fetchRecord: (id) => tasksService.get(id),
-          extractText: (data) => String(data.note ?? ""),
-          updateRecord: (id, finalText, voiceId) =>
-            tasksService.update(id, {
-              ...payload,
-              note: finalText,
-              ...(voiceId ? { voice_transcription_id: voiceId } : {}),
-            }),
-          applyLocalUpdate: (id, finalText) => {
-            setTasks((prev) =>
-              prev.map((t) => (t.id === id ? { ...t, title: finalText } : t))
-            );
-          },
-        });
-      }
-    );
+    const { hasPendingVoice, transcriptionId, resolveTargetId, rejectTarget } =
+      consumePendingForSave(
+        "tasks.note",
+        async (transcript, tid) => {
+          if (!savedId) return;
+          const merged = existingNote ? `${existingNote} ${transcript}` : transcript;
+          await syncVoiceTranscriptToSavedRecord({
+            recordId: savedId,
+            transcript: merged,
+            transcriptionId: tid,
+            fetchRecord: (id) => tasksService.get(id),
+            extractText: (data) => String(data.note ?? ""),
+            updateRecord: (id, finalText, voiceId) =>
+              tasksService.update(id, {
+                ...payload,
+                note: finalText,
+                ...(voiceId ? { voice_transcription_id: voiceId } : {}),
+              }),
+            applyLocalUpdate: (id, finalText) => {
+              setTasks((prev) =>
+                prev.map((t) => (t.id === id ? { ...t, title: finalText } : t))
+              );
+            },
+          });
+        },
+        { targetType: "task", targetField: "note" }
+      );
 
     if (!existingNote && !hasPendingVoice) return;
 
@@ -327,6 +355,7 @@ export default function CalendarPage() {
     try {
       if (editingTaskId) {
         await tasksService.update(editingTaskId, payload);
+        resolveTargetId(editingTaskId);
         setTasks((prev) =>
           prev.map((t) =>
             t.id === editingTaskId
@@ -349,6 +378,7 @@ export default function CalendarPage() {
       } else {
         const res = await tasksService.create(payload);
         savedId = String(res.data?.id ?? "");
+        resolveTargetId(savedId);
         const newTask: CalendarTask = {
           id: savedId,
           dayIndex: dayIdx,
@@ -368,6 +398,7 @@ export default function CalendarPage() {
       setIsModalOpen(false);
     } catch (err) {
       savedId = "";
+      rejectTarget();
       emitToast(
         "error",
         err instanceof ApiRequestError ? err.message : "Failed to save task."

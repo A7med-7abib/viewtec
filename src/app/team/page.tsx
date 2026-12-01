@@ -136,7 +136,7 @@ const AVATAR_COLORS = ["#059669", "#475569", "#be123c", "#7c3aed", "#d97706", "#
 
 export default function TeamPage() {
   const { lookups } = useAuth();
-  const { consumePendingForSave } = useVoice();
+  const { consumePendingForSave, resumePendingForTargetType } = useVoice();
   const [engineers, setEngineers] = useState<Engineer[]>([]);
   const { exporting, startExport } = useAsyncExport();
   const [searchTerm, setSearchTerm] = useState("");
@@ -165,6 +165,34 @@ export default function TeamPage() {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    return resumePendingForTargetType(
+      "user",
+      (targetId) => {
+        setEngineers((prev) =>
+          prev.map((eng) =>
+            eng.id === targetId && !eng.notes
+              ? { ...eng, notes: "Transcribing voice note..." }
+              : eng
+          )
+        );
+      },
+      async (targetId, transcript) => {
+        try {
+          const latest = await adminUsersService.get(targetId);
+          const freshText = String(latest.data?.notes ?? "").trim() || transcript;
+          setEngineers((prev) =>
+            prev.map((eng) => (eng.id === targetId ? { ...eng, notes: freshText } : eng))
+          );
+        } catch {
+          setEngineers((prev) =>
+            prev.map((eng) => (eng.id === targetId ? { ...eng, notes: transcript } : eng))
+          );
+        }
+      }
+    );
+  }, [resumePendingForTargetType]);
 
   // Modal State for Add & Edit
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -294,31 +322,33 @@ export default function TeamPage() {
     const existingNotes = formNotes.trim();
     let savedId = editingId || "";
 
-    const { hasPendingVoice, transcriptionId } = consumePendingForSave(
-      "users.notes",
-      async (transcript, tid) => {
-        if (!savedId) return;
-        const merged = existingNotes ? `${existingNotes}\n${transcript}` : transcript;
-        await syncVoiceTranscriptToSavedRecord({
-          recordId: savedId,
-          transcript: merged,
-          transcriptionId: tid,
-          fetchRecord: (id) => adminUsersService.get(id),
-          extractText: (data) => String(data.notes ?? ""),
-          updateRecord: (id, finalText, voiceId) =>
-            adminUsersService.update(id, {
-              ...updatePayload,
-              notes: finalText,
-              ...(voiceId ? { voice_transcription_id: voiceId } : {}),
-            }),
-          applyLocalUpdate: (id, finalText) => {
-            setEngineers((prev) =>
-              prev.map((eng) => (eng.id === id ? { ...eng, notes: finalText } : eng))
-            );
-          },
-        });
-      }
-    );
+    const { hasPendingVoice, transcriptionId, resolveTargetId, rejectTarget } =
+      consumePendingForSave(
+        "users.notes",
+        async (transcript, tid) => {
+          if (!savedId) return;
+          const merged = existingNotes ? `${existingNotes}\n${transcript}` : transcript;
+          await syncVoiceTranscriptToSavedRecord({
+            recordId: savedId,
+            transcript: merged,
+            transcriptionId: tid,
+            fetchRecord: (id) => adminUsersService.get(id),
+            extractText: (data) => String(data.notes ?? ""),
+            updateRecord: (id, finalText, voiceId) =>
+              adminUsersService.update(id, {
+                ...updatePayload,
+                notes: finalText,
+                ...(voiceId ? { voice_transcription_id: voiceId } : {}),
+              }),
+            applyLocalUpdate: (id, finalText) => {
+              setEngineers((prev) =>
+                prev.map((eng) => (eng.id === id ? { ...eng, notes: finalText } : eng))
+              );
+            },
+          });
+        },
+        { targetType: "user", targetField: "notes" }
+      );
 
     const initialDisplayNotes =
       existingNotes || (hasPendingVoice ? "Transcribing voice note..." : "");
@@ -348,6 +378,7 @@ export default function TeamPage() {
     try {
       if (editingId) {
         await adminUsersService.update(editingId, updatePayload);
+        resolveTargetId(editingId);
         setEngineers((prev) =>
           prev.map((eng) =>
             eng.id === editingId
@@ -369,6 +400,7 @@ export default function TeamPage() {
       } else {
         const res = await adminUsersService.create(createPayload);
         savedId = String(res.data?.id ?? "");
+        resolveTargetId(savedId);
         const newEng: Engineer = {
           id: savedId,
           name: formName.trim(),
@@ -389,6 +421,7 @@ export default function TeamPage() {
       setIsModalOpen(false);
     } catch (err) {
       savedId = "";
+      rejectTarget();
       emitToast(
         "error",
         err instanceof ApiRequestError ? err.message : "Failed to save engineer."

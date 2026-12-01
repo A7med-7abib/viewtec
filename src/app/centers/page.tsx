@@ -216,7 +216,7 @@ const positionOptions = [
 
 export default function CentersPage() {
   const { lookups } = useAuth();
-  const { consumePendingForSave } = useVoice();
+  const { consumePendingForSave, resumePendingForTargetType } = useVoice();
   const [centers, setCenters] = useState<Center[]>([]);
   const { exporting, startExport } = useAsyncExport();
   const [searchTerm, setSearchTerm] = useState("");
@@ -243,6 +243,34 @@ export default function CentersPage() {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    return resumePendingForTargetType(
+      "center",
+      (targetId) => {
+        setCenters((prev) =>
+          prev.map((c) =>
+            c.id === targetId && !c.notes
+              ? { ...c, notes: "Transcribing voice note..." }
+              : c
+          )
+        );
+      },
+      async (targetId, transcript) => {
+        try {
+          const latest = await centersService.get(targetId);
+          const freshText = String(latest.data?.notes ?? "").trim() || transcript;
+          setCenters((prev) =>
+            prev.map((c) => (c.id === targetId ? { ...c, notes: freshText } : c))
+          );
+        } catch {
+          setCenters((prev) =>
+            prev.map((c) => (c.id === targetId ? { ...c, notes: transcript } : c))
+          );
+        }
+      }
+    );
+  }, [resumePendingForTargetType]);
 
   // View Details Drawer State
   const [viewingCenter, setViewingCenter] = useState<Center | null>(null);
@@ -407,34 +435,36 @@ export default function CentersPage() {
     const existingNotes = formNotes.trim();
     let savedId = editingCenterId || "";
 
-    const { hasPendingVoice, transcriptionId } = consumePendingForSave(
-      "centers.notes",
-      async (transcript, tid) => {
-        if (!savedId) return;
-        const mergedNotes = existingNotes ? `${existingNotes}\n${transcript}` : transcript;
-        await syncVoiceTranscriptToSavedRecord({
-          recordId: savedId,
-          transcript: mergedNotes,
-          transcriptionId: tid,
-          fetchRecord: (id) => centersService.get(id),
-          extractText: (data) => String(data.notes ?? ""),
-          updateRecord: (id, finalText, voiceId) =>
-            centersService.update(id, {
-              ...payload,
-              notes: finalText,
-              ...(voiceId ? { voice_transcription_id: voiceId } : {}),
-            }),
-          applyLocalUpdate: (id, finalText) => {
-            setCenters((prev) =>
-              prev.map((c) => (c.id === id ? { ...c, notes: finalText } : c))
-            );
-            setViewingCenter((prev) =>
-              prev && prev.id === id ? { ...prev, notes: finalText } : prev
-            );
-          },
-        });
-      }
-    );
+    const { hasPendingVoice, transcriptionId, resolveTargetId, rejectTarget } =
+      consumePendingForSave(
+        "centers.notes",
+        async (transcript, tid) => {
+          if (!savedId) return;
+          const mergedNotes = existingNotes ? `${existingNotes}\n${transcript}` : transcript;
+          await syncVoiceTranscriptToSavedRecord({
+            recordId: savedId,
+            transcript: mergedNotes,
+            transcriptionId: tid,
+            fetchRecord: (id) => centersService.get(id),
+            extractText: (data) => String(data.notes ?? ""),
+            updateRecord: (id, finalText, voiceId) =>
+              centersService.update(id, {
+                ...payload,
+                notes: finalText,
+                ...(voiceId ? { voice_transcription_id: voiceId } : {}),
+              }),
+            applyLocalUpdate: (id, finalText) => {
+              setCenters((prev) =>
+                prev.map((c) => (c.id === id ? { ...c, notes: finalText } : c))
+              );
+              setViewingCenter((prev) =>
+                prev && prev.id === id ? { ...prev, notes: finalText } : prev
+              );
+            },
+          });
+        },
+        { targetType: "center", targetField: "notes" }
+      );
 
     const payload = {
       name: formName.trim(),
@@ -453,6 +483,7 @@ export default function CentersPage() {
     try {
       if (editingCenterId) {
         await centersService.update(editingCenterId, payload);
+        resolveTargetId(editingCenterId);
         setCenters((prev) =>
           prev.map((c) => {
             if (c.id === editingCenterId) {
@@ -485,6 +516,7 @@ export default function CentersPage() {
       } else {
         const res = await centersService.create(payload);
         savedId = String(res.data?.id ?? "");
+        resolveTargetId(savedId);
         const newCenter: Center = {
           id: savedId,
           name: formName,
@@ -509,6 +541,7 @@ export default function CentersPage() {
       setIsModalOpen(false);
     } catch (err) {
       savedId = "";
+      rejectTarget();
       emitToast(
         "error",
         err instanceof ApiRequestError ? err.message : "Failed to save center."

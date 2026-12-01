@@ -81,8 +81,24 @@ export interface AsyncJobCreated {
   status: "queued" | "pending" | "processing" | "completed" | "failed";
 }
 
+export type VoiceTargetType =
+  | "visit"
+  | "demo"
+  | "doctor"
+  | "center"
+  | "task"
+  | "trip"
+  | "product"
+  | "conference"
+  | "user"
+  | "opportunity"
+  | "opportunity_event";
+
 export interface VoiceTranscriptionResult {
   id: string;
+  target_type?: VoiceTargetType | string | null;
+  target_id?: number | null;
+  target_field?: string | null;
   status: "queued" | "processing" | "completed" | "failed";
   transcript?: string | null;
   error?: string | null;

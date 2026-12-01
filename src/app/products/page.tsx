@@ -185,7 +185,7 @@ const BANNER_COLORS = [
 
 export default function ProductsPage() {
   const { lookups } = useAuth();
-  const { consumePendingForSave } = useVoice();
+  const { consumePendingForSave, resumePendingForTargetType } = useVoice();
   const [products, setProducts] = useState<ProductItem[]>([]);
   const [selectedImageFile, setSelectedImageFile] = useState<File | null>(null);
 
@@ -209,6 +209,35 @@ export default function ProductsPage() {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    return resumePendingForTargetType(
+      "product",
+      (targetId) => {
+        setProducts((prev) =>
+          prev.map((p) =>
+            p.id === targetId && !p.description
+              ? { ...p, description: "Transcribing voice note..." }
+              : p
+          )
+        );
+      },
+      async (targetId, transcript) => {
+        try {
+          const latest = await productsService.get(targetId);
+          const freshText =
+            String(latest.data?.description ?? "").trim() || transcript;
+          setProducts((prev) =>
+            prev.map((p) => (p.id === targetId ? { ...p, description: freshText } : p))
+          );
+        } catch {
+          setProducts((prev) =>
+            prev.map((p) => (p.id === targetId ? { ...p, description: transcript } : p))
+          );
+        }
+      }
+    );
+  }, [resumePendingForTargetType]);
 
   // Filters
   const [searchQuery, setSearchQuery] = useState("");
@@ -340,31 +369,33 @@ export default function ProductsPage() {
     const existingDesc = formDescription.trim();
     let savedId = editingProductId || "";
 
-    const { hasPendingVoice, transcriptionId } = consumePendingForSave(
-      "products.description",
-      async (transcript, tid) => {
-        if (!savedId) return;
-        const merged = existingDesc ? `${existingDesc} ${transcript}` : transcript;
-        await syncVoiceTranscriptToSavedRecord({
-          recordId: savedId,
-          transcript: merged,
-          transcriptionId: tid,
-          fetchRecord: (id) => productsService.get(id),
-          extractText: (data) => String(data.description ?? ""),
-          updateRecord: (id, finalText, voiceId) =>
-            productsService.update(id, {
-              ...apiPayload,
-              description: finalText,
-              ...(voiceId ? { voice_transcription_id: voiceId } : {}),
-            }),
-          applyLocalUpdate: (id, finalText) => {
-            setProducts((prev) =>
-              prev.map((p) => (p.id === id ? { ...p, description: finalText } : p))
-            );
-          },
-        });
-      }
-    );
+    const { hasPendingVoice, transcriptionId, resolveTargetId, rejectTarget } =
+      consumePendingForSave(
+        "products.description",
+        async (transcript, tid) => {
+          if (!savedId) return;
+          const merged = existingDesc ? `${existingDesc} ${transcript}` : transcript;
+          await syncVoiceTranscriptToSavedRecord({
+            recordId: savedId,
+            transcript: merged,
+            transcriptionId: tid,
+            fetchRecord: (id) => productsService.get(id),
+            extractText: (data) => String(data.description ?? ""),
+            updateRecord: (id, finalText, voiceId) =>
+              productsService.update(id, {
+                ...apiPayload,
+                description: finalText,
+                ...(voiceId ? { voice_transcription_id: voiceId } : {}),
+              }),
+            applyLocalUpdate: (id, finalText) => {
+              setProducts((prev) =>
+                prev.map((p) => (p.id === id ? { ...p, description: finalText } : p))
+              );
+            },
+          });
+        },
+        { targetType: "product", targetField: "description" }
+      );
 
     const apiPayload = {
       name: formName.trim(),
@@ -386,9 +417,11 @@ export default function ProductsPage() {
 
       if (editingProductId) {
         await productsService.update(editingProductId, apiPayload);
+        resolveTargetId(editingProductId);
       } else {
         const res = await productsService.create(apiPayload);
         savedId = String(res.data?.id ?? "");
+        resolveTargetId(savedId);
       }
 
       if (selectedImageFile && savedId) {
@@ -427,6 +460,7 @@ export default function ProductsPage() {
       setIsModalOpen(false);
     } catch (err) {
       savedId = "";
+      rejectTarget();
       emitToast(
         "error",
         err instanceof ApiRequestError ? err.message : "Failed to save product."

@@ -121,7 +121,7 @@ const monthList = ["October 2026", "September 2026", "August 2026"];
 
 export default function VisitsPage() {
   const { lookups } = useAuth();
-  const { consumePendingForSave } = useVoice();
+  const { consumePendingForSave, resumePendingForTargetType } = useVoice();
   const [visits, setVisits] = useState<VisitItem[]>([]);
   const [centerRecords, setCenterRecords] = useState<Array<Record<string, unknown>>>([]);
   const [searchTerm, setSearchTerm] = useState("");
@@ -167,6 +167,34 @@ export default function VisitsPage() {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    return resumePendingForTargetType(
+      "visit",
+      (targetId) => {
+        setVisits((prev) =>
+          prev.map((v) =>
+            v.id === targetId && !v.notes
+              ? { ...v, notes: "Transcribing voice note..." }
+              : v
+          )
+        );
+      },
+      async (targetId, transcript) => {
+        try {
+          const latest = await visitsService.get(targetId);
+          const freshText = String(latest.data?.notes ?? "").trim() || transcript;
+          setVisits((prev) =>
+            prev.map((v) => (v.id === targetId ? { ...v, notes: freshText } : v))
+          );
+        } catch {
+          setVisits((prev) =>
+            prev.map((v) => (v.id === targetId ? { ...v, notes: transcript } : v))
+          );
+        }
+      }
+    );
+  }, [resumePendingForTargetType]);
 
   const handleOpenAddModal = () => {
     setEditingVisitId(null);
@@ -246,32 +274,34 @@ export default function VisitsPage() {
     const existingNotes = formNotes.trim();
     let savedId = editingVisitId || "";
 
-    const { hasPendingVoice, transcriptionId } = consumePendingForSave(
-      "visits.notes",
-      async (transcript, tid) => {
-        if (!savedId) return;
-        const mergedNotes = existingNotes ? `${existingNotes}\n${transcript}` : transcript;
-        await syncVoiceTranscriptToSavedRecord({
-          recordId: savedId,
-          transcript: mergedNotes,
-          transcriptionId: tid,
-          fetchRecord: (id) => visitsService.get(id),
-          extractText: (data) => String(data.notes ?? ""),
-          updateRecord: (id, finalText, voiceId) =>
-            visitsService.update(id, {
-              ...basePayload,
-              notes: finalText,
-              notes_source: "voice",
-              ...(voiceId ? { voice_transcription_id: voiceId } : {}),
-            }),
-          applyLocalUpdate: (id, finalText) => {
-            setVisits((prev) =>
-              prev.map((v) => (v.id === id ? { ...v, notes: finalText } : v))
-            );
-          },
-        });
-      }
-    );
+    const { hasPendingVoice, transcriptionId, resolveTargetId, rejectTarget } =
+      consumePendingForSave(
+        "visits.notes",
+        async (transcript, tid) => {
+          if (!savedId) return;
+          const mergedNotes = existingNotes ? `${existingNotes}\n${transcript}` : transcript;
+          await syncVoiceTranscriptToSavedRecord({
+            recordId: savedId,
+            transcript: mergedNotes,
+            transcriptionId: tid,
+            fetchRecord: (id) => visitsService.get(id),
+            extractText: (data) => String(data.notes ?? ""),
+            updateRecord: (id, finalText, voiceId) =>
+              visitsService.update(id, {
+                ...basePayload,
+                notes: finalText,
+                notes_source: "voice",
+                ...(voiceId ? { voice_transcription_id: voiceId } : {}),
+              }),
+            applyLocalUpdate: (id, finalText) => {
+              setVisits((prev) =>
+                prev.map((v) => (v.id === id ? { ...v, notes: finalText } : v))
+              );
+            },
+          });
+        },
+        { targetType: "visit", targetField: "notes" }
+      );
 
     const basePayload = {
       center_id: centerId,
@@ -290,6 +320,7 @@ export default function VisitsPage() {
     try {
       if (editingVisitId) {
         await visitsService.update(editingVisitId, basePayload);
+        resolveTargetId(editingVisitId);
         setVisits((prev) =>
           prev.map((v) =>
             v.id === editingVisitId
@@ -313,6 +344,7 @@ export default function VisitsPage() {
       } else {
         const res = await visitsService.create(basePayload);
         savedId = String(res.data?.id ?? "");
+        resolveTargetId(savedId);
         const newVisit: VisitItem = {
           id: savedId,
           date: formatDateStr(formDate),
@@ -333,6 +365,7 @@ export default function VisitsPage() {
       setIsModalOpen(false);
     } catch (err) {
       savedId = "";
+      rejectTarget();
       emitToast(
         "error",
         err instanceof ApiRequestError ? err.message : "Failed to save visit."

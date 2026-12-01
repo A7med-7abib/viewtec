@@ -10,6 +10,7 @@ import React, {
 } from "react";
 import { ApiRequestError, emitToast, voiceService } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
+import type { VoiceTargetType } from "@/types/api";
 
 export type VoiceJobStatus =
   | "idle"
@@ -61,6 +62,17 @@ export type TranscriptCallback = (
   transcriptionId: string | null
 ) => void | Promise<void>;
 
+interface TargetMeta {
+  targetType: VoiceTargetType;
+  targetField?: string;
+}
+
+interface ResolvedTarget {
+  targetType: VoiceTargetType;
+  targetId: number;
+  targetField?: string;
+}
+
 interface ActiveSession {
   key: string;
   recorder: MediaRecorder | null;
@@ -72,6 +84,14 @@ interface ActiveSession {
   apiContext: string;
   liveCallbacks: Set<TranscriptCallback>;
   postSaveCallbacks: Set<TranscriptCallback>;
+  saveTargetPromise: Promise<ResolvedTarget | null> | null;
+}
+
+interface ConsumePendingResult {
+  hasPendingVoice: boolean;
+  transcriptionId: string | null;
+  resolveTargetId: (savedId: string | number) => void;
+  rejectTarget: () => void;
 }
 
 interface VoiceContextValue {
@@ -88,11 +108,18 @@ interface VoiceContextValue {
   ) => () => void;
   consumePendingForSave: (
     fieldKey: string,
-    onCompletedAfterSave: TranscriptCallback
-  ) => {
-    hasPendingVoice: boolean;
-    transcriptionId: string | null;
-  };
+    onCompletedAfterSave: TranscriptCallback,
+    targetMeta?: TargetMeta
+  ) => ConsumePendingResult;
+  resumePendingForTargetType: (
+    targetType: VoiceTargetType,
+    onPendingFound: (targetId: string) => void,
+    onTargetCompleted: (
+      targetId: string,
+      transcript: string,
+      transcriptionId: string
+    ) => void | Promise<void>
+  ) => () => void;
   clearFieldState: (fieldKey: string) => void;
 }
 
@@ -141,6 +168,7 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
           apiContext: apiContext ?? fieldKey,
           liveCallbacks: new Set(),
           postSaveCallbacks: new Set(),
+          saveTargetPromise: null,
         };
         sessionsRef.current.set(fieldKey, s);
       } else if (apiContext) {
@@ -271,6 +299,7 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
 
       const session = getOrCreateSession(fieldKey, apiContext);
       session.liveCallbacks.add(onTranscript);
+      session.saveTargetPromise = null;
       if (session.pollTimer) {
         clearTimeout(session.pollTimer);
         session.pollTimer = null;
@@ -339,6 +368,12 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
             });
           }
 
+          // If user clicked Save while still recording, wait for POST/PUT to return
+          // the saved target_id so POST /voice/transcriptions links them atomically.
+          const resolvedTarget = session.saveTargetPromise
+            ? await session.saveTargetPromise
+            : null;
+
           try {
             const ext = resolveExtension(actualMime);
             const res = await voiceService.transcribe({
@@ -347,6 +382,13 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
               context: session.apiContext,
               language: localeRef.current === "ar" ? "ar" : "en",
               duration_ms: durationMs,
+              ...(resolvedTarget
+                ? {
+                    target_type: resolvedTarget.targetType,
+                    target_id: resolvedTarget.targetId,
+                    target_field: resolvedTarget.targetField,
+                  }
+                : {}),
             });
 
             const created = res.data;
@@ -440,12 +482,20 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
   );
 
   const consumePendingForSave = useCallback(
-    (fieldKey: string, onCompletedAfterSave: TranscriptCallback) => {
+    (
+      fieldKey: string,
+      onCompletedAfterSave: TranscriptCallback,
+      targetMeta?: TargetMeta
+    ): ConsumePendingResult => {
+      const noop = {
+        resolveTargetId: () => {},
+        rejectTarget: () => {},
+      };
       const st = statesRef.current[fieldKey];
       const session = sessionsRef.current.get(fieldKey);
 
       if (!st || !session) {
-        return { hasPendingVoice: false, transcriptionId: null };
+        return { hasPendingVoice: false, transcriptionId: null, ...noop };
       }
 
       const isPending =
@@ -456,13 +506,20 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
 
       if (!isPending) {
         const tid = st.status === "completed" ? st.transcriptionId : null;
-        return { hasPendingVoice: false, transcriptionId: tid };
+        return { hasPendingVoice: false, transcriptionId: tid, ...noop };
       }
 
       const wasRecording = st.status === "recording";
       const detachedKey = `${fieldKey}::saved::${Date.now()}-${Math.random()
         .toString(36)
         .slice(2, 6)}`;
+
+      let resolveTargetFn: (val: ResolvedTarget | null) => void = () => {};
+      if (wasRecording && targetMeta) {
+        session.saveTargetPromise = new Promise<ResolvedTarget | null>((resolve) => {
+          resolveTargetFn = resolve;
+        });
+      }
 
       sessionsRef.current.delete(fieldKey);
       session.key = detachedKey;
@@ -490,6 +547,95 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
       return {
         hasPendingVoice: true,
         transcriptionId: st.transcriptionId,
+        resolveTargetId: (savedId: string | number) => {
+          const numericId = Number(savedId);
+          if (targetMeta && numericId > 0) {
+            resolveTargetFn({
+              targetType: targetMeta.targetType,
+              targetId: numericId,
+              targetField: targetMeta.targetField ?? "notes",
+            });
+          } else {
+            resolveTargetFn(null);
+          }
+        },
+        rejectTarget: () => {
+          resolveTargetFn(null);
+        },
+      };
+    },
+    []
+  );
+
+  const resumePendingForTargetType = useCallback(
+    (
+      targetType: VoiceTargetType,
+      onPendingFound: (targetId: string) => void,
+      onTargetCompleted: (
+        targetId: string,
+        transcript: string,
+        transcriptionId: string
+      ) => void | Promise<void>
+    ) => {
+      let active = true;
+      const timers: Array<ReturnType<typeof setTimeout>> = [];
+
+      const pollSingle = (ulid: string, targetId: string) => {
+        const check = async () => {
+          if (!active) return;
+          try {
+            const res = await voiceService.getStatus(ulid);
+            const job = res.data;
+            if (!active) return;
+
+            if (job.status === "completed") {
+              const text = (job.transcript ?? "").trim();
+              if (text) {
+                await onTargetCompleted(targetId, text, ulid);
+                emitToast("success", "Voice note transcribed.");
+              }
+              return;
+            }
+            if (job.status === "failed") {
+              emitToast("error", job.error || "Voice transcription failed.");
+              return;
+            }
+            const t = setTimeout(() => void check(), 2500);
+            timers.push(t);
+          } catch {
+            // Stop silently on unmount or auth error
+          }
+        };
+        const t = setTimeout(() => void check(), 2000);
+        timers.push(t);
+      };
+
+      Promise.all([
+        voiceService.list({ target_type: targetType, status: "queued", per_page: 25 }),
+        voiceService.list({
+          target_type: targetType,
+          status: "processing",
+          per_page: 25,
+        }),
+      ])
+        .then(([qRes, pRes]) => {
+          if (!active) return;
+          const jobs = [...(qRes.data ?? []), ...(pRes.data ?? [])];
+          for (const job of jobs) {
+            if (job.target_id) {
+              const tid = String(job.target_id);
+              onPendingFound(tid);
+              pollSingle(job.id, tid);
+            }
+          }
+        })
+        .catch(() => {
+          // Non-fatal if endpoint unavailable
+        });
+
+      return () => {
+        active = false;
+        timers.forEach((t) => clearTimeout(t));
       };
     },
     []
@@ -535,6 +681,7 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
         stopRecording,
         registerLiveCallback,
         consumePendingForSave,
+        resumePendingForTargetType,
         clearFieldState,
       }}
     >

@@ -214,7 +214,7 @@ const INITIAL_CONFERENCES: ConferenceItem[] = [
 ];
 
 export default function EventsPage() {
-  const { consumePendingForSave } = useVoice();
+  const { consumePendingForSave, resumePendingForTargetType } = useVoice();
   const [conferences, setConferences] = useState<ConferenceItem[]>([]);
 
   useEffect(() => {
@@ -239,6 +239,34 @@ export default function EventsPage() {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    return resumePendingForTargetType(
+      "conference",
+      (targetId) => {
+        setConferences((prev) =>
+          prev.map((c) =>
+            c.id === targetId && !c.notes
+              ? { ...c, notes: "Transcribing voice note..." }
+              : c
+          )
+        );
+      },
+      async (targetId, transcript) => {
+        try {
+          const latest = await conferencesService.get(targetId);
+          const freshText = String(latest.data?.notes ?? "").trim() || transcript;
+          setConferences((prev) =>
+            prev.map((c) => (c.id === targetId ? { ...c, notes: freshText } : c))
+          );
+        } catch {
+          setConferences((prev) =>
+            prev.map((c) => (c.id === targetId ? { ...c, notes: transcript } : c))
+          );
+        }
+      }
+    );
+  }, [resumePendingForTargetType]);
 
   // Filters state
   const [searchQuery, setSearchQuery] = useState("");
@@ -391,31 +419,33 @@ export default function EventsPage() {
     const existingNotes = formGeneralNotes.trim();
     let savedId = "";
 
-    const { hasPendingVoice, transcriptionId } = consumePendingForSave(
-      "conferences.notes",
-      async (transcript, tid) => {
-        if (!savedId) return;
-        const merged = existingNotes ? `${existingNotes}\n${transcript}` : transcript;
-        await syncVoiceTranscriptToSavedRecord({
-          recordId: savedId,
-          transcript: merged,
-          transcriptionId: tid,
-          fetchRecord: (id) => conferencesService.get(id),
-          extractText: (data) => String(data.notes ?? ""),
-          updateRecord: (id, finalText, voiceId) =>
-            conferencesService.update(id, {
-              ...payload,
-              notes: finalText,
-              ...(voiceId ? { voice_transcription_id: voiceId } : {}),
-            }),
-          applyLocalUpdate: (id, finalText) => {
-            setConferences((prev) =>
-              prev.map((c) => (c.id === id ? { ...c, notes: finalText } : c))
-            );
-          },
-        });
-      }
-    );
+    const { hasPendingVoice, transcriptionId, resolveTargetId, rejectTarget } =
+      consumePendingForSave(
+        "conferences.notes",
+        async (transcript, tid) => {
+          if (!savedId) return;
+          const merged = existingNotes ? `${existingNotes}\n${transcript}` : transcript;
+          await syncVoiceTranscriptToSavedRecord({
+            recordId: savedId,
+            transcript: merged,
+            transcriptionId: tid,
+            fetchRecord: (id) => conferencesService.get(id),
+            extractText: (data) => String(data.notes ?? ""),
+            updateRecord: (id, finalText, voiceId) =>
+              conferencesService.update(id, {
+                ...payload,
+                notes: finalText,
+                ...(voiceId ? { voice_transcription_id: voiceId } : {}),
+              }),
+            applyLocalUpdate: (id, finalText) => {
+              setConferences((prev) =>
+                prev.map((c) => (c.id === id ? { ...c, notes: finalText } : c))
+              );
+            },
+          });
+        },
+        { targetType: "conference", targetField: "notes" }
+      );
 
     const initialDisplayNotes =
       existingNotes || (hasPendingVoice ? "Transcribing voice note..." : "");
@@ -436,6 +466,7 @@ export default function EventsPage() {
     try {
       const res = await conferencesService.create(payload);
       savedId = String(res.data?.id ?? "");
+      resolveTargetId(savedId);
       const newConference: ConferenceItem = {
         id: savedId,
         name: formName.trim(),
@@ -459,6 +490,7 @@ export default function EventsPage() {
       emitToast("success", "Conference created.");
     } catch (err) {
       savedId = "";
+      rejectTarget();
       emitToast(
         "error",
         err instanceof ApiRequestError ? err.message : "Failed to save conference."

@@ -470,7 +470,7 @@ export default function SalesFunnelPage({
   initialStage = "lead",
 }: SalesFunnelPageProps) {
   const { lookups } = useAuth();
-  const { consumePendingForSave } = useVoice();
+  const { consumePendingForSave, resumePendingForTargetType } = useVoice();
   const [leads, setLeads] = useState<LeadItem[]>([]);
   const [funnelProducts, setFunnelProducts] = useState<FunnelProductItem[]>([]);
   const [activeStage, setActiveStage] = useState<FunnelStage>(initialStage);
@@ -512,6 +512,36 @@ export default function SalesFunnelPage({
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    return resumePendingForTargetType(
+      "opportunity",
+      (targetId) => {
+        setOpportunities((prev) =>
+          prev.map((o) =>
+            o.id === targetId && !o.note
+              ? { ...o, note: "Transcribing voice note..." }
+              : o
+          )
+        );
+      },
+      async (targetId, transcript) => {
+        try {
+          const latest = await opportunitiesService.get(targetId);
+          const freshText =
+            String(latest.data?.notes ?? latest.data?.lost_notes ?? "").trim() ||
+            transcript;
+          setOpportunities((prev) =>
+            prev.map((o) => (o.id === targetId ? { ...o, note: freshText } : o))
+          );
+        } catch {
+          setOpportunities((prev) =>
+            prev.map((o) => (o.id === targetId ? { ...o, note: transcript } : o))
+          );
+        }
+      }
+    );
+  }, [resumePendingForTargetType]);
 
   // Stage Counts
   const interestOpportunities = opportunities.filter((o) => o.stage === "interest");
@@ -652,30 +682,32 @@ export default function SalesFunnelPage({
     const existingContext = customerContext.trim();
     let savedId = "";
 
-    const { hasPendingVoice, transcriptionId } = consumePendingForSave(
-      "opportunities.interest_notes",
-      async (transcript, tid) => {
-        if (!savedId) return;
-        const merged = existingContext ? `${existingContext} ${transcript}` : transcript;
-        await syncVoiceTranscriptToSavedRecord({
-          recordId: savedId,
-          transcript: merged,
-          transcriptionId: tid,
-          fetchRecord: (id) => opportunitiesService.get(id),
-          extractText: (data) => String(data.notes ?? ""),
-          updateRecord: (id, finalText, voiceId) =>
-            opportunitiesService.update(id, {
-              notes: finalText,
-              ...(voiceId ? { voice_transcription_id: voiceId } : {}),
-            }),
-          applyLocalUpdate: (id, finalText) => {
-            setOpportunities((prev) =>
-              prev.map((o) => (o.id === id ? { ...o, note: finalText } : o))
-            );
-          },
-        });
-      }
-    );
+    const { hasPendingVoice, transcriptionId, resolveTargetId, rejectTarget } =
+      consumePendingForSave(
+        "opportunities.interest_notes",
+        async (transcript, tid) => {
+          if (!savedId) return;
+          const merged = existingContext ? `${existingContext} ${transcript}` : transcript;
+          await syncVoiceTranscriptToSavedRecord({
+            recordId: savedId,
+            transcript: merged,
+            transcriptionId: tid,
+            fetchRecord: (id) => opportunitiesService.get(id),
+            extractText: (data) => String(data.notes ?? ""),
+            updateRecord: (id, finalText, voiceId) =>
+              opportunitiesService.update(id, {
+                notes: finalText,
+                ...(voiceId ? { voice_transcription_id: voiceId } : {}),
+              }),
+            applyLocalUpdate: (id, finalText) => {
+              setOpportunities((prev) =>
+                prev.map((o) => (o.id === id ? { ...o, note: finalText } : o))
+              );
+            },
+          });
+        },
+        { targetType: "opportunity", targetField: "notes" }
+      );
 
     if (!existingContext && !hasPendingVoice) {
       alert("Please describe what happened with the customer.");
@@ -712,6 +744,7 @@ export default function SalesFunnelPage({
       });
 
       savedId = String(res.data?.id ?? "");
+      resolveTargetId(savedId);
       const newOpportunity: OpportunityItem = {
         id: savedId,
         oppCode: String(res.data?.opp_code ?? `OPP-${1050 + opportunities.length}`),
@@ -755,6 +788,7 @@ export default function SalesFunnelPage({
       emitToast("success", "Opportunity created.");
     } catch (err) {
       savedId = "";
+      rejectTarget();
       emitToast(
         "error",
         err instanceof ApiRequestError ? err.message : "Failed to create opportunity."
@@ -820,29 +854,31 @@ export default function SalesFunnelPage({
 
     const oppId = schedulingDemoOpp.id;
     const existingDemoNotes = demoNotes.trim();
-    const { hasPendingVoice, transcriptionId } = consumePendingForSave(
-      "opportunities.demo_notes",
-      async (transcript, tid) => {
-        const merged = existingDemoNotes ? `${existingDemoNotes} ${transcript}` : transcript;
-        await syncVoiceTranscriptToSavedRecord({
-          recordId: oppId,
-          transcript: merged,
-          transcriptionId: tid,
-          fetchRecord: (id) => opportunitiesService.get(id),
-          extractText: (data) => String(data.notes ?? ""),
-          updateRecord: (id, finalText, voiceId) =>
-            opportunitiesService.update(id, {
-              notes: finalText,
-              ...(voiceId ? { voice_transcription_id: voiceId } : {}),
-            }),
-          applyLocalUpdate: (id, finalText) => {
-            setOpportunities((prev) =>
-              prev.map((o) => (o.id === id ? { ...o, note: finalText } : o))
-            );
-          },
-        });
-      }
-    );
+    const { hasPendingVoice, transcriptionId, resolveTargetId, rejectTarget } =
+      consumePendingForSave(
+        "opportunities.demo_notes",
+        async (transcript, tid) => {
+          const merged = existingDemoNotes ? `${existingDemoNotes} ${transcript}` : transcript;
+          await syncVoiceTranscriptToSavedRecord({
+            recordId: oppId,
+            transcript: merged,
+            transcriptionId: tid,
+            fetchRecord: (id) => opportunitiesService.get(id),
+            extractText: (data) => String(data.notes ?? ""),
+            updateRecord: (id, finalText, voiceId) =>
+              opportunitiesService.update(id, {
+                notes: finalText,
+                ...(voiceId ? { voice_transcription_id: voiceId } : {}),
+              }),
+            applyLocalUpdate: (id, finalText) => {
+              setOpportunities((prev) =>
+                prev.map((o) => (o.id === id ? { ...o, note: finalText } : o))
+              );
+            },
+          });
+        },
+        { targetType: "opportunity", targetField: "notes" }
+      );
 
     try {
       const demoEngId = resolveLookupId(
@@ -861,6 +897,7 @@ export default function SalesFunnelPage({
         move_to_demo: true,
         ...(transcriptionId ? { voice_transcription_id: transcriptionId } : {}),
       });
+      resolveTargetId(oppId);
 
       setOpportunities((prev) =>
         prev.map((o) =>
@@ -880,6 +917,7 @@ export default function SalesFunnelPage({
       setSchedulingDemoOpp(null);
       emitToast("success", "Demo scheduled.");
     } catch (err) {
+      rejectTarget();
       emitToast(
         "error",
         err instanceof ApiRequestError ? err.message : "Failed to schedule demo."
@@ -907,31 +945,33 @@ export default function SalesFunnelPage({
 
     const oppId = markAsLostOpp.id;
     const existingLostNotes = lostNotes.trim();
-    const { hasPendingVoice, transcriptionId } = consumePendingForSave(
-      "opportunities.lost_notes",
-      async (transcript, tid) => {
-        const merged = existingLostNotes ? `${existingLostNotes} ${transcript}` : transcript;
-        await syncVoiceTranscriptToSavedRecord({
-          recordId: oppId,
-          transcript: merged,
-          transcriptionId: tid,
-          fetchRecord: (id) => opportunitiesService.get(id),
-          extractText: (data) => String(data.lost_notes ?? data.notes ?? ""),
-          updateRecord: (id, finalText, voiceId) =>
-            opportunitiesService.update(id, {
-              notes: finalText,
-              ...(voiceId ? { voice_transcription_id: voiceId } : {}),
-            }),
-          applyLocalUpdate: (id, finalText) => {
-            setOpportunities((prev) =>
-              prev.map((o) =>
-                o.id === id ? { ...o, note: `Lost: ${lostReason} - ${finalText}` } : o
-              )
-            );
-          },
-        });
-      }
-    );
+    const { hasPendingVoice, transcriptionId, resolveTargetId, rejectTarget } =
+      consumePendingForSave(
+        "opportunities.lost_notes",
+        async (transcript, tid) => {
+          const merged = existingLostNotes ? `${existingLostNotes} ${transcript}` : transcript;
+          await syncVoiceTranscriptToSavedRecord({
+            recordId: oppId,
+            transcript: merged,
+            transcriptionId: tid,
+            fetchRecord: (id) => opportunitiesService.get(id),
+            extractText: (data) => String(data.lost_notes ?? data.notes ?? ""),
+            updateRecord: (id, finalText, voiceId) =>
+              opportunitiesService.update(id, {
+                notes: finalText,
+                ...(voiceId ? { voice_transcription_id: voiceId } : {}),
+              }),
+            applyLocalUpdate: (id, finalText) => {
+              setOpportunities((prev) =>
+                prev.map((o) =>
+                  o.id === id ? { ...o, note: `Lost: ${lostReason} - ${finalText}` } : o
+                )
+              );
+            },
+          });
+        },
+        { targetType: "opportunity", targetField: "lost_notes" }
+      );
 
     const displayNote = existingLostNotes
       ? `${markAsLostOpp.note ? markAsLostOpp.note + " | " : ""}Lost: ${lostReason} - ${existingLostNotes}`
@@ -946,6 +986,7 @@ export default function SalesFunnelPage({
         lost_notes: existingLostNotes || null,
         ...(transcriptionId ? { voice_transcription_id: transcriptionId } : {}),
       });
+      resolveTargetId(oppId);
 
       setOpportunities((prev) =>
         prev.map((o) =>
@@ -965,6 +1006,7 @@ export default function SalesFunnelPage({
       setMarkAsLostOpp(null);
       emitToast("success", "Opportunity marked as lost.");
     } catch (err) {
+      rejectTarget();
       emitToast(
         "error",
         err instanceof ApiRequestError ? err.message : "Failed to mark opportunity as lost."

@@ -155,7 +155,7 @@ function getSpecBadgeStyle(spec: string) {
 
 export default function DoctorsPage() {
   const { lookups } = useAuth();
-  const { consumePendingForSave } = useVoice();
+  const { consumePendingForSave, resumePendingForTargetType } = useVoice();
   const [doctors, setDoctors] = useState<Doctor[]>([]);
   const [centerRecords, setCenterRecords] = useState<Array<Record<string, unknown>>>([]);
   const { exporting, startExport } = useAsyncExport();
@@ -189,6 +189,34 @@ export default function DoctorsPage() {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    return resumePendingForTargetType(
+      "doctor",
+      (targetId) => {
+        setDoctors((prev) =>
+          prev.map((d) =>
+            d.id === targetId && !d.notes
+              ? { ...d, notes: "Transcribing voice note..." }
+              : d
+          )
+        );
+      },
+      async (targetId, transcript) => {
+        try {
+          const latest = await doctorsService.get(targetId);
+          const freshText = String(latest.data?.notes ?? "").trim() || transcript;
+          setDoctors((prev) =>
+            prev.map((d) => (d.id === targetId ? { ...d, notes: freshText } : d))
+          );
+        } catch {
+          setDoctors((prev) =>
+            prev.map((d) => (d.id === targetId ? { ...d, notes: transcript } : d))
+          );
+        }
+      }
+    );
+  }, [resumePendingForTargetType]);
 
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -321,31 +349,33 @@ export default function DoctorsPage() {
     const existingNotes = formNotes.trim();
     let savedId = "";
 
-    const { hasPendingVoice, transcriptionId } = consumePendingForSave(
-      "doctors.notes",
-      async (transcript, tid) => {
-        if (!savedId) return;
-        const mergedNotes = existingNotes ? `${existingNotes}\n${transcript}` : transcript;
-        await syncVoiceTranscriptToSavedRecord({
-          recordId: savedId,
-          transcript: mergedNotes,
-          transcriptionId: tid,
-          fetchRecord: (id) => doctorsService.get(id),
-          extractText: (data) => String(data.notes ?? ""),
-          updateRecord: (id, finalText, voiceId) =>
-            doctorsService.update(id, {
-              ...apiPayload,
-              notes: finalText,
-              ...(voiceId ? { voice_transcription_id: voiceId } : {}),
-            }),
-          applyLocalUpdate: (id, finalText) => {
-            setDoctors((prev) =>
-              prev.map((d) => (d.id === id ? { ...d, notes: finalText } : d))
-            );
-          },
-        });
-      }
-    );
+    const { hasPendingVoice, transcriptionId, resolveTargetId, rejectTarget } =
+      consumePendingForSave(
+        "doctors.notes",
+        async (transcript, tid) => {
+          if (!savedId) return;
+          const mergedNotes = existingNotes ? `${existingNotes}\n${transcript}` : transcript;
+          await syncVoiceTranscriptToSavedRecord({
+            recordId: savedId,
+            transcript: mergedNotes,
+            transcriptionId: tid,
+            fetchRecord: (id) => doctorsService.get(id),
+            extractText: (data) => String(data.notes ?? ""),
+            updateRecord: (id, finalText, voiceId) =>
+              doctorsService.update(id, {
+                ...apiPayload,
+                notes: finalText,
+                ...(voiceId ? { voice_transcription_id: voiceId } : {}),
+              }),
+            applyLocalUpdate: (id, finalText) => {
+              setDoctors((prev) =>
+                prev.map((d) => (d.id === id ? { ...d, notes: finalText } : d))
+              );
+            },
+          });
+        },
+        { targetType: "doctor", targetField: "notes" }
+      );
 
     const apiPayload: Record<string, unknown> = {
       name: doctorName,
@@ -364,6 +394,7 @@ export default function DoctorsPage() {
     try {
       const res = await doctorsService.create(apiPayload);
       savedId = String(res.data?.id ?? "");
+      resolveTargetId(savedId);
       const created = res.data
         ? {
             ...mapDoctorFromApi(res.data as Record<string, unknown>),
@@ -391,6 +422,7 @@ export default function DoctorsPage() {
       emitToast("success", "Doctor saved.");
     } catch (err) {
       savedId = "";
+      rejectTarget();
       emitToast(
         "error",
         err instanceof ApiRequestError ? err.message : "Failed to save doctor."

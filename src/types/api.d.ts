@@ -1342,7 +1342,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        get: operations["v1.voice.index"];
         put?: never;
         post: operations["v1.voice.store"];
         delete?: never;
@@ -2155,6 +2155,9 @@ export interface components {
                 product_name?: string | null;
                 notes?: string | null;
             }[];
+            voice_transcription_id?: string | null;
+            /** @enum {string|null} */
+            voice_transcription_field?: "notes" | "requirements" | null;
         };
         /** SaveCenterStaffRequest */
         SaveCenterStaffRequest: {
@@ -2200,6 +2203,9 @@ export interface components {
                 doctor_id?: number | null;
                 notes?: string | null;
             }[];
+            voice_transcription_id?: string | null;
+            /** @enum {string|null} */
+            voice_transcription_field?: "notes" | "description" | "internal_notes" | null;
         };
         /** SaveDemoRequest */
         SaveDemoRequest: {
@@ -2218,6 +2224,9 @@ export interface components {
             status?: components["schemas"]["DemoStatus"] | null;
             outcome?: string | null;
             notes?: string | null;
+            voice_transcription_id?: string | null;
+            /** @enum {string|null} */
+            voice_transcription_field?: "notes" | "outcome" | null;
         };
         /** SaveDoctorRequest */
         SaveDoctorRequest: {
@@ -2229,17 +2238,23 @@ export interface components {
                 center_id: number;
                 days: number | string[];
             }[];
+            voice_transcription_id?: string | null;
+            /** @enum {string|null} */
+            voice_transcription_field?: "notes" | null;
         };
         /** SaveFunnelNoteRequest */
         SaveFunnelNoteRequest: {
             opportunity_id: number;
             /** @enum {string|null} */
             type?: "note" | "call" | "meeting" | "visit" | "demo" | "follow_up" | "negotiation" | "other" | null;
-            body: string;
+            body?: string | null;
             next_action?: string | null;
             /** Format: date-time */
             follow_up_date?: string | null;
             is_important?: boolean | null;
+            voice_transcription_id?: string | null;
+            /** @enum {string|null} */
+            voice_transcription_field?: "body" | null;
         };
         /** SaveProductRequest */
         SaveProductRequest: {
@@ -2253,11 +2268,14 @@ export interface components {
             catalog_price: number;
             specs?: string[] | null;
             specialization_ids: number[];
+            voice_transcription_id?: string | null;
+            /** @enum {string|null} */
+            voice_transcription_field?: "description" | null;
         };
         /** SaveTaskRequest */
         SaveTaskRequest: {
             engineer_id?: number | null;
-            note: string;
+            note?: string | null;
             /** Format: date-time */
             task_date: string;
             start_time?: string | null;
@@ -2268,6 +2286,9 @@ export interface components {
             conference_id?: number | null;
             status?: components["schemas"]["TaskStatus"];
             completion_notes?: string | null;
+            voice_transcription_id?: string | null;
+            /** @enum {string|null} */
+            voice_transcription_field?: "note" | "completion_notes" | null;
         };
         /** SaveTripRequest */
         SaveTripRequest: {
@@ -2280,6 +2301,9 @@ export interface components {
                 location: string;
                 cost_from_prev?: number | null;
             }[];
+            voice_transcription_id?: string | null;
+            /** @enum {string|null} */
+            voice_transcription_field?: "notes" | null;
         };
         /** SaveVisitRequest */
         SaveVisitRequest: {
@@ -2291,6 +2315,9 @@ export interface components {
             type: components["schemas"]["VisitType"];
             notes?: string | null;
             notes_source?: components["schemas"]["NotesSource"] | null;
+            voice_transcription_id?: string | null;
+            /** @enum {string|null} */
+            voice_transcription_field?: "notes" | null;
         };
         /** ScheduleDemoRequest */
         ScheduleDemoRequest: {
@@ -2325,6 +2352,9 @@ export interface components {
             next_action?: string | null;
             quantity?: number | null;
             agreed_price?: number | null;
+            voice_transcription_id?: string | null;
+            /** @enum {string|null} */
+            voice_transcription_field?: "notes" | "requirements" | "delivery_requirements" | null;
         };
         /** StoreQuotationRequest */
         StoreQuotationRequest: {
@@ -2373,10 +2403,14 @@ export interface components {
             role: components["schemas"]["Role"];
             phone?: string | null;
             job_title?: string | null;
+            notes?: string | null;
             region_id?: number | null;
             /** @enum {string|null} */
             locale?: "en" | "ar" | null;
             temporary_password: string;
+            voice_transcription_id?: string | null;
+            /** @enum {string|null} */
+            voice_transcription_field?: "notes" | "job_title" | null;
         };
         /** StoreVoiceTranscriptionRequest */
         StoreVoiceTranscriptionRequest: {
@@ -2389,6 +2423,10 @@ export interface components {
             duration_ms?: number | null;
             /** @enum {string|null} */
             language?: "ar" | "en" | null;
+            /** @enum {string|null} */
+            target_type?: "visit" | "demo" | "doctor" | "center" | "task" | "trip" | "product" | "conference" | "user" | "opportunity" | "opportunity_event" | null;
+            target_id?: number | null;
+            target_field?: string | null;
         };
         /**
          * TaskPriority
@@ -2486,6 +2524,9 @@ export interface components {
             negotiation_status?: components["schemas"]["NegotiationStatus"] | null;
             payment_status?: components["schemas"]["PaymentStatus"] | null;
             delivery_requirements?: string | null;
+            voice_transcription_id?: string | null;
+            /** @enum {string|null} */
+            voice_transcription_field?: "notes" | "requirements" | "delivery_requirements" | null;
         };
         /** UpdatePasswordRequest */
         UpdatePasswordRequest: {
@@ -2528,9 +2569,13 @@ export interface components {
             status?: components["schemas"]["UserStatus"];
             phone?: string | null;
             job_title?: string | null;
+            notes?: string | null;
             region_id?: number | null;
             /** @enum {string|null} */
             locale?: "en" | "ar" | null;
+            voice_transcription_id?: string | null;
+            /** @enum {string|null} */
+            voice_transcription_field?: "notes" | "job_title" | null;
         };
         /** UploadProductImageRequest */
         UploadProductImageRequest: {
@@ -2553,6 +2598,7 @@ export interface components {
             status_label: string;
             phone: string | null;
             job_title: string | null;
+            notes: string | null;
             locale: string;
             must_change_password: boolean;
             email_verified: boolean;
@@ -2623,6 +2669,9 @@ export interface components {
         /** VoiceTranscriptionResource */
         VoiceTranscriptionResource: {
             id: string;
+            target_type: string | null;
+            target_id: number | null;
+            target_field: string | null;
             context: string | null;
             language: string;
             duration_ms: number | null;
@@ -2634,6 +2683,11 @@ export interface components {
             completed_at: string | null;
             created_at: string | null;
         };
+        /**
+         * VoiceTranscriptionStatus
+         * @enum {string}
+         */
+        VoiceTranscriptionStatus: "queued" | "processing" | "completed" | "failed";
     };
     responses: {
         /** @description Validation error */
@@ -5260,7 +5314,7 @@ export interface operations {
                                     body: string;
                                     by: string | null;
                                     at: string | null;
-                                } | null;
+                                };
                                 interested_products: {
                                     opportunity_id: number;
                                     product_id: number;
@@ -8645,6 +8699,72 @@ export interface operations {
                 };
             };
             422: components["responses"]["ValidationException"];
+        };
+    };
+    "v1.voice.index": {
+        parameters: {
+            query?: {
+                status?: components["schemas"]["VoiceTranscriptionStatus"] | null;
+                target_type?: "visit" | "demo" | "doctor" | "center" | "task" | "trip" | "product" | "conference" | "user" | "opportunity" | "opportunity_event" | null;
+                target_id?: number | null;
+                per_page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Paginated set of `VoiceTranscriptionResource` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["VoiceTranscriptionResource"][];
+                        links: {
+                            first: string | null;
+                            last: string | null;
+                            prev: string | null;
+                            next: string | null;
+                        };
+                        meta: {
+                            current_page: number;
+                            from: number | null;
+                            last_page: number;
+                            /** @description Generated paginator links. */
+                            links: {
+                                url: string | null;
+                                label: string;
+                                active: boolean;
+                            }[];
+                            /** @description Base path for paginator generated URLs. */
+                            path: string | null;
+                            /** @description Number of items shown per page. */
+                            per_page: number;
+                            /** @description Number of the last item in the slice. */
+                            to: number | null;
+                            /** @description Total number of items being paginated. */
+                            total: number;
+                        };
+                    };
+                };
+            };
+            401: components["responses"]["AuthenticationException"];
+            422: components["responses"]["ValidationException"];
+            /** @description Too many requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @description Error overview. */
+                        message: string;
+                    };
+                };
+            };
         };
     };
     "v1.voice.store": {

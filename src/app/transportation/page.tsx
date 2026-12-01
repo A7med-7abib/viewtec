@@ -161,7 +161,7 @@ const initialTrips: TripItem[] = [
 const monthOptions = ["October 2026", "September 2026", "August 2026"];
 
 export default function TransportationPage() {
-  const { consumePendingForSave } = useVoice();
+  const { consumePendingForSave, resumePendingForTargetType } = useVoice();
   const [trips, setTrips] = useState<TripItem[]>([]);
   const { exporting, startExport } = useAsyncExport();
   const [searchTerm, setSearchTerm] = useState("");
@@ -187,6 +187,34 @@ export default function TransportationPage() {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    return resumePendingForTargetType(
+      "trip",
+      (targetId) => {
+        setTrips((prev) =>
+          prev.map((t) =>
+            t.id === targetId && (!t.notes || t.notes === "—")
+              ? { ...t, notes: "Transcribing voice note..." }
+              : t
+          )
+        );
+      },
+      async (targetId, transcript) => {
+        try {
+          const latest = await tripsService.get(targetId);
+          const freshText = String(latest.data?.notes ?? "").trim() || transcript;
+          setTrips((prev) =>
+            prev.map((t) => (t.id === targetId ? { ...t, notes: freshText } : t))
+          );
+        } catch {
+          setTrips((prev) =>
+            prev.map((t) => (t.id === targetId ? { ...t, notes: transcript } : t))
+          );
+        }
+      }
+    );
+  }, [resumePendingForTargetType]);
 
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -310,31 +338,33 @@ export default function TransportationPage() {
     const existingNotes = formNotes.trim();
     let savedId = editingTripId || "";
 
-    const { hasPendingVoice, transcriptionId } = consumePendingForSave(
-      "trips.notes",
-      async (transcript, tid) => {
-        if (!savedId) return;
-        const merged = existingNotes ? `${existingNotes} ${transcript}` : transcript;
-        await syncVoiceTranscriptToSavedRecord({
-          recordId: savedId,
-          transcript: merged,
-          transcriptionId: tid,
-          fetchRecord: (id) => tripsService.get(id),
-          extractText: (data) => String(data.notes ?? ""),
-          updateRecord: (id, finalText, voiceId) =>
-            tripsService.update(id, {
-              ...payload,
-              notes: finalText,
-              ...(voiceId ? { voice_transcription_id: voiceId } : {}),
-            }),
-          applyLocalUpdate: (id, finalText) => {
-            setTrips((prev) =>
-              prev.map((t) => (t.id === id ? { ...t, notes: finalText } : t))
-            );
-          },
-        });
-      }
-    );
+    const { hasPendingVoice, transcriptionId, resolveTargetId, rejectTarget } =
+      consumePendingForSave(
+        "trips.notes",
+        async (transcript, tid) => {
+          if (!savedId) return;
+          const merged = existingNotes ? `${existingNotes} ${transcript}` : transcript;
+          await syncVoiceTranscriptToSavedRecord({
+            recordId: savedId,
+            transcript: merged,
+            transcriptionId: tid,
+            fetchRecord: (id) => tripsService.get(id),
+            extractText: (data) => String(data.notes ?? ""),
+            updateRecord: (id, finalText, voiceId) =>
+              tripsService.update(id, {
+                ...payload,
+                notes: finalText,
+                ...(voiceId ? { voice_transcription_id: voiceId } : {}),
+              }),
+            applyLocalUpdate: (id, finalText) => {
+              setTrips((prev) =>
+                prev.map((t) => (t.id === id ? { ...t, notes: finalText } : t))
+              );
+            },
+          });
+        },
+        { targetType: "trip", targetField: "notes" }
+      );
 
     const initialDisplayNotes =
       existingNotes || (hasPendingVoice ? "Transcribing voice note..." : "—");
@@ -353,6 +383,7 @@ export default function TransportationPage() {
     try {
       if (editingTripId) {
         await tripsService.update(editingTripId, payload);
+        resolveTargetId(editingTripId);
         setTrips((prev) =>
           prev.map((t) =>
             t.id === editingTripId
@@ -371,6 +402,7 @@ export default function TransportationPage() {
       } else {
         const res = await tripsService.create(payload);
         savedId = String(res.data?.id ?? "");
+        resolveTargetId(savedId);
         const newTrip: TripItem = {
           id: savedId,
           date: formatDateStr(formDate),
@@ -386,6 +418,7 @@ export default function TransportationPage() {
       setIsModalOpen(false);
     } catch (err) {
       savedId = "";
+      rejectTarget();
       emitToast(
         "error",
         err instanceof ApiRequestError ? err.message : "Failed to save trip."

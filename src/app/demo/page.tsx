@@ -122,7 +122,7 @@ const statusOptions: DemoItem["status"][] = [
 
 export default function DemoPage() {
   const { lookups } = useAuth();
-  const { consumePendingForSave } = useVoice();
+  const { consumePendingForSave, resumePendingForTargetType } = useVoice();
   const [demos, setDemos] = useState<DemoItem[]>([]);
   const [centerRecords, setCenterRecords] = useState<Array<Record<string, unknown>>>([]);
   const [doctorRecords, setDoctorRecords] = useState<Array<Record<string, unknown>>>([]);
@@ -159,6 +159,34 @@ export default function DemoPage() {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    return resumePendingForTargetType(
+      "demo",
+      (targetId) => {
+        setDemos((prev) =>
+          prev.map((d) =>
+            d.id === targetId && !d.notes
+              ? { ...d, notes: "Transcribing voice note..." }
+              : d
+          )
+        );
+      },
+      async (targetId, transcript) => {
+        try {
+          const latest = await demosService.get(targetId);
+          const freshText = String(latest.data?.notes ?? "").trim() || transcript;
+          setDemos((prev) =>
+            prev.map((d) => (d.id === targetId ? { ...d, notes: freshText } : d))
+          );
+        } catch {
+          setDemos((prev) =>
+            prev.map((d) => (d.id === targetId ? { ...d, notes: transcript } : d))
+          );
+        }
+      }
+    );
+  }, [resumePendingForTargetType]);
 
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -259,31 +287,33 @@ export default function DemoPage() {
     const existingNotes = formNotes.trim();
     let savedId = editingDemoId || "";
 
-    const { hasPendingVoice, transcriptionId } = consumePendingForSave(
-      "demos.notes",
-      async (transcript, tid) => {
-        if (!savedId) return;
-        const mergedNotes = existingNotes ? `${existingNotes}\n${transcript}` : transcript;
-        await syncVoiceTranscriptToSavedRecord({
-          recordId: savedId,
-          transcript: mergedNotes,
-          transcriptionId: tid,
-          fetchRecord: (id) => demosService.get(id),
-          extractText: (data) => String(data.notes ?? ""),
-          updateRecord: (id, finalText, voiceId) =>
-            demosService.update(id, {
-              ...payload,
-              notes: finalText,
-              ...(voiceId ? { voice_transcription_id: voiceId } : {}),
-            }),
-          applyLocalUpdate: (id, finalText) => {
-            setDemos((prev) =>
-              prev.map((d) => (d.id === id ? { ...d, notes: finalText } : d))
-            );
-          },
-        });
-      }
-    );
+    const { hasPendingVoice, transcriptionId, resolveTargetId, rejectTarget } =
+      consumePendingForSave(
+        "demos.notes",
+        async (transcript, tid) => {
+          if (!savedId) return;
+          const mergedNotes = existingNotes ? `${existingNotes}\n${transcript}` : transcript;
+          await syncVoiceTranscriptToSavedRecord({
+            recordId: savedId,
+            transcript: mergedNotes,
+            transcriptionId: tid,
+            fetchRecord: (id) => demosService.get(id),
+            extractText: (data) => String(data.notes ?? ""),
+            updateRecord: (id, finalText, voiceId) =>
+              demosService.update(id, {
+                ...payload,
+                notes: finalText,
+                ...(voiceId ? { voice_transcription_id: voiceId } : {}),
+              }),
+            applyLocalUpdate: (id, finalText) => {
+              setDemos((prev) =>
+                prev.map((d) => (d.id === id ? { ...d, notes: finalText } : d))
+              );
+            },
+          });
+        },
+        { targetType: "demo", targetField: "notes" }
+      );
 
     const payload = {
       center_id: centerId,
@@ -304,6 +334,7 @@ export default function DemoPage() {
     try {
       if (editingDemoId) {
         await demosService.update(editingDemoId, payload);
+        resolveTargetId(editingDemoId);
         setDemos((prev) =>
           prev.map((d) =>
             d.id === editingDemoId
@@ -326,6 +357,7 @@ export default function DemoPage() {
       } else {
         const res = await demosService.create(payload);
         savedId = String(res.data?.id ?? "");
+        resolveTargetId(savedId);
         const newDemo: DemoItem = {
           id: savedId,
           center: formCenter,
@@ -345,6 +377,7 @@ export default function DemoPage() {
       setIsModalOpen(false);
     } catch (err) {
       savedId = "";
+      rejectTarget();
       emitToast(
         "error",
         err instanceof ApiRequestError ? err.message : "Failed to save demo."

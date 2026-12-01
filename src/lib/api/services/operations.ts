@@ -2,16 +2,34 @@ import { apiClient, API_BASE_URL } from "../client";
 import type {
   DataResponse,
   ExportJobResult,
+  PaginatedResponse,
+  VoiceTargetType,
   VoiceTranscriptionResult,
 } from "@/types/api";
 
 export const voiceService = {
+  async list(params?: {
+    status?: "queued" | "processing" | "completed" | "failed";
+    target_type?: VoiceTargetType;
+    target_id?: number;
+    per_page?: number;
+  }): Promise<PaginatedResponse<VoiceTranscriptionResult>> {
+    const res = await apiClient.get<PaginatedResponse<VoiceTranscriptionResult>>(
+      "/api/v1/voice/transcriptions",
+      { params }
+    );
+    return res.data;
+  },
+
   async transcribe(params: {
     audio: Blob;
     filename?: string;
     context: string;
     language: "ar" | "en";
     duration_ms?: number;
+    target_type?: VoiceTargetType;
+    target_id?: number;
+    target_field?: string;
   }): Promise<DataResponse<VoiceTranscriptionResult>> {
     const formData = new FormData();
     formData.append("audio", params.audio, params.filename ?? "recording.webm");
@@ -19,6 +37,15 @@ export const voiceService = {
     formData.append("language", params.language);
     if (params.duration_ms !== undefined) {
       formData.append("duration_ms", String(Math.max(1, Math.round(params.duration_ms))));
+    }
+    if (params.target_type) {
+      formData.append("target_type", params.target_type);
+    }
+    if (params.target_id !== undefined && params.target_id > 0) {
+      formData.append("target_id", String(params.target_id));
+    }
+    if (params.target_field) {
+      formData.append("target_field", params.target_field);
     }
 
     const res = await apiClient.post<DataResponse<VoiceTranscriptionResult>>(
