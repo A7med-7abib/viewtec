@@ -12,7 +12,11 @@ import {
   ApiRequestError,
   emitToast,
   mapEngineerFromApi,
+  resolveLookupId,
+  syncVoiceTranscriptToSavedRecord,
 } from "@/lib/api";
+import { useAuth } from "@/context/AuthContext";
+import { useVoice } from "@/context/VoiceContext";
 import { useAsyncExport } from "@/hooks/useAsyncExport";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
@@ -24,8 +28,8 @@ import {
   faXmark,
   faTrashCan,
   faCheck,
-  faMicrophone,
 } from "@fortawesome/free-solid-svg-icons";
+import VoiceRecorderButton from "../_Components/VoiceRecorderButton/VoiceRecorderButton";
 
 export interface Engineer {
   id: string;
@@ -131,6 +135,8 @@ const REGIONS = [
 const AVATAR_COLORS = ["#059669", "#475569", "#be123c", "#7c3aed", "#d97706", "#0284c7"];
 
 export default function TeamPage() {
+  const { lookups } = useAuth();
+  const { consumePendingForSave } = useVoice();
   const [engineers, setEngineers] = useState<Engineer[]>([]);
   const { exporting, startExport } = useAsyncExport();
   const [searchTerm, setSearchTerm] = useState("");
@@ -279,23 +285,69 @@ export default function TeamPage() {
         ? (parts[0][0] + parts[1][0]).toUpperCase()
         : formName.trim().slice(0, 2).toUpperCase();
 
-    const payload: Record<string, unknown> = {
+    const regionId = resolveLookupId(
+      lookups?.regions as Array<Record<string, unknown>> | undefined,
+      formRegion,
+      1
+    );
+
+    const existingNotes = formNotes.trim();
+    let savedId = editingId || "";
+
+    const { hasPendingVoice, transcriptionId } = consumePendingForSave(
+      "users.notes",
+      async (transcript, tid) => {
+        if (!savedId) return;
+        const merged = existingNotes ? `${existingNotes}\n${transcript}` : transcript;
+        await syncVoiceTranscriptToSavedRecord({
+          recordId: savedId,
+          transcript: merged,
+          transcriptionId: tid,
+          fetchRecord: (id) => adminUsersService.get(id),
+          extractText: (data) => String(data.notes ?? ""),
+          updateRecord: (id, finalText, voiceId) =>
+            adminUsersService.update(id, {
+              ...updatePayload,
+              notes: finalText,
+              ...(voiceId ? { voice_transcription_id: voiceId } : {}),
+            }),
+          applyLocalUpdate: (id, finalText) => {
+            setEngineers((prev) =>
+              prev.map((eng) => (eng.id === id ? { ...eng, notes: finalText } : eng))
+            );
+          },
+        });
+      }
+    );
+
+    const initialDisplayNotes =
+      existingNotes || (hasPendingVoice ? "Transcribing voice note..." : "");
+
+    const updatePayload: Record<string, unknown> = {
       name: formName.trim(),
       email: formEmail.trim(),
-      phone: formPhone.trim(),
-      job_title: formJobTitle,
-      region: formRegion,
+      phone: formPhone.trim() || null,
+      job_title: formJobTitle || null,
+      region_id: regionId,
       role: "engineer",
-      is_active: formStatus === "Active",
-      notes: formNotes.trim(),
+      status: formStatus === "Inactive" ? "inactive" : "active",
+      ...(transcriptionId ? { voice_transcription_id: transcriptionId } : {}),
     };
-    if (formPassword) {
-      payload.password = formPassword;
-    }
+
+    const createPayload: Record<string, unknown> = {
+      name: formName.trim(),
+      email: formEmail.trim(),
+      phone: formPhone.trim() || null,
+      job_title: formJobTitle || null,
+      region_id: regionId,
+      role: "engineer",
+      temporary_password: formPassword || "Password123!",
+      ...(transcriptionId ? { voice_transcription_id: transcriptionId } : {}),
+    };
 
     try {
       if (editingId) {
-        await adminUsersService.update(editingId, payload);
+        await adminUsersService.update(editingId, updatePayload);
         setEngineers((prev) =>
           prev.map((eng) =>
             eng.id === editingId
@@ -308,16 +360,17 @@ export default function TeamPage() {
                   jobTitle: formJobTitle,
                   region: formRegion,
                   status: formStatus,
-                  notes: formNotes.trim(),
+                  notes: initialDisplayNotes,
                 }
               : eng
           )
         );
         emitToast("success", "Engineer updated.");
       } else {
-        const res = await adminUsersService.create(payload);
+        const res = await adminUsersService.create(createPayload);
+        savedId = String(res.data?.id ?? "");
         const newEng: Engineer = {
-          id: String(res.data?.id ?? ""),
+          id: savedId,
           name: formName.trim(),
           initials: inits,
           avatarBg: AVATAR_COLORS[engineers.length % AVATAR_COLORS.length],
@@ -327,7 +380,7 @@ export default function TeamPage() {
           jobTitle: formJobTitle,
           status: formStatus,
           performance: "Top performance",
-          notes: formNotes.trim(),
+          notes: initialDisplayNotes,
         };
         setEngineers((prev) => [newEng, ...prev]);
         emitToast("success", "Engineer created.");
@@ -335,6 +388,7 @@ export default function TeamPage() {
 
       setIsModalOpen(false);
     } catch (err) {
+      savedId = "";
       emitToast(
         "error",
         err instanceof ApiRequestError ? err.message : "Failed to save engineer."
@@ -720,10 +774,12 @@ export default function TeamPage() {
                       value={formNotes}
                       onChange={(e) => setFormNotes(e.target.value)}
                     />
-                    <FontAwesomeIcon
-                      icon={faMicrophone}
+                    <VoiceRecorderButton
+                      context="users.notes"
                       className={styles.micIcon}
-                      title="Voice input"
+                      onTranscript={(t) =>
+                        setFormNotes((prev) => (prev ? `${prev}\n${t}` : t))
+                      }
                     />
                   </div>
                 </div>

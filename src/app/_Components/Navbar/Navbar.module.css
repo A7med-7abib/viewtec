@@ -202,3 +202,24 @@
     opacity: 1;
   }
 }
+
+/* RTL Sidebar Adjustments */
+:global(html[dir="rtl"]) .sidebar {
+  left: auto;
+  right: 0;
+  border-right: none;
+  border-left: 1px solid #e9ecef;
+}
+
+@media (max-width: 991px) {
+  :global(html[dir="rtl"]) .sidebar {
+    left: auto;
+    right: 0;
+    transform: translateX(100%);
+    box-shadow: -4px 0 24px rgba(0, 0, 0, 0.15);
+  }
+
+  :global(html[dir="rtl"]) .sidebarOpen {
+    transform: translateX(0);
+  }
+}

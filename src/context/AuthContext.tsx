@@ -192,8 +192,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const changeLocale = useCallback(
     async (next: "en" | "ar") => {
-      setLocaleState(next);
       setApiLocale(next);
+      etagRef.current = null;
       if (typeof window !== "undefined") {
         localStorage.setItem("viewtec_locale", next);
       }
@@ -201,9 +201,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         document.documentElement.lang = next;
         document.documentElement.dir = next === "ar" ? "rtl" : "ltr";
       }
+      setLocaleState(next);
       if (user) {
-        await settingsService.updateSettings({ locale: next });
-        await refreshLookups();
+        try {
+          await settingsService.updateSettings({ locale: next });
+        } catch {
+          // Non-fatal
+        }
+        try {
+          await refreshLookups();
+        } catch {
+          // Non-fatal
+        }
       }
     },
     [refreshLookups, user]

@@ -4,11 +4,17 @@ import React, { useState, useMemo, useCallback, useRef, useEffect } from "react"
 import styles from "./sales.module.css";
 import {
   ApiRequestError,
+  centersService,
+  doctorsService,
   emitToast,
   generateIdempotencyKey,
+  mapPaymentChannelToApi,
   mapSaleFromApi,
+  mapSaleTypeToApi,
+  resolveLookupId,
   salesService,
 } from "@/lib/api";
+import { useAuth } from "@/context/AuthContext";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faMagnifyingGlass,
@@ -284,17 +290,29 @@ function generateSchedule(
 
 // ===================== COMPONENT =====================
 export default function SalesPage() {
+  const { lookups } = useAuth();
   const [deals, setDeals] = useState<SaleDeal[]>([]);
+  const [centerRecords, setCenterRecords] = useState<Array<Record<string, unknown>>>([]);
+  const [doctorRecords, setDoctorRecords] = useState<Array<Record<string, unknown>>>([]);
   const idempotencyKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
     let active = true;
-    salesService
-      .list({ per_page: 25 })
-      .then((res) => {
+    Promise.all([
+      salesService.list({ per_page: 50 }),
+      centersService.list({ per_page: 100 }).catch(() => ({ data: [] })),
+      doctorsService.list({ per_page: 100 }).catch(() => ({ data: [] })),
+    ])
+      .then(([res, centersRes, doctorsRes]) => {
         if (!active) return;
         const rows = Array.isArray(res.data) ? res.data : [];
         setDeals(rows.map((s, idx) => mapSaleFromApi(s as Record<string, unknown>, idx)));
+        if (Array.isArray(centersRes.data)) {
+          setCenterRecords(centersRes.data as Array<Record<string, unknown>>);
+        }
+        if (Array.isArray(doctorsRes.data)) {
+          setDoctorRecords(doctorsRes.data as Array<Record<string, unknown>>);
+        }
       })
       .catch((err) => {
         if (!active) return;
@@ -503,8 +521,14 @@ export default function SalesPage() {
 
   // --- Mark installment paid in Payment Plan Modal ---
   const handleMarkInstallmentPaid = async (dealId: string, installmentId: number) => {
+    const dealObj = deals.find((d) => d.id === dealId);
+    const instObj = dealObj?.installments?.find((it) => it.id === installmentId);
+    const paymentAmount = instObj?.amount ?? dealObj?.balance ?? 0;
     try {
-      await salesService.recordPayment(dealId, { installment_id: installmentId });
+      await salesService.recordPayment(dealId, {
+        amount: paymentAmount,
+        channel: mapPaymentChannelToApi(instObj?.channel ?? dealObj?.channel),
+      });
       emitToast("success", "Payment recorded.");
     } catch (err) {
       emitToast(
@@ -636,12 +660,53 @@ export default function SalesPage() {
       installments: formPaymentPlan === "Installments" ? [...formInstallmentsList] : undefined,
     };
 
+    const centerId = resolveLookupId(
+      centerRecords,
+      formCenter.split(" — ")[0].trim(),
+      1
+    );
+    const doctorId =
+      formDoctor && formDoctor !== "Not linked to a doctor"
+        ? resolveLookupId(doctorRecords, formDoctor, 0)
+        : 0;
+    const engineerId = resolveLookupId(
+      lookups?.engineers as Array<Record<string, unknown>> | undefined,
+      formEngineer,
+      0
+    );
+    const productId = resolveLookupId(
+      lookups?.products as Array<Record<string, unknown>> | undefined,
+      formProduct,
+      1
+    );
+
+    const apiSalePayload: Record<string, unknown> = {
+      center_id: centerId,
+      doctor_id: doctorId > 0 ? doctorId : null,
+      engineer_id: engineerId > 0 ? engineerId : undefined,
+      product_id: productId,
+      sale_date: formDate,
+      type: mapSaleTypeToApi(formSaleType),
+      unit_price: formUnitPrice,
+      quantity: formQuantity,
+      discount: formDiscount || 0,
+      trade_in: formTradeIn || 0,
+      payment_plan: formPaymentPlan === "Installments" ? "installments" : "full",
+      channel: mapPaymentChannelToApi(formChannel),
+      amount_received:
+        formPaymentPlan === "Installments" ? formDownPayment : formAmountReceivedNow,
+      payment_date: formPaymentDate || formDate,
+      down_payment: formPaymentPlan === "Installments" ? formDownPayment : null,
+      installments_count:
+        formPaymentPlan === "Installments" ? formNumInstallments : null,
+      frequency: formPaymentPlan === "Installments" ? "monthly" : null,
+      first_due_date:
+        formPaymentPlan === "Installments" ? formFirstDueDate : null,
+    };
+
     try {
       if (editingDealId) {
-        await salesService.update(
-          editingDealId,
-          newDeal as unknown as Record<string, unknown>
-        );
+        await salesService.update(editingDealId, apiSalePayload);
         setDeals((prev) => prev.map((d) => (d.id === editingDealId ? newDeal : d)));
         emitToast("success", "Sale updated.");
       } else {
@@ -649,7 +714,7 @@ export default function SalesPage() {
           idempotencyKeyRef.current = generateIdempotencyKey();
         }
         const res = await salesService.create(
-          newDeal as unknown as Record<string, unknown>,
+          apiSalePayload,
           idempotencyKeyRef.current
         );
         newDeal.id = String(res.data?.id ?? "");

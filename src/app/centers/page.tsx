@@ -17,7 +17,6 @@ import {
   faChevronRight,
   faChevronLeft,
   faXmark,
-  faMicrophone,
   faMapPin,
   faCheck,
   faTv,
@@ -28,8 +27,14 @@ import {
   centersService,
   emitToast,
   mapCenterFromApi,
+  mapCenterTypeToApi,
+  resolveLookupId,
+  syncVoiceTranscriptToSavedRecord,
 } from "@/lib/api";
+import { useAuth } from "@/context/AuthContext";
+import { useVoice } from "@/context/VoiceContext";
 import { useAsyncExport } from "@/hooks/useAsyncExport";
+import VoiceRecorderButton from "../_Components/VoiceRecorderButton/VoiceRecorderButton";
 
 interface DoctorAtCenter {
   name: string;
@@ -210,6 +215,8 @@ const positionOptions = [
 
 
 export default function CentersPage() {
+  const { lookups } = useAuth();
+  const { consumePendingForSave } = useVoice();
   const [centers, setCenters] = useState<Center[]>([]);
   const { exporting, startExport } = useAsyncExport();
   const [searchTerm, setSearchTerm] = useState("");
@@ -387,20 +394,61 @@ export default function CentersPage() {
       return;
     }
 
+    const mapUrl =
+      formMapLink ||
+      `https://maps.google.com/?q=${encodeURIComponent(formName)}`;
+
+    const govId = resolveLookupId(
+      lookups?.governorates as Array<Record<string, unknown>> | undefined,
+      formGov,
+      1
+    );
+
+    const existingNotes = formNotes.trim();
+    let savedId = editingCenterId || "";
+
+    const { hasPendingVoice, transcriptionId } = consumePendingForSave(
+      "centers.notes",
+      async (transcript, tid) => {
+        if (!savedId) return;
+        const mergedNotes = existingNotes ? `${existingNotes}\n${transcript}` : transcript;
+        await syncVoiceTranscriptToSavedRecord({
+          recordId: savedId,
+          transcript: mergedNotes,
+          transcriptionId: tid,
+          fetchRecord: (id) => centersService.get(id),
+          extractText: (data) => String(data.notes ?? ""),
+          updateRecord: (id, finalText, voiceId) =>
+            centersService.update(id, {
+              ...payload,
+              notes: finalText,
+              ...(voiceId ? { voice_transcription_id: voiceId } : {}),
+            }),
+          applyLocalUpdate: (id, finalText) => {
+            setCenters((prev) =>
+              prev.map((c) => (c.id === id ? { ...c, notes: finalText } : c))
+            );
+            setViewingCenter((prev) =>
+              prev && prev.id === id ? { ...prev, notes: finalText } : prev
+            );
+          },
+        });
+      }
+    );
+
     const payload = {
-      name: formName,
-      type: formType,
-      governorate: formGov,
-      phone: formPhone,
-      address: formAddress,
-      map_link:
-        formMapLink ||
-        `https://maps.google.com/?q=${encodeURIComponent(formName)}`,
-      notes: formNotes,
-      products: ourProducts,
-      competitor_products: competitorProducts,
-      staff: staffList,
+      name: formName.trim(),
+      type: mapCenterTypeToApi(formType),
+      governorate_id: govId,
+      phone: formPhone.trim() || null,
+      address: formAddress.trim() || null,
+      map_url: mapUrl,
+      notes: existingNotes || null,
+      ...(transcriptionId ? { voice_transcription_id: transcriptionId } : {}),
     };
+
+    const initialDisplayNotes =
+      existingNotes || (hasPendingVoice ? "Transcribing voice note..." : "");
 
     try {
       if (editingCenterId) {
@@ -415,8 +463,8 @@ export default function CentersPage() {
                 governorate: formGov,
                 phone: formPhone,
                 address: formAddress,
-                mapLink: payload.map_link,
-                notes: formNotes,
+                mapLink: mapUrl,
+                notes: initialDisplayNotes,
                 products: ourProducts,
                 devicesCount: ourProducts.length,
                 competitorProducts: competitorProducts,
@@ -436,21 +484,22 @@ export default function CentersPage() {
         emitToast("success", "Center updated.");
       } else {
         const res = await centersService.create(payload);
+        savedId = String(res.data?.id ?? "");
         const newCenter: Center = {
-          id: String(res.data?.id ?? ""),
+          id: savedId,
           name: formName,
           type: formType,
           governorate: formGov,
           phone: formPhone,
           address: formAddress,
-          mapLink: payload.map_link,
+          mapLink: mapUrl,
           locationSource: "Manual entry",
           doctorsCount: staffList.length,
           devicesCount: ourProducts.length,
           competitorsCount: competitorProducts.length,
           products: ourProducts,
           competitorProducts: competitorProducts,
-          notes: formNotes,
+          notes: initialDisplayNotes,
           doctors: [],
           staff: staffList,
         };
@@ -459,6 +508,7 @@ export default function CentersPage() {
       }
       setIsModalOpen(false);
     } catch (err) {
+      savedId = "";
       emitToast(
         "error",
         err instanceof ApiRequestError ? err.message : "Failed to save center."
@@ -1139,10 +1189,12 @@ export default function CentersPage() {
                       value={formNotes}
                       onChange={(e) => setFormNotes(e.target.value)}
                     />
-                    <FontAwesomeIcon
-                      icon={faMicrophone}
+                    <VoiceRecorderButton
+                      context="centers.notes"
                       className={styles.micIcon}
-                      title="Voice input"
+                      onTranscript={(t) =>
+                        setFormNotes((prev) => (prev ? `${prev}\n${t}` : t))
+                      }
                     />
                   </div>
                 </div>

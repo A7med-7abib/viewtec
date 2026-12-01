@@ -1,6 +1,5 @@
 import { apiClient, API_BASE_URL } from "../client";
 import type {
-  AsyncJobCreated,
   DataResponse,
   ExportJobResult,
   VoiceTranscriptionResult,
@@ -13,21 +12,18 @@ export const voiceService = {
     context: string;
     language: "ar" | "en";
     duration_ms?: number;
-  }): Promise<DataResponse<AsyncJobCreated>> {
+  }): Promise<DataResponse<VoiceTranscriptionResult>> {
     const formData = new FormData();
     formData.append("audio", params.audio, params.filename ?? "recording.webm");
     formData.append("context", params.context);
     formData.append("language", params.language);
     if (params.duration_ms !== undefined) {
-      formData.append("duration_ms", String(Math.round(params.duration_ms)));
+      formData.append("duration_ms", String(Math.max(1, Math.round(params.duration_ms))));
     }
 
-    const res = await apiClient.post<DataResponse<AsyncJobCreated>>(
+    const res = await apiClient.post<DataResponse<VoiceTranscriptionResult>>(
       "/api/v1/voice/transcriptions",
-      formData,
-      {
-        headers: { "Content-Type": "multipart/form-data" },
-      }
+      formData
     );
     return res.data;
   },

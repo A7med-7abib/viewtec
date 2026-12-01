@@ -15,15 +15,19 @@ import {
   faTrashCan,
   faXmark,
   faCheck,
-  faMicrophone,
 } from "@fortawesome/free-solid-svg-icons";
 import styles from "./doctors.module.css";
 import {
   ApiRequestError,
+  centersService,
   doctorsService,
   emitToast,
   mapDoctorFromApi,
+  resolveLookupId,
+  syncVoiceTranscriptToSavedRecord,
 } from "@/lib/api";
+import { useAuth } from "@/context/AuthContext";
+import { useVoice } from "@/context/VoiceContext";
 import { useAsyncExport } from "@/hooks/useAsyncExport";
 import VoiceRecorderButton from "../_Components/VoiceRecorderButton/VoiceRecorderButton";
 
@@ -150,7 +154,10 @@ function getSpecBadgeStyle(spec: string) {
 }
 
 export default function DoctorsPage() {
+  const { lookups } = useAuth();
+  const { consumePendingForSave } = useVoice();
   const [doctors, setDoctors] = useState<Doctor[]>([]);
+  const [centerRecords, setCenterRecords] = useState<Array<Record<string, unknown>>>([]);
   const { exporting, startExport } = useAsyncExport();
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedGov, setSelectedGov] = useState("all");
@@ -159,12 +166,17 @@ export default function DoctorsPage() {
 
   useEffect(() => {
     let active = true;
-    doctorsService
-      .list({ per_page: 25 })
-      .then((res) => {
+    Promise.all([
+      doctorsService.list({ per_page: 50 }),
+      centersService.list({ per_page: 100 }).catch(() => ({ data: [] })),
+    ])
+      .then(([res, centersRes]) => {
         if (!active) return;
         const rows = Array.isArray(res.data) ? res.data : [];
         setDoctors(rows.map((d) => mapDoctorFromApi(d as Record<string, unknown>)));
+        if (Array.isArray(centersRes.data)) {
+          setCenterRecords(centersRes.data as Array<Record<string, unknown>>);
+        }
       })
       .catch((err) => {
         if (!active) return;
@@ -292,25 +304,85 @@ export default function DoctorsPage() {
         ? cleanWorkplaces
         : [{ name: "Private Clinic", days: ["Sa", "Mo"] }];
 
-    const payload = {
-      name: formName.startsWith("Dr.") ? formName : `Dr. ${formName}`,
-      location: derivedGovernorates || "Cairo",
-      governorate: derivedGovernorates ? derivedGovernorates.split(" · ")[0] : "Cairo",
-      specialization: formSpec,
-      phone: formPhone || "+20 100 000 0000",
-      workplaces: finalWorkplaces,
-      notes: formNotes || "Recently registered doctor.",
+    const doctorName = formName.startsWith("Dr.") ? formName : `Dr. ${formName}`;
+    const specId = resolveLookupId(
+      lookups?.doctor_specializations as Array<Record<string, unknown>> | undefined,
+      formSpec,
+      1
+    );
+
+    const apiWorkplaces = cleanWorkplaces
+      .map((wp) => {
+        const matchedId = resolveLookupId(centerRecords, wp.name, 0);
+        return matchedId > 0 ? { center_id: matchedId, days: wp.days } : null;
+      })
+      .filter((x): x is { center_id: number; days: string[] } => x !== null);
+
+    const existingNotes = formNotes.trim();
+    let savedId = "";
+
+    const { hasPendingVoice, transcriptionId } = consumePendingForSave(
+      "doctors.notes",
+      async (transcript, tid) => {
+        if (!savedId) return;
+        const mergedNotes = existingNotes ? `${existingNotes}\n${transcript}` : transcript;
+        await syncVoiceTranscriptToSavedRecord({
+          recordId: savedId,
+          transcript: mergedNotes,
+          transcriptionId: tid,
+          fetchRecord: (id) => doctorsService.get(id),
+          extractText: (data) => String(data.notes ?? ""),
+          updateRecord: (id, finalText, voiceId) =>
+            doctorsService.update(id, {
+              ...apiPayload,
+              notes: finalText,
+              ...(voiceId ? { voice_transcription_id: voiceId } : {}),
+            }),
+          applyLocalUpdate: (id, finalText) => {
+            setDoctors((prev) =>
+              prev.map((d) => (d.id === id ? { ...d, notes: finalText } : d))
+            );
+          },
+        });
+      }
+    );
+
+    const apiPayload: Record<string, unknown> = {
+      name: doctorName,
+      doctor_specialization_id: specId,
+      phone: formPhone.trim() || null,
+      notes: existingNotes || null,
+      ...(transcriptionId ? { voice_transcription_id: transcriptionId } : {}),
     };
+    if (apiWorkplaces.length > 0) {
+      apiPayload.workplaces = apiWorkplaces;
+    }
+
+    const initialDisplayNotes =
+      existingNotes || (hasPendingVoice ? "Transcribing voice note..." : "");
 
     try {
-      const res = await doctorsService.create(payload);
-      const createdId = String(res.data?.id ?? "");
-      const newDoc: Doctor = {
-        id: createdId,
-        initials: inits,
-        ...payload,
-      };
-      setDoctors([newDoc, ...doctors]);
+      const res = await doctorsService.create(apiPayload);
+      savedId = String(res.data?.id ?? "");
+      const created = res.data
+        ? {
+            ...mapDoctorFromApi(res.data as Record<string, unknown>),
+            notes: String(res.data.notes ?? initialDisplayNotes),
+          }
+        : {
+            id: savedId,
+            name: doctorName,
+            initials: inits,
+            location: derivedGovernorates || "Cairo",
+            governorate: derivedGovernorates
+              ? derivedGovernorates.split(" · ")[0]
+              : "Cairo",
+            specialization: formSpec,
+            phone: formPhone,
+            workplaces: finalWorkplaces,
+            notes: initialDisplayNotes,
+          };
+      setDoctors([created, ...doctors]);
       setIsModalOpen(false);
       setFormName("");
       setFormPhone("");
@@ -318,6 +390,7 @@ export default function DoctorsPage() {
       setFormWorkplaces([{ name: "", days: [] }]);
       emitToast("success", "Doctor saved.");
     } catch (err) {
+      savedId = "";
       emitToast(
         "error",
         err instanceof ApiRequestError ? err.message : "Failed to save doctor."
@@ -724,15 +797,7 @@ export default function DoctorsPage() {
 
               {/* Notes */}
               <div className={styles.formField} style={{ marginTop: "18px" }}>
-                <div className="d-flex justify-content-between align-items-center mb-1">
-                  <label className={styles.formLabel}>Notes</label>
-                  <VoiceRecorderButton
-                    context="doctors.notes"
-                    onTranscript={(t) =>
-                      setFormNotes((prev) => (prev ? `${prev}\n${t}` : t))
-                    }
-                  />
-                </div>
+                <label className={styles.formLabel}>Notes</label>
                 <div className={styles.notesWrapper}>
                   <textarea
                     placeholder="Preferences, best visit times, decision influence..."
@@ -740,10 +805,12 @@ export default function DoctorsPage() {
                     value={formNotes}
                     onChange={(e) => setFormNotes(e.target.value)}
                   />
-                  <FontAwesomeIcon
-                    icon={faMicrophone}
+                  <VoiceRecorderButton
+                    context="doctors.notes"
                     className={styles.micIcon}
-                    title="Voice input"
+                    onTranscript={(t) =>
+                      setFormNotes((prev) => (prev ? `${prev}\n${t}` : t))
+                    }
                   />
                 </div>
               </div>

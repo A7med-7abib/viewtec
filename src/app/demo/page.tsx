@@ -16,15 +16,22 @@ import {
   faTrashCan,
   faXmark,
   faCheck,
-  faMicrophone,
 } from "@fortawesome/free-solid-svg-icons";
 import styles from "./demo.module.css";
+import VoiceRecorderButton from "../_Components/VoiceRecorderButton/VoiceRecorderButton";
 import {
   ApiRequestError,
+  centersService,
   demosService,
+  doctorsService,
   emitToast,
   mapDemoFromApi,
+  mapDemoStatusToApi,
+  resolveLookupId,
+  syncVoiceTranscriptToSavedRecord,
 } from "@/lib/api";
+import { useAuth } from "@/context/AuthContext";
+import { useVoice } from "@/context/VoiceContext";
 
 interface DemoItem {
   id: string;
@@ -114,19 +121,32 @@ const statusOptions: DemoItem["status"][] = [
 ];
 
 export default function DemoPage() {
+  const { lookups } = useAuth();
+  const { consumePendingForSave } = useVoice();
   const [demos, setDemos] = useState<DemoItem[]>([]);
+  const [centerRecords, setCenterRecords] = useState<Array<Record<string, unknown>>>([]);
+  const [doctorRecords, setDoctorRecords] = useState<Array<Record<string, unknown>>>([]);
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedStatus, setSelectedStatus] = useState("all");
   const [selectedEngineer, setSelectedEngineer] = useState("all");
 
   useEffect(() => {
     let active = true;
-    demosService
-      .list({ per_page: 25 })
-      .then((res) => {
+    Promise.all([
+      demosService.list({ per_page: 50 }),
+      centersService.list({ per_page: 100 }).catch(() => ({ data: [] })),
+      doctorsService.list({ per_page: 100 }).catch(() => ({ data: [] })),
+    ])
+      .then(([res, centersRes, doctorsRes]) => {
         if (!active) return;
         const rows = Array.isArray(res.data) ? res.data : [];
         setDemos(rows.map((d) => mapDemoFromApi(d as Record<string, unknown>)));
+        if (Array.isArray(centersRes.data)) {
+          setCenterRecords(centersRes.data as Array<Record<string, unknown>>);
+        }
+        if (Array.isArray(doctorsRes.data)) {
+          setDoctorRecords(doctorsRes.data as Array<Record<string, unknown>>);
+        }
       })
       .catch((err) => {
         if (!active) return;
@@ -216,17 +236,70 @@ export default function DemoPage() {
       }
     };
 
+    const centerId = resolveLookupId(
+      centerRecords,
+      formCenter.split(" — ")[0].trim(),
+      1
+    );
+    const doctorId =
+      formDoctor && formDoctor !== "— None —"
+        ? resolveLookupId(doctorRecords, formDoctor, 0)
+        : 0;
+    const engineerId = resolveLookupId(
+      lookups?.engineers as Array<Record<string, unknown>> | undefined,
+      formEngineer,
+      0
+    );
+    const productId = resolveLookupId(
+      lookups?.products as Array<Record<string, unknown>> | undefined,
+      formProduct,
+      1
+    );
+
+    const existingNotes = formNotes.trim();
+    let savedId = editingDemoId || "";
+
+    const { hasPendingVoice, transcriptionId } = consumePendingForSave(
+      "demos.notes",
+      async (transcript, tid) => {
+        if (!savedId) return;
+        const mergedNotes = existingNotes ? `${existingNotes}\n${transcript}` : transcript;
+        await syncVoiceTranscriptToSavedRecord({
+          recordId: savedId,
+          transcript: mergedNotes,
+          transcriptionId: tid,
+          fetchRecord: (id) => demosService.get(id),
+          extractText: (data) => String(data.notes ?? ""),
+          updateRecord: (id, finalText, voiceId) =>
+            demosService.update(id, {
+              ...payload,
+              notes: finalText,
+              ...(voiceId ? { voice_transcription_id: voiceId } : {}),
+            }),
+          applyLocalUpdate: (id, finalText) => {
+            setDemos((prev) =>
+              prev.map((d) => (d.id === id ? { ...d, notes: finalText } : d))
+            );
+          },
+        });
+      }
+    );
+
     const payload = {
-      center: formCenter,
-      doctor: formDoctor === "— None —" ? null : formDoctor,
-      engineer: formEngineer,
-      product: formProduct,
+      center_id: centerId,
+      doctor_id: doctorId > 0 ? doctorId : null,
+      engineer_id: engineerId > 0 ? engineerId : undefined,
+      product_id: productId,
       start_date: formStartDate,
-      start_time: formTime,
-      end_date: formEndDate,
-      status: formStatus,
-      notes: formNotes,
+      start_time: formTime || null,
+      end_date: formEndDate || null,
+      status: mapDemoStatusToApi(formStatus),
+      notes: existingNotes || null,
+      ...(transcriptionId ? { voice_transcription_id: transcriptionId } : {}),
     };
+
+    const initialDisplayNotes =
+      existingNotes || (hasPendingVoice ? "Transcribing voice note..." : "");
 
     try {
       if (editingDemoId) {
@@ -244,7 +317,7 @@ export default function DemoPage() {
                   startTime: formTime,
                   endDate: formatDateStr(formEndDate),
                   status: formStatus,
-                  notes: formNotes,
+                  notes: initialDisplayNotes,
                 }
               : d
           )
@@ -252,8 +325,9 @@ export default function DemoPage() {
         emitToast("success", "Demo updated.");
       } else {
         const res = await demosService.create(payload);
+        savedId = String(res.data?.id ?? "");
         const newDemo: DemoItem = {
-          id: String(res.data?.id ?? ""),
+          id: savedId,
           center: formCenter,
           doctor: formDoctor === "— None —" ? "" : formDoctor,
           engineer: formEngineer,
@@ -263,13 +337,14 @@ export default function DemoPage() {
           startTime: formTime,
           endDate: formatDateStr(formEndDate),
           status: formStatus,
-          notes: formNotes,
+          notes: initialDisplayNotes,
         };
         setDemos([newDemo, ...demos]);
         emitToast("success", "Demo scheduled.");
       }
       setIsModalOpen(false);
     } catch (err) {
+      savedId = "";
       emitToast(
         "error",
         err instanceof ApiRequestError ? err.message : "Failed to save demo."
@@ -692,10 +767,12 @@ export default function DemoPage() {
                     value={formNotes}
                     onChange={(e) => setFormNotes(e.target.value)}
                   />
-                  <FontAwesomeIcon
-                    icon={faMicrophone}
+                  <VoiceRecorderButton
+                    context="demos.notes"
                     className={styles.micIcon}
-                    title="Voice input"
+                    onTranscript={(t) =>
+                      setFormNotes((prev) => (prev ? `${prev}\n${t}` : t))
+                    }
                   />
                 </div>
               </div>

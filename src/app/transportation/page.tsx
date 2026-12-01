@@ -17,16 +17,18 @@ import {
   faTrashCan,
   faXmark,
   faCheck,
-  faMicrophone,
 } from "@fortawesome/free-solid-svg-icons";
 import styles from "./transportation.module.css";
+import VoiceRecorderButton from "../_Components/VoiceRecorderButton/VoiceRecorderButton";
 import {
   ApiRequestError,
   emitToast,
   mapTripFromApi,
+  syncVoiceTranscriptToSavedRecord,
   tripsService,
 } from "@/lib/api";
 import { useAsyncExport } from "@/hooks/useAsyncExport";
+import { useVoice } from "@/context/VoiceContext";
 
 interface RouteStop {
   location: string;
@@ -159,6 +161,7 @@ const initialTrips: TripItem[] = [
 const monthOptions = ["October 2026", "September 2026", "August 2026"];
 
 export default function TransportationPage() {
+  const { consumePendingForSave } = useVoice();
   const [trips, setTrips] = useState<TripItem[]>([]);
   const { exporting, startExport } = useAsyncExport();
   const [searchTerm, setSearchTerm] = useState("");
@@ -304,12 +307,47 @@ export default function TransportationPage() {
     const othersNum =
       typeof formOtherExpenses === "number" ? formOtherExpenses : 0;
 
+    const existingNotes = formNotes.trim();
+    let savedId = editingTripId || "";
+
+    const { hasPendingVoice, transcriptionId } = consumePendingForSave(
+      "trips.notes",
+      async (transcript, tid) => {
+        if (!savedId) return;
+        const merged = existingNotes ? `${existingNotes} ${transcript}` : transcript;
+        await syncVoiceTranscriptToSavedRecord({
+          recordId: savedId,
+          transcript: merged,
+          transcriptionId: tid,
+          fetchRecord: (id) => tripsService.get(id),
+          extractText: (data) => String(data.notes ?? ""),
+          updateRecord: (id, finalText, voiceId) =>
+            tripsService.update(id, {
+              ...payload,
+              notes: finalText,
+              ...(voiceId ? { voice_transcription_id: voiceId } : {}),
+            }),
+          applyLocalUpdate: (id, finalText) => {
+            setTrips((prev) =>
+              prev.map((t) => (t.id === id ? { ...t, notes: finalText } : t))
+            );
+          },
+        });
+      }
+    );
+
+    const initialDisplayNotes =
+      existingNotes || (hasPendingVoice ? "Transcribing voice note..." : "—");
+
     const payload = {
-      date: formDate,
-      stops: cleanStops,
+      trip_date: formDate,
       other_expenses: othersNum,
-      total_cost: calculatedTotalCost,
-      notes: formNotes.trim(),
+      notes: existingNotes || null,
+      legs: cleanStops.map((s) => ({
+        location: s.location,
+        cost_from_prev: s.costFromPrev,
+      })),
+      ...(transcriptionId ? { voice_transcription_id: transcriptionId } : {}),
     };
 
     try {
@@ -324,7 +362,7 @@ export default function TransportationPage() {
                   stops: cleanStops,
                   otherExpenses: othersNum,
                   totalCost: calculatedTotalCost,
-                  notes: formNotes.trim() || "—",
+                  notes: initialDisplayNotes,
                 }
               : t
           )
@@ -332,20 +370,22 @@ export default function TransportationPage() {
         emitToast("success", "Trip updated.");
       } else {
         const res = await tripsService.create(payload);
+        savedId = String(res.data?.id ?? "");
         const newTrip: TripItem = {
-          id: String(res.data?.id ?? ""),
+          id: savedId,
           date: formatDateStr(formDate),
           monthYear: "October 2026",
           stops: cleanStops,
           otherExpenses: othersNum,
           totalCost: calculatedTotalCost,
-          notes: formNotes.trim() || "—",
+          notes: initialDisplayNotes,
         };
         setTrips([newTrip, ...trips]);
         emitToast("success", "Trip created.");
       }
       setIsModalOpen(false);
     } catch (err) {
+      savedId = "";
       emitToast(
         "error",
         err instanceof ApiRequestError ? err.message : "Failed to save trip."
@@ -717,10 +757,12 @@ export default function TransportationPage() {
                     value={formNotes}
                     onChange={(e) => setFormNotes(e.target.value)}
                   />
-                  <FontAwesomeIcon
-                    icon={faMicrophone}
+                  <VoiceRecorderButton
+                    context="trips.notes"
                     className={styles.micIcon}
-                    title="Voice input"
+                    onTranscript={(t) =>
+                      setFormNotes((prev) => (prev ? `${prev} ${t}` : t))
+                    }
                   />
                 </div>
               </div>

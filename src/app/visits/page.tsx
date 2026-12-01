@@ -14,15 +14,20 @@ import {
   faTrashCan,
   faXmark,
   faCheck,
-  faMicrophone,
 } from "@fortawesome/free-solid-svg-icons";
 import styles from "./visits.module.css";
 import {
   ApiRequestError,
+  centersService,
   emitToast,
   mapVisitFromApi,
+  mapVisitTypeToApi,
+  resolveLookupId,
+  syncVoiceTranscriptToSavedRecord,
   visitsService,
 } from "@/lib/api";
+import { useAuth } from "@/context/AuthContext";
+import { useVoice } from "@/context/VoiceContext";
 import VoiceRecorderButton from "../_Components/VoiceRecorderButton/VoiceRecorderButton";
 
 interface VisitItem {
@@ -115,7 +120,10 @@ const visitTypeList: VisitItem["visitType"][] = [
 const monthList = ["October 2026", "September 2026", "August 2026"];
 
 export default function VisitsPage() {
+  const { lookups } = useAuth();
+  const { consumePendingForSave } = useVoice();
   const [visits, setVisits] = useState<VisitItem[]>([]);
+  const [centerRecords, setCenterRecords] = useState<Array<Record<string, unknown>>>([]);
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedType, setSelectedType] = useState("all");
   const [selectedEngineer, setSelectedEngineer] = useState("all");
@@ -136,12 +144,17 @@ export default function VisitsPage() {
 
   useEffect(() => {
     let active = true;
-    visitsService
-      .list({ per_page: 25 })
-      .then((res) => {
+    Promise.all([
+      visitsService.list({ per_page: 50 }),
+      centersService.list({ per_page: 100 }).catch(() => ({ data: [] })),
+    ])
+      .then(([res, centersRes]) => {
         if (!active) return;
         const rows = Array.isArray(res.data) ? res.data : [];
         setVisits(rows.map((v, idx) => mapVisitFromApi(v as Record<string, unknown>, idx)));
+        if (Array.isArray(centersRes.data)) {
+          setCenterRecords(centersRes.data as Array<Record<string, unknown>>);
+        }
       })
       .catch((err) => {
         if (!active) return;
@@ -217,19 +230,66 @@ export default function VisitsPage() {
     const selectedEngObj =
       engineerList.find((e) => e.name === formEngineerName) || engineerList[0];
 
-    const payload = {
-      center: formCenter,
-      device: formDevice,
+    const cleanCenterName = formCenter.split(" — ")[0].split(" (")[0].trim();
+    const centerId = resolveLookupId(centerRecords, cleanCenterName, 1);
+    const productId = resolveLookupId(
+      lookups?.products as Array<Record<string, unknown>> | undefined,
+      formDevice,
+      1
+    );
+    const engineerId = resolveLookupId(
+      lookups?.engineers as Array<Record<string, unknown>> | undefined,
+      selectedEngObj.raw,
+      0
+    );
+
+    const existingNotes = formNotes.trim();
+    let savedId = editingVisitId || "";
+
+    const { hasPendingVoice, transcriptionId } = consumePendingForSave(
+      "visits.notes",
+      async (transcript, tid) => {
+        if (!savedId) return;
+        const mergedNotes = existingNotes ? `${existingNotes}\n${transcript}` : transcript;
+        await syncVoiceTranscriptToSavedRecord({
+          recordId: savedId,
+          transcript: mergedNotes,
+          transcriptionId: tid,
+          fetchRecord: (id) => visitsService.get(id),
+          extractText: (data) => String(data.notes ?? ""),
+          updateRecord: (id, finalText, voiceId) =>
+            visitsService.update(id, {
+              ...basePayload,
+              notes: finalText,
+              notes_source: "voice",
+              ...(voiceId ? { voice_transcription_id: voiceId } : {}),
+            }),
+          applyLocalUpdate: (id, finalText) => {
+            setVisits((prev) =>
+              prev.map((v) => (v.id === id ? { ...v, notes: finalText } : v))
+            );
+          },
+        });
+      }
+    );
+
+    const basePayload = {
+      center_id: centerId,
+      product_id: productId || null,
+      engineer_id: engineerId > 0 ? engineerId : undefined,
       visit_date: formDate,
-      visit_type: formType,
-      engineer_name: selectedEngObj.raw,
-      notes: formNotes,
-      notes_source: notesSource,
+      type: mapVisitTypeToApi(formType),
+      notes: existingNotes || null,
+      notes_source: hasPendingVoice ? "voice" : notesSource,
+      ...(transcriptionId ? { voice_transcription_id: transcriptionId } : {}),
     };
+
+    const initialDisplayNotes =
+      existingNotes || (hasPendingVoice ? "Transcribing voice note..." : "");
 
     try {
       if (editingVisitId) {
-        await visitsService.update(editingVisitId, payload);
+        await visitsService.update(editingVisitId, basePayload);
         setVisits((prev) =>
           prev.map((v) =>
             v.id === editingVisitId
@@ -244,16 +304,17 @@ export default function VisitsPage() {
                     initials: selectedEngObj.initials,
                     bg: selectedEngObj.bg,
                   },
-                  notes: formNotes,
+                  notes: initialDisplayNotes,
                 }
               : v
           )
         );
         emitToast("success", "Visit updated.");
       } else {
-        const res = await visitsService.create(payload);
+        const res = await visitsService.create(basePayload);
+        savedId = String(res.data?.id ?? "");
         const newVisit: VisitItem = {
-          id: String(res.data?.id ?? ""),
+          id: savedId,
           date: formatDateStr(formDate),
           monthYear: "October 2026",
           center: formCenter,
@@ -264,13 +325,14 @@ export default function VisitsPage() {
             initials: selectedEngObj.initials,
             bg: selectedEngObj.bg,
           },
-          notes: formNotes,
+          notes: initialDisplayNotes,
         };
         setVisits([newVisit, ...visits]);
         emitToast("success", "Visit saved.");
       }
       setIsModalOpen(false);
     } catch (err) {
+      savedId = "";
       emitToast(
         "error",
         err instanceof ApiRequestError ? err.message : "Failed to save visit."
@@ -642,16 +704,7 @@ export default function VisitsPage() {
 
               {/* Findings & notes */}
               <div className={styles.formField} style={{ marginTop: "16px" }}>
-                <div className="d-flex justify-content-between align-items-center mb-1">
-                  <label className={styles.formLabel}>Findings & notes</label>
-                  <VoiceRecorderButton
-                    context="visits.notes"
-                    onTranscript={(t) => {
-                      setFormNotes((prev) => (prev ? `${prev}\n${t}` : t));
-                      setNotesSource("voice");
-                    }}
-                  />
-                </div>
+                <label className={styles.formLabel}>Findings & notes</label>
                 <div className={styles.notesWrapper}>
                   <textarea
                     placeholder="Error codes, parts needed, outcome..."
@@ -662,10 +715,13 @@ export default function VisitsPage() {
                       setNotesSource("typed");
                     }}
                   />
-                  <FontAwesomeIcon
-                    icon={faMicrophone}
+                  <VoiceRecorderButton
+                    context="visits.notes"
                     className={styles.micIcon}
-                    title="Voice input"
+                    onTranscript={(t) => {
+                      setFormNotes((prev) => (prev ? `${prev}\n${t}` : t));
+                      setNotesSource("voice");
+                    }}
                   />
                 </div>
               </div>

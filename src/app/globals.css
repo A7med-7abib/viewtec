@@ -38,3 +38,21 @@ html, body {
     padding-top: 72px;
   }
 }
+
+/* RTL Support */
+html[dir="rtl"] .mainContent {
+  margin-left: 0;
+  margin-right: 250px;
+}
+
+@media (max-width: 991px) {
+  html[dir="rtl"] .mainContent {
+    margin-right: 0;
+  }
+}
+
+html[dir="rtl"] [class*="micIcon"],
+html[dir="rtl"] [class*="MicIcon"] {
+  right: auto !important;
+  left: 12px !important;
+}

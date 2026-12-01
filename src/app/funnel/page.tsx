@@ -9,10 +9,17 @@ import {
   generateIdempotencyKey,
   mapFunnelProductFromApi,
   mapLeadFromApi,
+  mapLostReasonToApi,
   mapOpportunityFromApi,
+  mapTaskPriorityToApi,
   opportunitiesService,
   productsService,
+  resolveLookupId,
+  syncVoiceTranscriptToSavedRecord,
 } from "@/lib/api";
+import { useAuth } from "@/context/AuthContext";
+import { useVoice } from "@/context/VoiceContext";
+import VoiceRecorderButton from "./../_Components/VoiceRecorderButton/VoiceRecorderButton";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faFilter,
@@ -28,7 +35,6 @@ import {
   faCheck,
   faArrowRight,
   faArrowTrendUp,
-  faMicrophone,
   faCube,
   faFileLines,
   faRightLeft,
@@ -463,6 +469,8 @@ interface SalesFunnelPageProps {
 export default function SalesFunnelPage({
   initialStage = "lead",
 }: SalesFunnelPageProps) {
+  const { lookups } = useAuth();
+  const { consumePendingForSave } = useVoice();
   const [leads, setLeads] = useState<LeadItem[]>([]);
   const [funnelProducts, setFunnelProducts] = useState<FunnelProductItem[]>([]);
   const [activeStage, setActiveStage] = useState<FunnelStage>(initialStage);
@@ -641,24 +649,71 @@ export default function SalesFunnelPage({
       return;
     }
 
-    if (!customerContext.trim()) {
+    const existingContext = customerContext.trim();
+    let savedId = "";
+
+    const { hasPendingVoice, transcriptionId } = consumePendingForSave(
+      "opportunities.interest_notes",
+      async (transcript, tid) => {
+        if (!savedId) return;
+        const merged = existingContext ? `${existingContext} ${transcript}` : transcript;
+        await syncVoiceTranscriptToSavedRecord({
+          recordId: savedId,
+          transcript: merged,
+          transcriptionId: tid,
+          fetchRecord: (id) => opportunitiesService.get(id),
+          extractText: (data) => String(data.notes ?? ""),
+          updateRecord: (id, finalText, voiceId) =>
+            opportunitiesService.update(id, {
+              notes: finalText,
+              ...(voiceId ? { voice_transcription_id: voiceId } : {}),
+            }),
+          applyLocalUpdate: (id, finalText) => {
+            setOpportunities((prev) =>
+              prev.map((o) => (o.id === id ? { ...o, note: finalText } : o))
+            );
+          },
+        });
+      }
+    );
+
+    if (!existingContext && !hasPendingVoice) {
       alert("Please describe what happened with the customer.");
       return;
     }
 
+    const initialDisplayNote =
+      existingContext || (hasPendingVoice ? "Transcribing voice note..." : "");
+
     const cleanEngineer = assignedEngineer.replace(" (you)", "");
+    const isDoctorLead =
+      interestTargetLead.id.startsWith("doctor-") ||
+      interestTargetLead.type === "Doctor";
+    const numericLeadId = Number(interestTargetLead.id.replace(/^(doctor|center|lead)-/, "")) || 1;
+    const productId = resolveLookupId(
+      lookups?.products as Array<Record<string, unknown>> | undefined,
+      selectedProduct,
+      1
+    );
+    const engineerId = resolveLookupId(
+      lookups?.engineers as Array<Record<string, unknown>> | undefined,
+      cleanEngineer,
+      0
+    );
 
     try {
       const res = await opportunitiesService.create({
-        lead_id: interestTargetLead.id,
-        lead_type: interestTargetLead.type?.toLowerCase() || "doctor",
-        product: selectedProduct,
-        assigned_engineer: cleanEngineer,
-        note: customerContext.trim(),
+        lead_type: isDoctorLead ? "doctor" : "center",
+        lead_id: numericLeadId,
+        product_id: productId,
+        engineer_id: engineerId > 0 ? engineerId : undefined,
+        notes: existingContext || null,
+        ...(transcriptionId ? { voice_transcription_id: transcriptionId } : {}),
       });
 
+      savedId = String(res.data?.id ?? "");
       const newOpportunity: OpportunityItem = {
-        id: String(res.data?.id ?? ""),
+        id: savedId,
         oppCode: String(res.data?.opp_code ?? `OPP-${1050 + opportunities.length}`),
         leadId: interestTargetLead.id,
         customerName: interestTargetLead.name,
@@ -668,7 +723,7 @@ export default function SalesFunnelPage({
         assignedEngineer: cleanEngineer,
         followUpDate: "—",
         stage: "interest",
-        note: customerContext.trim(),
+        note: initialDisplayNote,
         createdAt: new Date().toLocaleDateString("en-US", {
           month: "short",
           day: "numeric",
@@ -679,7 +734,7 @@ export default function SalesFunnelPage({
       const historyEntry: HistoryItem = {
         date: newOpportunity.createdAt,
         action: "Lead → Interest",
-        desc: `Created opportunity for ${selectedProduct}. ${customerContext.trim()}`,
+        desc: `Created opportunity for ${selectedProduct}. ${initialDisplayNote}`,
       };
 
       setLeads((prev) =>
@@ -699,6 +754,7 @@ export default function SalesFunnelPage({
       setActiveStage("interest");
       emitToast("success", "Opportunity created.");
     } catch (err) {
+      savedId = "";
       emitToast(
         "error",
         err instanceof ApiRequestError ? err.message : "Failed to create opportunity."
@@ -762,24 +818,60 @@ export default function SalesFunnelPage({
     e.preventDefault();
     if (!schedulingDemoOpp) return;
 
+    const oppId = schedulingDemoOpp.id;
+    const existingDemoNotes = demoNotes.trim();
+    const { hasPendingVoice, transcriptionId } = consumePendingForSave(
+      "opportunities.demo_notes",
+      async (transcript, tid) => {
+        const merged = existingDemoNotes ? `${existingDemoNotes} ${transcript}` : transcript;
+        await syncVoiceTranscriptToSavedRecord({
+          recordId: oppId,
+          transcript: merged,
+          transcriptionId: tid,
+          fetchRecord: (id) => opportunitiesService.get(id),
+          extractText: (data) => String(data.notes ?? ""),
+          updateRecord: (id, finalText, voiceId) =>
+            opportunitiesService.update(id, {
+              notes: finalText,
+              ...(voiceId ? { voice_transcription_id: voiceId } : {}),
+            }),
+          applyLocalUpdate: (id, finalText) => {
+            setOpportunities((prev) =>
+              prev.map((o) => (o.id === id ? { ...o, note: finalText } : o))
+            );
+          },
+        });
+      }
+    );
+
     try {
-      await opportunitiesService.scheduleDemo(schedulingDemoOpp.id, {
+      const demoEngId = resolveLookupId(
+        lookups?.engineers as Array<Record<string, unknown>> | undefined,
+        demoDemonstratedBy,
+        0
+      );
+      await opportunitiesService.scheduleDemo(oppId, {
+        engineer_id: demoEngId > 0 ? demoEngId : undefined,
         start_date: demoStartDate,
-        start_time: demoStartTime,
-        end_date: demoEndDate,
-        demonstrated_by: demoDemonstratedBy,
-        location: demoLocation,
-        priority: demoPriority,
-        notes: demoNotes,
+        start_time: demoStartTime || null,
+        end_date: demoEndDate || null,
+        location: demoLocation || null,
+        priority: mapTaskPriorityToApi(demoPriority),
+        notes: existingDemoNotes || null,
+        move_to_demo: true,
+        ...(transcriptionId ? { voice_transcription_id: transcriptionId } : {}),
       });
 
       setOpportunities((prev) =>
         prev.map((o) =>
-          o.id === schedulingDemoOpp.id
+          o.id === oppId
             ? {
                 ...o,
                 stage: "consideration",
                 followUpDate: demoStartDate,
+                ...(hasPendingVoice && !existingDemoNotes
+                  ? { note: "Transcribing voice note..." }
+                  : {}),
               }
             : o
         )
@@ -813,25 +905,58 @@ export default function SalesFunnelPage({
       return;
     }
 
+    const oppId = markAsLostOpp.id;
+    const existingLostNotes = lostNotes.trim();
+    const { hasPendingVoice, transcriptionId } = consumePendingForSave(
+      "opportunities.lost_notes",
+      async (transcript, tid) => {
+        const merged = existingLostNotes ? `${existingLostNotes} ${transcript}` : transcript;
+        await syncVoiceTranscriptToSavedRecord({
+          recordId: oppId,
+          transcript: merged,
+          transcriptionId: tid,
+          fetchRecord: (id) => opportunitiesService.get(id),
+          extractText: (data) => String(data.lost_notes ?? data.notes ?? ""),
+          updateRecord: (id, finalText, voiceId) =>
+            opportunitiesService.update(id, {
+              notes: finalText,
+              ...(voiceId ? { voice_transcription_id: voiceId } : {}),
+            }),
+          applyLocalUpdate: (id, finalText) => {
+            setOpportunities((prev) =>
+              prev.map((o) =>
+                o.id === id ? { ...o, note: `Lost: ${lostReason} - ${finalText}` } : o
+              )
+            );
+          },
+        });
+      }
+    );
+
+    const displayNote = existingLostNotes
+      ? `${markAsLostOpp.note ? markAsLostOpp.note + " | " : ""}Lost: ${lostReason} - ${existingLostNotes}`
+      : hasPendingVoice
+        ? `Lost: ${lostReason} - Transcribing voice note...`
+        : `${markAsLostOpp.note ? markAsLostOpp.note + " | " : ""}Lost: ${lostReason}`;
+
     try {
-      await opportunitiesService.markLost(markAsLostOpp.id, {
-        reason: lostReason,
-        lost_date: lostDate,
-        notes: lostNotes,
+      await opportunitiesService.markLost(oppId, {
+        lost_reason: mapLostReasonToApi(lostReason),
+        lost_date: lostDate || null,
+        lost_notes: existingLostNotes || null,
+        ...(transcriptionId ? { voice_transcription_id: transcriptionId } : {}),
       });
 
       setOpportunities((prev) =>
         prev.map((o) =>
-          o.id === markAsLostOpp.id
+          o.id === oppId
             ? {
                 ...o,
                 stage: "fails",
                 followUpDate: "Closed Lost",
                 failStageFrom: o.stage.charAt(0).toUpperCase() + o.stage.slice(1),
                 failStatus: "Lost",
-                note: lostNotes
-                  ? `${o.note ? o.note + " | " : ""}Lost: ${lostReason} - ${lostNotes}`
-                  : `${o.note ? o.note + " | " : ""}Lost: ${lostReason}`,
+                note: displayNote,
               }
             : o
         )
@@ -1126,10 +1251,14 @@ export default function SalesFunnelPage({
   // Create Invoice / Complete Purchase (Intent cards)
   const handleOpenCreateInvoice = async (opp: OpportunityItem) => {
     try {
+      const todayIso = new Date().toISOString().slice(0, 10);
       await opportunitiesService.purchase(
         opp.id,
         {
+          sale_date: todayIso,
+          type: "device_sale",
           payment_plan: "installments",
+          channel: "bank_transfer",
         },
         generateIdempotencyKey()
       );
@@ -2874,24 +3003,17 @@ export default function SalesFunnelPage({
                   </label>
                   <div className={styles.textareaWrapper}>
                     <textarea
-                      required
                       className={styles.textareaWithMic}
                       placeholder="Describe what happened — context, entry point, potential..."
                       value={customerContext}
                       onChange={(e) => setCustomerContext(e.target.value)}
                     />
-                    <FontAwesomeIcon
-                      icon={faMicrophone}
+                    <VoiceRecorderButton
+                      context="opportunities.interest_notes"
                       className={styles.micIcon}
-                      title="Voice dictation"
-                      onClick={() => {
-                        setCustomerContext(
-                          (prev) =>
-                            prev +
-                            (prev ? " " : "") +
-                            "Doctor expressed immediate clinical requirement."
-                        );
-                      }}
+                      onTranscript={(t) =>
+                        setCustomerContext((prev) => (prev ? `${prev} ${t}` : t))
+                      }
                     />
                   </div>
 
@@ -3375,18 +3497,12 @@ export default function SalesFunnelPage({
                     value={demoNotes}
                     onChange={(e) => setDemoNotes(e.target.value)}
                   />
-                  <FontAwesomeIcon
-                    icon={faMicrophone}
+                  <VoiceRecorderButton
+                    context="opportunities.demo_notes"
                     className={styles.micIcon}
-                    title="Voice dictation"
-                    onClick={() => {
-                      setDemoNotes(
-                        (prev) =>
-                          prev +
-                          (prev ? " " : "") +
-                          "Bring demonstration unit and sterile trial pack."
-                      );
-                    }}
+                    onTranscript={(t) =>
+                      setDemoNotes((prev) => (prev ? `${prev} ${t}` : t))
+                    }
                   />
                 </div>
               </div>
@@ -3499,18 +3615,12 @@ export default function SalesFunnelPage({
                     value={customerFeedback}
                     onChange={(e) => setCustomerFeedback(e.target.value)}
                   />
-                  <FontAwesomeIcon
-                    icon={faMicrophone}
+                  <VoiceRecorderButton
+                    context="opportunities.demo_feedback"
                     className={styles.micIcon}
-                    title="Voice dictation"
-                    onClick={() => {
-                      setCustomerFeedback(
-                        (prev) =>
-                          prev +
-                          (prev ? " " : "") +
-                          "Customer provided positive initial impressions."
-                      );
-                    }}
+                    onTranscript={(t) =>
+                      setCustomerFeedback((prev) => (prev ? `${prev} ${t}` : t))
+                    }
                   />
                 </div>
               </div>
@@ -3575,18 +3685,12 @@ export default function SalesFunnelPage({
                         value={outcomeLostNotes}
                         onChange={(e) => setOutcomeLostNotes(e.target.value)}
                       />
-                      <FontAwesomeIcon
-                        icon={faMicrophone}
+                      <VoiceRecorderButton
+                        context="opportunities.lost_notes"
                         className={styles.inputMicIcon}
-                        title="Voice dictation"
-                        onClick={() => {
-                          setOutcomeLostNotes(
-                            (prev) =>
-                              prev +
-                              (prev ? " " : "") +
-                              "Customer decided against proceeding due to package offer from competitor."
-                          );
-                        }}
+                        onTranscript={(t) =>
+                          setOutcomeLostNotes((prev) => (prev ? `${prev} ${t}` : t))
+                        }
                       />
                     </div>
                   </div>
@@ -3838,18 +3942,12 @@ export default function SalesFunnelPage({
                     value={lostNotes}
                     onChange={(e) => setLostNotes(e.target.value)}
                   />
-                  <FontAwesomeIcon
-                    icon={faMicrophone}
+                  <VoiceRecorderButton
+                    context="opportunities.lost_notes"
                     className={styles.micIcon}
-                    title="Voice dictation"
-                    onClick={() => {
-                      setLostNotes(
-                        (prev) =>
-                          prev +
-                          (prev ? " " : "") +
-                          "Doctor opted for competitor due to existing package deal."
-                      );
-                    }}
+                    onTranscript={(t) =>
+                      setLostNotes((prev) => (prev ? `${prev} ${t}` : t))
+                    }
                   />
                 </div>
               </div>

@@ -1,6 +1,7 @@
 export * from "./client";
 export * from "./errors";
 export * from "./mappers";
+export * from "./voiceAttachment";
 export * from "./services/auth";
 export * from "./services/masterData";
 export * from "./services/fieldOps";

@@ -7,7 +7,9 @@ import {
   conferencesService,
   emitToast,
   mapConferenceFromApi,
+  syncVoiceTranscriptToSavedRecord,
 } from "@/lib/api";
+import { useVoice } from "@/context/VoiceContext";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faPlus,
@@ -18,10 +20,10 @@ import {
   faClock,
   faXmark,
   faCheck,
-  faMicrophone,
   faCalendarWeek,
   faTableCellsLarge,
 } from "@fortawesome/free-solid-svg-icons";
+import VoiceRecorderButton from "../_Components/VoiceRecorderButton/VoiceRecorderButton";
 
 // --- TYPES ---
 export type ConferenceStatus = "Ongoing" | "Upcoming" | "Past" | "Cancelled";
@@ -212,6 +214,7 @@ const INITIAL_CONFERENCES: ConferenceItem[] = [
 ];
 
 export default function EventsPage() {
+  const { consumePendingForSave } = useVoice();
   const [conferences, setConferences] = useState<ConferenceItem[]>([]);
 
   useEffect(() => {
@@ -375,23 +378,66 @@ export default function EventsPage() {
       notes: dailyPlans[idx]?.notes || "",
     }));
 
+    const daysApiPayload = dateList.map((_, idx) => {
+      const current = new Date(formStartDate);
+      current.setDate(current.getDate() + idx);
+      const isoDayDate = current.toISOString().slice(0, 10);
+      return {
+        day_date: isoDayDate,
+        notes: dailyPlans[idx]?.notes || null,
+      };
+    });
+
+    const existingNotes = formGeneralNotes.trim();
+    let savedId = "";
+
+    const { hasPendingVoice, transcriptionId } = consumePendingForSave(
+      "conferences.notes",
+      async (transcript, tid) => {
+        if (!savedId) return;
+        const merged = existingNotes ? `${existingNotes}\n${transcript}` : transcript;
+        await syncVoiceTranscriptToSavedRecord({
+          recordId: savedId,
+          transcript: merged,
+          transcriptionId: tid,
+          fetchRecord: (id) => conferencesService.get(id),
+          extractText: (data) => String(data.notes ?? ""),
+          updateRecord: (id, finalText, voiceId) =>
+            conferencesService.update(id, {
+              ...payload,
+              notes: finalText,
+              ...(voiceId ? { voice_transcription_id: voiceId } : {}),
+            }),
+          applyLocalUpdate: (id, finalText) => {
+            setConferences((prev) =>
+              prev.map((c) => (c.id === id ? { ...c, notes: finalText } : c))
+            );
+          },
+        });
+      }
+    );
+
+    const initialDisplayNotes =
+      existingNotes || (hasPendingVoice ? "Transcribing voice note..." : "");
+
     const payload = {
       name: formName.trim(),
       venue: formVenue.trim(),
       city: formCity,
-      doctors: uniqueDoctors,
       start_date: formStartDate,
       end_date: formEndDate,
-      start_time: formStartTime,
-      end_time: formEndTime,
-      notes: formGeneralNotes.trim(),
-      daily_plans: plansPayload,
+      start_time: formStartTime || null,
+      end_time: formEndTime || null,
+      notes: existingNotes || null,
+      days: daysApiPayload,
+      ...(transcriptionId ? { voice_transcription_id: transcriptionId } : {}),
     };
 
     try {
       const res = await conferencesService.create(payload);
+      savedId = String(res.data?.id ?? "");
       const newConference: ConferenceItem = {
-        id: String(res.data?.id ?? ""),
+        id: savedId,
         name: formName.trim(),
         status: "Upcoming",
         venue: formVenue.trim(),
@@ -404,7 +450,7 @@ export default function EventsPage() {
         endTime: formEndTime,
         timeDisplay: `${formStartTime} – ${formEndTime}`,
         assignedEngineers: [],
-        notes: formGeneralNotes.trim(),
+        notes: initialDisplayNotes,
         dailyPlans: plansPayload,
       };
 
@@ -412,6 +458,7 @@ export default function EventsPage() {
       setIsAddModalOpen(false);
       emitToast("success", "Conference created.");
     } catch (err) {
+      savedId = "";
       emitToast(
         "error",
         err instanceof ApiRequestError ? err.message : "Failed to save conference."
@@ -851,18 +898,15 @@ export default function EventsPage() {
                               updateDailyPlan(index, "notes", e.target.value)
                             }
                           />
-                          <FontAwesomeIcon
-                            icon={faMicrophone}
+                          <VoiceRecorderButton
+                            context="conferences.day_notes"
                             className={styles.micIcon}
-                            title="Voice dictation"
-                            onClick={() => {
+                            onTranscript={(t) => {
+                              const cur = dailyPlans[index]?.notes || "";
                               updateDailyPlan(
                                 index,
                                 "notes",
-                                (dailyPlans[index]?.notes
-                                  ? dailyPlans[index]?.notes + " "
-                                  : "") +
-                                  "Morning presentation & trial demonstration."
+                                cur ? `${cur} ${t}` : t
                               );
                             }}
                           />
@@ -922,18 +966,12 @@ export default function EventsPage() {
                     value={formGeneralNotes}
                     onChange={(e) => setFormGeneralNotes(e.target.value)}
                   />
-                  <FontAwesomeIcon
-                    icon={faMicrophone}
+                  <VoiceRecorderButton
+                    context="conferences.notes"
                     className={styles.micIcon}
-                    title="Voice dictation"
-                    onClick={() => {
-                      setFormGeneralNotes(
-                        (prev) =>
-                          prev +
-                          (prev ? " " : "") +
-                          "Prepare exhibition booth, banner displays, and demonstration devices."
-                      );
-                    }}
+                    onTranscript={(t) =>
+                      setFormGeneralNotes((prev) => (prev ? `${prev}\n${t}` : t))
+                    }
                   />
                 </div>
                 <span className={styles.fieldHelperText}>

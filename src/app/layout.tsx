@@ -4,6 +4,7 @@ import type { Metadata } from "next";
 import AppShell from "./_Components/AppShell/AppShell";
 import ToastHost from "./_Components/ToastHost/ToastHost";
 import { AuthProvider } from "@/context/AuthContext";
+import { VoiceProvider } from "@/context/VoiceContext";
 
 export const instant = false;
 
@@ -22,11 +23,13 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en">
+    <html lang="en" data-scroll-behavior="smooth">
       <body>
         <AuthProvider>
-          <AppShell>{children}</AppShell>
-          <ToastHost />
+          <VoiceProvider>
+            <AppShell>{children}</AppShell>
+            <ToastHost />
+          </VoiceProvider>
         </AuthProvider>
       </body>
     </html>

@@ -8,7 +8,7 @@ import { useAuth } from "@/context/AuthContext";
 import type { UserRole } from "@/types/api";
 
 export default function LoginPage() {
-  const { login, backendOffline } = useAuth();
+  const { login, backendOffline, locale, changeLocale } = useAuth();
   const [role, setRole] = useState<UserRole>("engineer");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -53,13 +53,31 @@ export default function LoginPage() {
     >
       <div className="card shadow-sm border-0" style={{ maxWidth: 460, width: "100%" }}>
         <div className="card-body p-4 p-md-5">
+          <div className="d-flex justify-content-end mb-2">
+            <div className="btn-group btn-group-sm" role="group">
+              <button
+                type="button"
+                className={`btn ${locale === "en" ? "btn-success" : "btn-outline-secondary"}`}
+                onClick={() => void changeLocale("en")}
+              >
+                EN
+              </button>
+              <button
+                type="button"
+                className={`btn ${locale === "ar" ? "btn-success" : "btn-outline-secondary"}`}
+                onClick={() => void changeLocale("ar")}
+              >
+                AR
+              </button>
+            </div>
+          </div>
           <div className="text-center mb-4">
             <Image
-              src="/Logo.svg"
+              src="/Logo.png"
               alt="ViewTec Logo"
               width={140}
               height={48}
-              style={{ width: "auto", height: 48 }}
+              style={{ width: "auto", height: "auto", maxHeight: 48 }}
             />
             <h1 className="h4 fw-bold mt-3 mb-1">ViewTec FieldOps</h1>
             <p className="text-muted small mb-0">

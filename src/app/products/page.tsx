@@ -6,8 +6,13 @@ import {
   ApiRequestError,
   emitToast,
   mapProductFromApi,
+  mapProductStatusToApi,
   productsService,
+  resolveLookupId,
+  syncVoiceTranscriptToSavedRecord,
 } from "@/lib/api";
+import { useAuth } from "@/context/AuthContext";
+import { useVoice } from "@/context/VoiceContext";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faMagnifyingGlass,
@@ -17,8 +22,8 @@ import {
   faTrashCan,
   faXmark,
   faCheck,
-  faMicrophone,
 } from "@fortawesome/free-solid-svg-icons";
+import VoiceRecorderButton from "../_Components/VoiceRecorderButton/VoiceRecorderButton";
 
 export type ProductStatus =
   | "Available"
@@ -179,6 +184,8 @@ const BANNER_COLORS = [
 ];
 
 export default function ProductsPage() {
+  const { lookups } = useAuth();
+  const { consumePendingForSave } = useVoice();
   const [products, setProducts] = useState<ProductItem[]>([]);
   const [selectedImageFile, setSelectedImageFile] = useState<File | null>(null);
 
@@ -319,28 +326,68 @@ export default function ProductsPage() {
             .slice(0, 3)
             .toUpperCase();
 
-    const payload = {
+    const chosenSpecs =
+      formSpecializations.length > 0 ? formSpecializations : ["Others"];
+    const specLookup = lookups?.product_specializations as
+      | Array<Record<string, unknown>>
+      | undefined;
+    const specializationIds = Array.from(
+      new Set(chosenSpecs.map((sp) => resolveLookupId(specLookup, sp, 1)))
+    );
+    const skuVal =
+      formModel.trim() || `VT-${autoAcronym}-${String(Date.now()).slice(-4)}`;
+
+    const existingDesc = formDescription.trim();
+    let savedId = editingProductId || "";
+
+    const { hasPendingVoice, transcriptionId } = consumePendingForSave(
+      "products.description",
+      async (transcript, tid) => {
+        if (!savedId) return;
+        const merged = existingDesc ? `${existingDesc} ${transcript}` : transcript;
+        await syncVoiceTranscriptToSavedRecord({
+          recordId: savedId,
+          transcript: merged,
+          transcriptionId: tid,
+          fetchRecord: (id) => productsService.get(id),
+          extractText: (data) => String(data.description ?? ""),
+          updateRecord: (id, finalText, voiceId) =>
+            productsService.update(id, {
+              ...apiPayload,
+              description: finalText,
+              ...(voiceId ? { voice_transcription_id: voiceId } : {}),
+            }),
+          applyLocalUpdate: (id, finalText) => {
+            setProducts((prev) =>
+              prev.map((p) => (p.id === id ? { ...p, description: finalText } : p))
+            );
+          },
+        });
+      }
+    );
+
+    const apiPayload = {
       name: formName.trim(),
       brand: formBrand.trim() || "NovaVision",
-      model: formModel.trim() || formName.trim().split(" ").pop() || "Standard",
-      acronym: autoAcronym,
-      banner_color: formBannerColor,
-      status: formStatus,
-      specializations:
-        formSpecializations.length > 0 ? formSpecializations : ["Others"],
-      stock_count: formStockCount,
-      installed_count: formInstalledCount,
-      description: formDescription.trim(),
+      sku: skuVal,
+      description: existingDesc || null,
+      status: mapProductStatusToApi(formStatus),
+      units_in_stock: Number(formStockCount) || 0,
+      catalog_price: 0,
+      specialization_ids: specializationIds,
+      ...(transcriptionId ? { voice_transcription_id: transcriptionId } : {}),
     };
 
+    const initialDisplayDesc =
+      existingDesc || (hasPendingVoice ? "Transcribing voice note..." : "");
+
     try {
-      let savedId = editingProductId || "";
       let signedImageUrl = formImageUrl || undefined;
 
       if (editingProductId) {
-        await productsService.update(editingProductId, payload);
+        await productsService.update(editingProductId, apiPayload);
       } else {
-        const res = await productsService.create(payload);
+        const res = await productsService.create(apiPayload);
         savedId = String(res.data?.id ?? "");
       }
 
@@ -353,17 +400,17 @@ export default function ProductsPage() {
 
       const savedProduct: ProductItem = {
         id: savedId,
-        name: payload.name,
-        brand: payload.brand,
-        model: payload.model,
+        name: apiPayload.name,
+        brand: apiPayload.brand,
+        model: skuVal,
         acronym: autoAcronym,
         bannerColor: formBannerColor,
         status: formStatus,
         imageUrl: signedImageUrl,
-        specializations: payload.specializations,
+        specializations: chosenSpecs,
         stockCount: formStockCount,
         installedCount: formInstalledCount,
-        description: payload.description,
+        description: initialDisplayDesc,
       };
 
       if (editingProductId) {
@@ -379,6 +426,7 @@ export default function ProductsPage() {
       setSelectedImageFile(null);
       setIsModalOpen(false);
     } catch (err) {
+      savedId = "";
       emitToast(
         "error",
         err instanceof ApiRequestError ? err.message : "Failed to save product."
@@ -661,10 +709,12 @@ export default function ProductsPage() {
                     value={formDescription}
                     onChange={(e) => setFormDescription(e.target.value)}
                   />
-                  <FontAwesomeIcon
-                    icon={faMicrophone}
+                  <VoiceRecorderButton
+                    context="products.description"
                     className={styles.micIcon}
-                    title="Voice input"
+                    onTranscript={(t) =>
+                      setFormDescription((prev) => (prev ? `${prev} ${t}` : t))
+                    }
                   />
                 </div>
               </div>

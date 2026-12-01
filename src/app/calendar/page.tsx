@@ -14,15 +14,18 @@ import {
   faChevronDown,
   faXmark,
   faCheck,
-  faMicrophone,
 } from "@fortawesome/free-solid-svg-icons";
 import styles from "./calendar.module.css";
+import VoiceRecorderButton from "../_Components/VoiceRecorderButton/VoiceRecorderButton";
 import {
   ApiRequestError,
   emitToast,
   mapTaskFromApi,
+  mapTaskPriorityToApi,
+  syncVoiceTranscriptToSavedRecord,
   tasksService,
 } from "@/lib/api";
+import { useVoice } from "@/context/VoiceContext";
 
 interface CalendarTask {
   id: string;
@@ -137,6 +140,7 @@ const timeSlots = [
 ];
 
 export default function CalendarPage() {
+  const { consumePendingForSave } = useVoice();
   const [tasks, setTasks] = useState<CalendarTask[]>([]);
   const [selectedStatus, setSelectedStatus] = useState("all");
   const [searchTerm, setSearchTerm] = useState("");
@@ -208,14 +212,11 @@ export default function CalendarPage() {
     e.stopPropagation();
     const target = tasks.find((t) => t.id === id);
     if (!target) return;
+    const nextCompleted = !target.completed;
     try {
-      if (!target.completed) {
-        await tasksService.complete(id);
-      } else {
-        await tasksService.update(id, { completed: false });
-      }
+      await tasksService.complete(id, { completed: nextCompleted });
       setTasks((prev) =>
-        prev.map((t) => (t.id === id ? { ...t, completed: !t.completed } : t))
+        prev.map((t) => (t.id === id ? { ...t, completed: nextCompleted } : t))
       );
     } catch (err) {
       emitToast(
@@ -272,7 +273,6 @@ export default function CalendarPage() {
 
   const handleSaveTask = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formNote.trim()) return;
 
     const startDec = parseTimeToDecimal(formStartTime);
     const endDec = parseTimeToDecimal(formEndTime);
@@ -280,13 +280,48 @@ export default function CalendarPage() {
     const d = new Date(formDate + "T00:00:00");
     const dayIdx = isNaN(d.getDay()) ? 2 : d.getDay();
 
+    const existingNote = formNote.trim();
+    let savedId = editingTaskId || "";
+
+    const { hasPendingVoice, transcriptionId } = consumePendingForSave(
+      "tasks.note",
+      async (transcript, tid) => {
+        if (!savedId) return;
+        const merged = existingNote ? `${existingNote} ${transcript}` : transcript;
+        await syncVoiceTranscriptToSavedRecord({
+          recordId: savedId,
+          transcript: merged,
+          transcriptionId: tid,
+          fetchRecord: (id) => tasksService.get(id),
+          extractText: (data) => String(data.note ?? ""),
+          updateRecord: (id, finalText, voiceId) =>
+            tasksService.update(id, {
+              ...payload,
+              note: finalText,
+              ...(voiceId ? { voice_transcription_id: voiceId } : {}),
+            }),
+          applyLocalUpdate: (id, finalText) => {
+            setTasks((prev) =>
+              prev.map((t) => (t.id === id ? { ...t, title: finalText } : t))
+            );
+          },
+        });
+      }
+    );
+
+    if (!existingNote && !hasPendingVoice) return;
+
+    const initialDisplayNote =
+      existingNote || (hasPendingVoice ? "Transcribing voice note..." : "");
+
     const payload = {
-      title: formNote.trim(),
-      date: formDate,
-      start_time: formStartTime,
-      end_time: formEndTime,
-      location: formCenter.trim(),
-      priority: formPriority,
+      note: existingNote || "Transcribing voice note...",
+      task_date: formDate,
+      start_time: formStartTime || null,
+      end_time: formEndTime || null,
+      center_text: formCenter.trim() || null,
+      priority: mapTaskPriorityToApi(formPriority),
+      ...(transcriptionId ? { voice_transcription_id: transcriptionId } : {}),
     };
 
     try {
@@ -299,7 +334,7 @@ export default function CalendarPage() {
                   ...t,
                   dayIndex: dayIdx,
                   dateStr: formDate,
-                  title: formNote.trim(),
+                  title: initialDisplayNote,
                   location: formCenter.trim() || "Local Center",
                   startTime: formStartTime,
                   endTime: formEndTime,
@@ -313,11 +348,12 @@ export default function CalendarPage() {
         emitToast("success", "Task updated.");
       } else {
         const res = await tasksService.create(payload);
+        savedId = String(res.data?.id ?? "");
         const newTask: CalendarTask = {
-          id: String(res.data?.id ?? ""),
+          id: savedId,
           dayIndex: dayIdx,
           dateStr: formDate,
-          title: formNote.trim(),
+          title: initialDisplayNote,
           location: formCenter.trim() || "Local Center",
           startTime: formStartTime,
           endTime: formEndTime,
@@ -331,6 +367,7 @@ export default function CalendarPage() {
       }
       setIsModalOpen(false);
     } catch (err) {
+      savedId = "";
       emitToast(
         "error",
         err instanceof ApiRequestError ? err.message : "Failed to save task."
@@ -743,16 +780,17 @@ export default function CalendarPage() {
                 </label>
                 <div className={styles.notesWrapper}>
                   <textarea
-                    required
                     placeholder="e.g. RetinaCam Duo — post-campaign follow-up"
                     className={styles.textarea}
                     value={formNote}
                     onChange={(e) => setFormNote(e.target.value)}
                   />
-                  <FontAwesomeIcon
-                    icon={faMicrophone}
+                  <VoiceRecorderButton
+                    context="tasks.note"
                     className={styles.micIcon}
-                    title="Voice input"
+                    onTranscript={(t) =>
+                      setFormNote((prev) => (prev ? `${prev} ${t}` : t))
+                    }
                   />
                 </div>
               </div>

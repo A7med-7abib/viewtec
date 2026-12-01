@@ -1,3 +1,5 @@
+import { getApiLocale } from "./client";
+
 const AVATAR_PALETTE = [
   "#059669",
   "#475569",
@@ -17,6 +19,9 @@ export function extractName(val: unknown, fallback = ""): string {
   if (typeof val === "string") return val;
   const obj = asObj(val);
   if (!obj) return fallback;
+  if (getApiLocale() === "ar") {
+    return String(obj.name_ar ?? obj.label ?? obj.name ?? obj.name_en ?? fallback);
+  }
   return String(obj.name ?? obj.name_en ?? obj.label ?? obj.name_ar ?? fallback);
 }
 
@@ -34,7 +39,7 @@ export function formatShortDate(iso?: unknown): string {
   if (!iso || typeof iso !== "string") return "";
   const d = new Date(iso.includes("T") ? iso : `${iso}T00:00:00`);
   if (isNaN(d.getTime())) return iso;
-  return d.toLocaleDateString("en-US", {
+  return d.toLocaleDateString(getApiLocale() === "ar" ? "ar-EG" : "en-US", {
     month: "short",
     day: "numeric",
     year: "numeric",
@@ -45,7 +50,10 @@ export function formatMonthYear(iso?: unknown): string {
   if (!iso || typeof iso !== "string") return "";
   const d = new Date(iso.includes("T") ? iso : `${iso}T00:00:00`);
   if (isNaN(d.getTime())) return "";
-  return d.toLocaleDateString("en-US", { month: "long", year: "numeric" });
+  return d.toLocaleDateString(getApiLocale() === "ar" ? "ar-EG" : "en-US", {
+    month: "long",
+    year: "numeric",
+  });
 }
 
 export function mapDoctorFromApi(d: Record<string, unknown>) {
@@ -547,4 +555,115 @@ export function mapEngineerFromApi(u: Record<string, unknown>, idx = 0) {
     performance: "Top performance" as const,
     notes: String(u.notes ?? ""),
   };
+}
+
+// ===================== OPENAPI REQUEST RESOLVERS =====================
+
+export function resolveLookupId(
+  items: Array<Record<string, unknown>> | undefined | null,
+  labelOrName: string | undefined | null,
+  fallbackId = 1
+): number {
+  if (!Array.isArray(items) || items.length === 0) return fallbackId;
+  const needle = (labelOrName ?? "").trim().toLowerCase();
+  if (needle) {
+    const exact = items.find((it) => {
+      const en = String(it.name_en ?? it.name ?? it.label ?? "").toLowerCase();
+      const ar = String(it.name_ar ?? "").toLowerCase();
+      return en === needle || ar === needle || en.includes(needle) || needle.includes(en);
+    });
+    if (exact && exact.id !== undefined) return Number(exact.id);
+  }
+  return Number(items[0]?.id ?? fallbackId);
+}
+
+export function mapTaskPriorityToApi(
+  priority?: string
+): "low" | "normal" | "high" | "urgent" {
+  const p = (priority ?? "normal").toLowerCase();
+  if (p === "low" || p === "normal" || p === "high" || p === "urgent") return p;
+  if (p === "medium") return "normal";
+  return "normal";
+}
+
+export function mapCenterTypeToApi(
+  type?: string
+): "private_eye_center" | "private_hospital" | "government_hospital" | "clinic" {
+  const t = (type ?? "").toLowerCase();
+  if (t.includes("private hospital")) return "private_hospital";
+  if (t.includes("government") || t.includes("public") || t.includes("academic")) {
+    return "government_hospital";
+  }
+  if (t.includes("clinic")) return "clinic";
+  return "private_eye_center";
+}
+
+export function mapProductStatusToApi(
+  status?: string
+): "available" | "demo_unit" | "archived" {
+  const s = (status ?? "").toLowerCase();
+  if (s.includes("demo")) return "demo_unit";
+  if (s.includes("archiv")) return "archived";
+  return "available";
+}
+
+export function mapVisitTypeToApi(
+  visitType?: string
+): "first_time" | "follow_up" | "check_device" | "collection" | "presentation" | "demo" {
+  const v = (visitType ?? "").toLowerCase();
+  if (v.includes("follow")) return "follow_up";
+  if (v.includes("check")) return "check_device";
+  if (v.includes("collect")) return "collection";
+  if (v.includes("present")) return "presentation";
+  if (v.includes("demo")) return "demo";
+  return "first_time";
+}
+
+export function mapDemoStatusToApi(
+  status?: string
+): "scheduled" | "completed" | "cancelled" | "postponed" {
+  const s = (status ?? "").toLowerCase();
+  if (s === "completed" || s === "cancelled" || s === "postponed") return s;
+  return "scheduled";
+}
+
+export function mapSaleTypeToApi(
+  type?: string
+): "device_sale" | "consumables" | "maintenance" {
+  const t = (type ?? "").toLowerCase();
+  if (t.includes("consum")) return "consumables";
+  if (t.includes("maint")) return "maintenance";
+  return "device_sale";
+}
+
+export function mapPaymentChannelToApi(
+  channel?: string
+): "cash" | "bank_transfer" | "instapay" | "vodafone_cash" | "card" | "other" {
+  const c = (channel ?? "").toLowerCase();
+  if (c.includes("cash") && c.includes("vodafone")) return "vodafone_cash";
+  if (c.includes("cash")) return "cash";
+  if (c.includes("insta")) return "instapay";
+  if (c.includes("card")) return "card";
+  if (c.includes("bank") || c.includes("transfer")) return "bank_transfer";
+  return "other";
+}
+
+export function mapLostReasonToApi(
+  reason?: string
+):
+  | "price_too_high"
+  | "purchased_from_competitor"
+  | "no_longer_interested"
+  | "budget_not_available"
+  | "product_not_suitable"
+  | "postponed"
+  | "other" {
+  const r = (reason ?? "").toLowerCase();
+  if (r.includes("price") || r.includes("expensive")) return "price_too_high";
+  if (r.includes("competitor")) return "purchased_from_competitor";
+  if (r.includes("interest")) return "no_longer_interested";
+  if (r.includes("budget")) return "budget_not_available";
+  if (r.includes("suitable") || r.includes("fit")) return "product_not_suitable";
+  if (r.includes("postpone") || r.includes("later")) return "postponed";
+  return "other";
 }

@@ -340,17 +340,14 @@ function EngineerDetailsContent() {
     if (e) e.stopPropagation();
     const target = tasks.find((t) => t.id === taskId);
     if (!target) return;
+    const nextCompleted = !target.completed;
     try {
-      if (!target.completed) {
-        await tasksService.complete(taskId);
-      } else {
-        await tasksService.update(taskId, { status: "pending" });
-      }
+      await tasksService.complete(taskId, { completed: nextCompleted });
       setTasks((prev) =>
-        prev.map((t) => (t.id === taskId ? { ...t, completed: !t.completed } : t))
+        prev.map((t) => (t.id === taskId ? { ...t, completed: nextCompleted } : t))
       );
       if (selectedTask && selectedTask.id === taskId) {
-        setSelectedTask((prev) => (prev ? { ...prev, completed: !prev.completed } : null));
+        setSelectedTask((prev) => (prev ? { ...prev, completed: nextCompleted } : null));
       }
     } catch (err) {
       emitToast(

@@ -27,6 +27,7 @@ import {
   faGlobe,
 } from "@fortawesome/free-solid-svg-icons";
 import { useAuth } from "@/context/AuthContext";
+import { t } from "@/i18n/translations";
 
 const AUTH_ROUTES = ["/login", "/forgot-password", "/reset-password", "/change-password"];
 
@@ -68,12 +69,12 @@ export default function Navbar() {
       <header className={styles.mobileTopbar}>
         <div className={styles.mobileLogo}>
           <Image
-            src="/Logo.svg"
+            src="/Logo.png"
             alt="Logo"
             width={110}
             height={36}
             priority
-            style={{ width: "auto", height: "32px" }}
+            style={{ width: "auto", height: "auto", maxHeight: "32px" }}
           />
         </div>
         <button
@@ -110,7 +111,7 @@ export default function Navbar() {
           </button>
         </div>
 
-        <div className={styles.menuTitle}>MAIN MENU</div>
+        <div className={styles.menuTitle}>{t("MAIN MENU", locale)}</div>
 
         <nav className={styles.menu}>
           {menuItems.map((item) => {
@@ -127,7 +128,7 @@ export default function Navbar() {
                 onClick={closeMobileMenu}
               >
                 <FontAwesomeIcon icon={item.icon} />
-                <span>{item.title}</span>
+                <span>{t(item.title, locale)}</span>
               </Link>
             );
           })}
@@ -138,7 +139,7 @@ export default function Navbar() {
               onClick={closeMobileMenu}
             >
               <FontAwesomeIcon icon={faShieldHalved} />
-              <span>Admin Panel</span>
+              <span>{t("Admin Panel", locale)}</span>
             </Link>
           )}
         </nav>
@@ -146,20 +147,32 @@ export default function Navbar() {
         <div className="mt-auto pt-3 border-top px-2 d-flex flex-column gap-2">
           {backendOffline && (
             <div className="badge bg-warning text-dark text-wrap py-2">
-              Backend Offline
+              {t("Backend Offline", locale)}
             </div>
           )}
 
           <div className="d-flex align-items-center justify-content-between gap-2">
-            <button
-              type="button"
-              className="btn btn-sm btn-outline-secondary d-flex align-items-center gap-1"
-              onClick={() => void changeLocale(locale === "en" ? "ar" : "en")}
-              title="Toggle language"
-            >
-              <FontAwesomeIcon icon={faGlobe} />
-              <span>{locale.toUpperCase()}</span>
-            </button>
+            <div className="btn-group btn-group-sm" role="group" aria-label="Language switch">
+              <button
+                type="button"
+                className={`btn ${locale === "en" ? "btn-success" : "btn-outline-secondary"}`}
+                onClick={() => {
+                  if (locale !== "en") void changeLocale("en");
+                }}
+              >
+                <FontAwesomeIcon icon={faGlobe} className="me-1" />
+                EN
+              </button>
+              <button
+                type="button"
+                className={`btn ${locale === "ar" ? "btn-success" : "btn-outline-secondary"}`}
+                onClick={() => {
+                  if (locale !== "ar") void changeLocale("ar");
+                }}
+              >
+                AR
+              </button>
+            </div>
 
             {unreadCount > 0 && (
               <span className="badge bg-danger rounded-pill d-flex align-items-center gap-1">
@@ -174,14 +187,14 @@ export default function Navbar() {
               <div className="text-truncate small">
                 <div className="fw-semibold text-truncate">{user.name}</div>
                 <div className="text-muted text-capitalize" style={{ fontSize: "0.75rem" }}>
-                  {user.role}
+                  {t(user.role, locale)}
                 </div>
               </div>
               <button
                 type="button"
                 className="btn btn-sm btn-outline-danger"
                 onClick={() => void logout()}
-                title="Sign Out"
+                title={t("Sign Out", locale)}
               >
                 <FontAwesomeIcon icon={faRightFromBracket} />
               </button>
@@ -193,7 +206,7 @@ export default function Navbar() {
               onClick={closeMobileMenu}
             >
               <FontAwesomeIcon icon={faRightToBracket} />
-              <span>Sign In</span>
+              <span>{t("Sign In", locale)}</span>
             </Link>
           )}
         </div>
