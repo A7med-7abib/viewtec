@@ -71,6 +71,20 @@ export interface PaginatedResponse<T> {
   links?: Record<string, string | null>;
 }
 
+export interface OpportunityTabCounts {
+  interest: number;
+  consideration: number;
+  consideration_only?: number;
+  demo?: number;
+  intent: number;
+  purchase: number;
+  lost: number;
+}
+
+export interface OpportunitiesPaginatedResponse<T> extends PaginatedResponse<T> {
+  tab_counts?: OpportunityTabCounts;
+}
+
 export interface DataResponse<T> {
   data: T;
   message?: string;

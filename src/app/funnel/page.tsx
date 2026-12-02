@@ -1,16 +1,18 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useCallback } from "react";
+import { useRouter } from "next/navigation";
 import styles from "./funnel.module.css";
 import {
   ApiRequestError,
+  BackendOpportunityStage,
   centersService,
+  defaultAllowedTransitionsForStage,
   doctorsService,
   emitToast,
   extractLookupNames,
   formatShortDate,
   funnelService,
-  generateIdempotencyKey,
   mapFunnelProductFromApi,
   mapLeadFromApi,
   mapLostReasonToApi,
@@ -21,6 +23,7 @@ import {
   resolveLookupId,
   syncVoiceTranscriptToSavedRecord,
 } from "@/lib/api";
+import type { OpportunityTabCounts } from "@/types/api";
 import { useAuth } from "@/context/AuthContext";
 import { useVoice } from "@/context/VoiceContext";
 import VoiceRecorderButton from "./../_Components/VoiceRecorderButton/VoiceRecorderButton";
@@ -42,6 +45,7 @@ import {
   faCube,
   faFileLines,
   faRightLeft,
+  faRotateLeft,
   faTrashCan,
   faVideo,
   faCalendarCheck,
@@ -65,6 +69,8 @@ export interface HistoryItem {
 
 export interface LeadItem {
   id: string;
+  leadType?: "center" | "doctor";
+  rawLeadId?: number;
   name: string;
   initials: string;
  
@@ -79,6 +85,13 @@ export interface LeadItem {
   history?: HistoryItem[];
 }
 
+export type OpportunityUiStage =
+  | "interest"
+  | "consideration"
+  | "intent"
+  | "purchase"
+  | "fails";
+
 export interface OpportunityItem {
   id: string;
   oppCode: string;
@@ -90,7 +103,12 @@ export interface OpportunityItem {
   product: string;
   assignedEngineer: string;
   followUpDate: string;
-  stage: "interest" | "consideration" | "intent" | "purchase" | "fails";
+  stage: OpportunityUiStage;
+  backendStage: BackendOpportunityStage;
+  stageLabel?: string;
+  allowedTransitions: BackendOpportunityStage[];
+  hasPendingDemoOutcome?: boolean;
+  pendingDemoId?: number;
   note: string;
   createdAt: string;
   demoDate?: string;
@@ -139,6 +157,55 @@ function getTodayIso(): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
+function stageToApiTab(
+  stage: FunnelStage
+): "interest" | "consideration" | "intent" | "purchase" | "lost" | null {
+  switch (stage) {
+    case "interest":
+      return "interest";
+    case "consideration":
+      return "consideration";
+    case "intent":
+      return "intent";
+    case "purchase":
+      return "purchase";
+    case "fails":
+      return "lost";
+    default:
+      return null;
+  }
+}
+
+const STAGE_OPTION_META: Record<
+  BackendOpportunityStage,
+  { title: string; desc: string }
+> = {
+  interest: {
+    title: "Interest",
+    desc: "Return opportunity to early interest stage with a note",
+  },
+  consideration: {
+    title: "Consideration",
+    desc: "Customer is evaluating product specifications and clinical fit",
+  },
+  demo: {
+    title: "Demo",
+    desc: "Schedule a live demonstration with an assigned engineer",
+  },
+  intent: {
+    title: "Intent (Negotiation)",
+    desc: "Move to commercial negotiation, pricing, and quotation",
+  },
+  purchased: {
+    title: "Purchase",
+    desc: "Won deal — create sales invoice and finalize purchase",
+  },
+  lost: {
+    title: "Fail",
+    desc: "Closed lost — record the lost reason",
+  },
+};
+
 interface SalesFunnelPageProps {
   initialStage?: FunnelStage;
 }
@@ -146,12 +213,15 @@ interface SalesFunnelPageProps {
 export default function SalesFunnelPage({
   initialStage = "lead",
 }: SalesFunnelPageProps) {
+  const router = useRouter();
   const { lookups, user } = useAuth();
   const { consumePendingForSave, resumePendingForTargetType } = useVoice();
   const [leads, setLeads] = useState<LeadItem[]>([]);
+  const [leadsTotal, setLeadsTotal] = useState<number>(0);
   const [funnelProducts, setFunnelProducts] = useState<FunnelProductItem[]>([]);
   const [activeStage, setActiveStage] = useState<FunnelStage>(initialStage);
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
+  const [tabCounts, setTabCounts] = useState<OpportunityTabCounts | null>(null);
 
   const PRODUCT_OPTIONS = useMemo(() => {
     if (funnelProducts.length > 0) return funnelProducts.map((p) => p.name);
@@ -163,24 +233,120 @@ export default function SalesFunnelPage({
     [lookups?.engineers]
   );
 
-  // Opportunities list (for Interest, Consideration, Intent, Purchase, Fails)
-  const [opportunities, setOpportunities] = useState<OpportunityItem[]>([]);
+  // Opportunities stored per UI tab (fetched via GET /api/v1/opportunities?filter[tab]=...)
+  const [tabOpportunities, setTabOpportunities] = useState<
+    Record<OpportunityUiStage, OpportunityItem[]>
+  >({
+    interest: [],
+    consideration: [],
+    intent: [],
+    purchase: [],
+    fails: [],
+  });
+
+  const updateOpportunityAcrossTabs = useCallback(
+    (oppId: string, updater: (o: OpportunityItem) => OpportunityItem) => {
+      setTabOpportunities((prev) => ({
+        interest: prev.interest.map((o) => (o.id === oppId ? updater(o) : o)),
+        consideration: prev.consideration.map((o) =>
+          o.id === oppId ? updater(o) : o
+        ),
+        intent: prev.intent.map((o) => (o.id === oppId ? updater(o) : o)),
+        purchase: prev.purchase.map((o) => (o.id === oppId ? updater(o) : o)),
+        fails: prev.fails.map((o) => (o.id === oppId ? updater(o) : o)),
+      }));
+    },
+    []
+  );
+
+  const fetchTabOpportunities = useCallback(
+    async (uiStage: OpportunityUiStage) => {
+      const apiTab = stageToApiTab(uiStage) ?? "interest";
+      const oppRes = await opportunitiesService.list({
+        filters: { tab: apiTab },
+        per_page: 100,
+      });
+      const oppRows = Array.isArray(oppRes.data) ? oppRes.data : [];
+      const mapped = oppRows.map((o, idx) =>
+        mapOpportunityFromApi(o as Record<string, unknown>, idx)
+      );
+      setTabOpportunities((prev) => ({
+        ...prev,
+        [uiStage]: mapped,
+      }));
+      if (oppRes.tab_counts) {
+        setTabCounts(oppRes.tab_counts);
+      }
+      return mapped;
+    },
+    []
+  );
+
+  const refreshFunnelData = useCallback(
+    async (stagesToRefresh?: OpportunityUiStage[]) => {
+      const currentUiStage: OpportunityUiStage =
+        activeStage === "interest" ||
+        activeStage === "consideration" ||
+        activeStage === "intent" ||
+        activeStage === "purchase" ||
+        activeStage === "fails"
+          ? activeStage
+          : "interest";
+      const uniqueStages = Array.from(
+        new Set<OpportunityUiStage>(
+          stagesToRefresh && stagesToRefresh.length > 0
+            ? [currentUiStage, ...stagesToRefresh]
+            : [currentUiStage]
+        )
+      );
+
+      await Promise.all([
+        ...uniqueStages.map((st) => fetchTabOpportunities(st).catch(() => [])),
+        funnelService
+          .leads({ per_page: 50 })
+          .then((leadsRes) => {
+            const leadRows = Array.isArray(leadsRes.data) ? leadsRes.data : [];
+            setLeads(
+              leadRows.map((l) => mapLeadFromApi(l as Record<string, unknown>))
+            );
+            setLeadsTotal(
+              typeof leadsRes.meta?.total === "number"
+                ? leadsRes.meta.total
+                : leadRows.length
+            );
+          })
+          .catch(() => {}),
+        productsService
+          .list({ per_page: 50 })
+          .then((prodRes) => {
+            const prodRows = Array.isArray(prodRes.data) ? prodRes.data : [];
+            setFunnelProducts(
+              prodRows.map((p, idx) =>
+                mapFunnelProductFromApi(p as Record<string, unknown>, idx)
+              )
+            );
+          })
+          .catch(() => {}),
+      ]);
+    },
+    [activeStage, fetchTabOpportunities]
+  );
 
   useEffect(() => {
     let active = true;
     Promise.all([
       funnelService.leads({ per_page: 50 }),
-      opportunitiesService.list({ per_page: 50 }),
       productsService.list({ per_page: 50 }),
     ])
-      .then(([leadsRes, oppRes, prodRes]) => {
+      .then(([leadsRes, prodRes]) => {
         if (!active) return;
         const leadRows = Array.isArray(leadsRes.data) ? leadsRes.data : [];
-        const oppRows = Array.isArray(oppRes.data) ? oppRes.data : [];
         const prodRows = Array.isArray(prodRes.data) ? prodRes.data : [];
         setLeads(leadRows.map((l) => mapLeadFromApi(l as Record<string, unknown>)));
-        setOpportunities(
-          oppRows.map((o, idx) => mapOpportunityFromApi(o as Record<string, unknown>, idx))
+        setLeadsTotal(
+          typeof leadsRes.meta?.total === "number"
+            ? leadsRes.meta.total
+            : leadRows.length
         );
         setFunnelProducts(
           prodRows.map((p, idx) =>
@@ -201,15 +367,54 @@ export default function SalesFunnelPage({
   }, []);
 
   useEffect(() => {
+    let active = true;
+    const targetTab: OpportunityUiStage =
+      activeStage === "interest" ||
+      activeStage === "consideration" ||
+      activeStage === "intent" ||
+      activeStage === "purchase" ||
+      activeStage === "fails"
+        ? activeStage
+        : "interest";
+    const apiTab = stageToApiTab(targetTab) ?? "interest";
+
+    opportunitiesService
+      .list({ filters: { tab: apiTab }, per_page: 100 })
+      .then((oppRes) => {
+        if (!active) return;
+        const oppRows = Array.isArray(oppRes.data) ? oppRes.data : [];
+        const mapped = oppRows.map((o, idx) =>
+          mapOpportunityFromApi(o as Record<string, unknown>, idx)
+        );
+        setTabOpportunities((prev) => ({
+          ...prev,
+          [targetTab]: mapped,
+        }));
+        if (oppRes.tab_counts) {
+          setTabCounts(oppRes.tab_counts);
+        }
+      })
+      .catch((err) => {
+        if (!active) return;
+        emitToast(
+          "error",
+          err instanceof ApiRequestError
+            ? err.message
+            : "Failed to load opportunities."
+        );
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [activeStage]);
+
+  useEffect(() => {
     return resumePendingForTargetType(
       "opportunity",
       (targetId) => {
-        setOpportunities((prev) =>
-          prev.map((o) =>
-            o.id === targetId && !o.note
-              ? { ...o, note: "Transcribing voice note..." }
-              : o
-          )
+        updateOpportunityAcrossTabs(targetId, (o) =>
+          !o.note ? { ...o, note: "Transcribing voice note..." } : o
         );
       },
       async (targetId, transcript) => {
@@ -218,29 +423,33 @@ export default function SalesFunnelPage({
           const freshText =
             String(latest.data?.notes ?? latest.data?.lost_notes ?? "").trim() ||
             transcript;
-          setOpportunities((prev) =>
-            prev.map((o) => (o.id === targetId ? { ...o, note: freshText } : o))
-          );
+          updateOpportunityAcrossTabs(targetId, (o) => ({
+            ...o,
+            note: freshText,
+          }));
         } catch {
-          setOpportunities((prev) =>
-            prev.map((o) => (o.id === targetId ? { ...o, note: transcript } : o))
-          );
+          updateOpportunityAcrossTabs(targetId, (o) => ({
+            ...o,
+            note: transcript,
+          }));
         }
       }
     );
-  }, [resumePendingForTargetType]);
+  }, [resumePendingForTargetType, updateOpportunityAcrossTabs]);
 
-  // Stage Counts
-  const interestOpportunities = opportunities.filter((o) => o.stage === "interest");
-  const interestCount = interestOpportunities.length;
-  const considerationOpportunities = opportunities.filter((o) => o.stage === "consideration");
-  const considerationCount = considerationOpportunities.length;
-  const intentOpportunities = opportunities.filter((o) => o.stage === "intent");
-  const intentCount = intentOpportunities.length;
-  const purchaseOpportunities = opportunities.filter((o) => o.stage === "purchase");
-  const purchaseCount = purchaseOpportunities.length;
-  const failsOpportunities = opportunities.filter((o) => o.stage === "fails");
-  const failsCount = failsOpportunities.length;
+  // Stage Lists & Live Badge Counts
+  const leadCount = leadsTotal || leads.length;
+  const interestOpportunities = tabOpportunities.interest;
+  const interestCount = tabCounts?.interest ?? interestOpportunities.length;
+  const considerationOpportunities = tabOpportunities.consideration;
+  const considerationCount =
+    tabCounts?.consideration ?? considerationOpportunities.length;
+  const intentOpportunities = tabOpportunities.intent;
+  const intentCount = tabCounts?.intent ?? intentOpportunities.length;
+  const purchaseOpportunities = tabOpportunities.purchase;
+  const purchaseCount = tabCounts?.purchase ?? purchaseOpportunities.length;
+  const failsOpportunities = tabOpportunities.fails;
+  const failsCount = tabCounts?.lost ?? failsOpportunities.length;
   const productsCount = funnelProducts.length;
 
   // Modals for Leads
@@ -278,13 +487,19 @@ export default function SalesFunnelPage({
   const [lostDate, setLostDate] = useState(() => getTodayIso());
   const [lostNotes, setLostNotes] = useState("");
 
-  // Change Stage Modal (Matching media_1795973813644_75a4a53f.png)
+  // Change Stage Modal
   const [changeStageOpp, setChangeStageOpp] = useState<OpportunityItem | null>(
     null
   );
-  const [selectedStageOption, setSelectedStageOption] = useState<
-    "demo" | "purchase" | "fail"
-  >("purchase");
+  const [selectedStageOption, setSelectedStageOption] =
+    useState<BackendOpportunityStage>("consideration");
+
+  // Confirm Stage Change with Note Modal (for interest / consideration / intent)
+  const [stageTransitionModal, setStageTransitionModal] = useState<{
+    opp: OpportunityItem;
+    toStage: "interest" | "consideration" | "intent";
+  } | null>(null);
+  const [stageTransitionNote, setStageTransitionNote] = useState("");
 
   // Edit Opportunity Modal (Fixed Edit Button)
   const [editingOpp, setEditingOpp] = useState<OpportunityItem | null>(null);
@@ -304,16 +519,16 @@ export default function SalesFunnelPage({
   const [recordOutcomeOpp, setRecordOutcomeOpp] =
     useState<OpportunityItem | null>(null);
   const [selectedOutcome, setSelectedOutcome] = useState<
-    "interested" | "not_interested" | "needs_time"
-  >("interested");
+    "ready" | "not" | "more"
+  >("ready");
   const [customerFeedback, setCustomerFeedback] = useState("");
-  // Additional fields for "Not interested"
+  // Additional fields for "Not interested" ("not")
   const [outcomeLostReason, setOutcomeLostReason] = useState("");
   const [outcomeLostDate, setOutcomeLostDate] = useState(() => getTodayIso());
   const [outcomeLostNotes, setOutcomeLostNotes] = useState("");
-  // Additional fields for "Needs more time"
+  // Additional fields for "Needs more time" ("more")
   const [outcomeNextFollowUpDate, setOutcomeNextFollowUpDate] = useState("");
-  const [outcomeKeepIn, setOutcomeKeepIn] = useState("Keep in Demo");
+  const [outcomeKeepIn, setOutcomeKeepIn] = useState<"demo" | "interest">("demo");
 
   // View Invoice Modal (Purchase Stage)
   const [viewingInvoiceOpp, setViewingInvoiceOpp] =
@@ -444,9 +659,7 @@ export default function SalesFunnelPage({
                 ...(voiceId ? { voice_transcription_id: voiceId } : {}),
               }),
             applyLocalUpdate: (id, finalText) => {
-              setOpportunities((prev) =>
-                prev.map((o) => (o.id === id ? { ...o, note: finalText } : o))
-              );
+              updateOpportunityAcrossTabs(id, (o) => ({ ...o, note: finalText }));
             },
           });
         },
@@ -463,9 +676,13 @@ export default function SalesFunnelPage({
 
     const cleanEngineer = assignedEngineer.replace(" (you)", "");
     const isDoctorLead =
+      interestTargetLead.leadType === "doctor" ||
       interestTargetLead.id.startsWith("doctor-") ||
       interestTargetLead.type === "Doctor";
-    const numericLeadId = Number(interestTargetLead.id.replace(/^(doctor|center|lead)-/, "")) || 1;
+    const numericLeadId =
+      interestTargetLead.rawLeadId ||
+      Number(interestTargetLead.id.replace(/^(doctor|center|lead)-/, "")) ||
+      1;
     const productId = resolveLookupId(
       lookups?.products as Array<Record<string, unknown>> | undefined,
       selectedProduct,
@@ -502,6 +719,8 @@ export default function SalesFunnelPage({
             assignedEngineer: cleanEngineer,
             followUpDate: "—",
             stage: "interest",
+            backendStage: "interest",
+            allowedTransitions: defaultAllowedTransitionsForStage("interest"),
             note: initialDisplayNote,
             createdAt: new Date().toLocaleDateString("en-US", {
               month: "short",
@@ -528,9 +747,13 @@ export default function SalesFunnelPage({
         )
       );
 
-      setOpportunities((prev) => [newOpportunity, ...prev]);
+      setTabOpportunities((prev) => ({
+        ...prev,
+        interest: [newOpportunity, ...prev.interest],
+      }));
       setInterestTargetLead(null);
       setActiveStage("interest");
+      void refreshFunnelData(["interest"]);
       emitToast("success", "Opportunity created.");
     } catch (err) {
       savedId = "";
@@ -569,10 +792,58 @@ export default function SalesFunnelPage({
     }
   };
 
-  // Open Change Stage Modal (media_1795973813644_75a4a53f.png)
+  // Open Change Stage Modal
   const handleOpenChangeStage = (opp: OpportunityItem) => {
-    setChangeStageOpp(opp);
-    setSelectedStageOption("purchase");
+    const allowed =
+      opp.allowedTransitions && opp.allowedTransitions.length > 0
+        ? opp.allowedTransitions
+        : defaultAllowedTransitionsForStage(opp.backendStage);
+    setChangeStageOpp({ ...opp, allowedTransitions: allowed });
+    setSelectedStageOption(allowed[0] ?? "consideration");
+  };
+
+  // Open Confirm Stage Transition (with note) Modal
+  const handleOpenStageTransitionModal = (
+    opp: OpportunityItem,
+    toStage: "interest" | "consideration" | "intent"
+  ) => {
+    setStageTransitionModal({ opp, toStage });
+    setStageTransitionNote("");
+  };
+
+  const handleConfirmStageTransition = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!stageTransitionModal) return;
+    const { opp, toStage } = stageTransitionModal;
+    const cleanNote = stageTransitionNote.trim();
+    if (!cleanNote) {
+      alert("Please enter a note for this stage change.");
+      return;
+    }
+    try {
+      await opportunitiesService.transitionStage(opp.id, {
+        to_stage: toStage,
+        note: cleanNote,
+      });
+      setStageTransitionModal(null);
+      await refreshFunnelData([
+        opp.stage,
+        toStage === "interest"
+          ? "interest"
+          : toStage === "consideration"
+            ? "consideration"
+            : "intent",
+      ]);
+      emitToast(
+        "success",
+        `${opp.customerName} moved to ${STAGE_OPTION_META[toStage].title}.`
+      );
+    } catch (err) {
+      emitToast(
+        "error",
+        err instanceof ApiRequestError ? err.message : "Failed to change stage."
+      );
+    }
   };
 
   // Open Schedule Demo Modal (media_1795976069915_e39642d1.png)
@@ -614,9 +885,7 @@ export default function SalesFunnelPage({
                 ...(voiceId ? { voice_transcription_id: voiceId } : {}),
               }),
             applyLocalUpdate: (id, finalText) => {
-              setOpportunities((prev) =>
-                prev.map((o) => (o.id === id ? { ...o, note: finalText } : o))
-              );
+              updateOpportunityAcrossTabs(id, (o) => ({ ...o, note: finalText }));
             },
           });
         },
@@ -637,27 +906,25 @@ export default function SalesFunnelPage({
         location: demoLocation || null,
         priority: mapTaskPriorityToApi(demoPriority),
         notes: existingDemoNotes || null,
-        move_to_demo: true,
+        move_to_demo: schedulingDemoOpp.backendStage !== "demo",
         ...(transcriptionId ? { voice_transcription_id: transcriptionId } : {}),
       });
       resolveTargetId(oppId);
 
-      setOpportunities((prev) =>
-        prev.map((o) =>
-          o.id === oppId
-            ? {
-                ...o,
-                stage: "consideration",
-                followUpDate: demoStartDate,
-                ...(hasPendingVoice && !existingDemoNotes
-                  ? { note: "Transcribing voice note..." }
-                  : {}),
-              }
-            : o
-        )
-      );
+      updateOpportunityAcrossTabs(oppId, (o) => ({
+        ...o,
+        stage: "consideration",
+        backendStage: "demo",
+        allowedTransitions: defaultAllowedTransitionsForStage("demo"),
+        hasPendingDemoOutcome: true,
+        followUpDate: demoStartDate,
+        ...(hasPendingVoice && !existingDemoNotes
+          ? { note: "Transcribing voice note..." }
+          : {}),
+      }));
 
       setSchedulingDemoOpp(null);
+      await refreshFunnelData(["interest", "consideration"]);
       emitToast("success", "Demo scheduled.");
     } catch (err) {
       rejectTarget();
@@ -688,7 +955,7 @@ export default function SalesFunnelPage({
 
     const oppId = markAsLostOpp.id;
     const existingLostNotes = lostNotes.trim();
-    const { hasPendingVoice, transcriptionId, resolveTargetId, rejectTarget } =
+    const { transcriptionId, resolveTargetId, rejectTarget } =
       consumePendingForSave(
         "opportunities.lost_notes",
         async (transcript, tid) => {
@@ -705,22 +972,15 @@ export default function SalesFunnelPage({
                 ...(voiceId ? { voice_transcription_id: voiceId } : {}),
               }),
             applyLocalUpdate: (id, finalText) => {
-              setOpportunities((prev) =>
-                prev.map((o) =>
-                  o.id === id ? { ...o, note: `Lost: ${lostReason} - ${finalText}` } : o
-                )
-              );
+              updateOpportunityAcrossTabs(id, (o) => ({
+                ...o,
+                note: `Lost: ${lostReason} - ${finalText}`,
+              }));
             },
           });
         },
         { targetType: "opportunity", targetField: "lost_notes" }
       );
-
-    const displayNote = existingLostNotes
-      ? `${markAsLostOpp.note ? markAsLostOpp.note + " | " : ""}Lost: ${lostReason} - ${existingLostNotes}`
-      : hasPendingVoice
-        ? `Lost: ${lostReason} - Transcribing voice note...`
-        : `${markAsLostOpp.note ? markAsLostOpp.note + " | " : ""}Lost: ${lostReason}`;
 
     try {
       await opportunitiesService.markLost(oppId, {
@@ -731,22 +991,8 @@ export default function SalesFunnelPage({
       });
       resolveTargetId(oppId);
 
-      setOpportunities((prev) =>
-        prev.map((o) =>
-          o.id === oppId
-            ? {
-                ...o,
-                stage: "fails",
-                followUpDate: "Closed Lost",
-                failStageFrom: o.stage.charAt(0).toUpperCase() + o.stage.slice(1),
-                failStatus: "Lost",
-                note: displayNote,
-              }
-            : o
-        )
-      );
-
       setMarkAsLostOpp(null);
+      await refreshFunnelData(["interest", "consideration", "intent", "fails"]);
       emitToast("success", "Opportunity marked as lost.");
     } catch (err) {
       rejectTarget();
@@ -767,32 +1013,16 @@ export default function SalesFunnelPage({
 
     if (selectedStageOption === "demo") {
       handleOpenScheduleDemo(opp);
-    } else if (selectedStageOption === "fail") {
+    } else if (selectedStageOption === "lost") {
       handleOpenMarkAsLost(opp);
-    } else if (selectedStageOption === "purchase") {
-      try {
-        await opportunitiesService.transitionStage(opp.id, {
-          to_stage: "purchased",
-          note: `Deal won — customer confirmed purchase of ${opp.product}`,
-        });
-        setOpportunities((prev) =>
-          prev.map((o) =>
-            o.id === opp.id
-              ? {
-                  ...o,
-                  stage: "purchase",
-                  followUpDate: "Purchased",
-                }
-              : o
-          )
-        );
-        emitToast("success", `Deal won! ${opp.customerName} moved to Purchase stage.`);
-      } catch (err) {
-        emitToast(
-          "error",
-          err instanceof ApiRequestError ? err.message : "Failed to change stage."
-        );
-      }
+    } else if (selectedStageOption === "purchased") {
+      handleOpenCreateInvoice(opp);
+    } else if (
+      selectedStageOption === "interest" ||
+      selectedStageOption === "consideration" ||
+      selectedStageOption === "intent"
+    ) {
+      handleOpenStageTransitionModal(opp, selectedStageOption);
     }
   };
 
@@ -830,20 +1060,14 @@ export default function SalesFunnelPage({
       if (engineerId > 0 && editOppEngineer !== editingOpp.assignedEngineer) {
         await opportunitiesService.assign(editingOpp.id, { engineer_id: engineerId });
       }
-      setOpportunities((prev) =>
-        prev.map((o) =>
-          o.id === editingOpp.id
-            ? {
-                ...o,
-                product: editOppProduct,
-                assignedEngineer: editOppEngineer,
-                phone: editOppPhone,
-                followUpDate: editOppFollowUp.trim() ? editOppFollowUp.trim() : "—",
-                note: editOppNote,
-              }
-            : o
-        )
-      );
+      updateOpportunityAcrossTabs(editingOpp.id, (o) => ({
+        ...o,
+        product: editOppProduct,
+        assignedEngineer: editOppEngineer,
+        phone: editOppPhone,
+        followUpDate: editOppFollowUp.trim() ? editOppFollowUp.trim() : "—",
+        note: editOppNote,
+      }));
       setEditingOpp(null);
       emitToast("success", "Opportunity updated.");
     } catch (err) {
@@ -866,7 +1090,13 @@ export default function SalesFunnelPage({
 
     try {
       await opportunitiesService.remove(opp.id);
-      setOpportunities((prev) => prev.filter((o) => o.id !== opp.id));
+      setTabOpportunities((prev) => ({
+        interest: prev.interest.filter((o) => o.id !== opp.id),
+        consideration: prev.consideration.filter((o) => o.id !== opp.id),
+        intent: prev.intent.filter((o) => o.id !== opp.id),
+        purchase: prev.purchase.filter((o) => o.id !== opp.id),
+        fails: prev.fails.filter((o) => o.id !== opp.id),
+      }));
       setLeads((prev) =>
         prev.map((l) =>
           l.id === opp.leadId
@@ -874,6 +1104,7 @@ export default function SalesFunnelPage({
             : l
         )
       );
+      void refreshFunnelData([opp.stage]);
       emitToast("success", "Opportunity removed.");
     } catch (err) {
       emitToast(
@@ -886,13 +1117,13 @@ export default function SalesFunnelPage({
   // Open Record Outcome Modal (Demo cards)
   const handleOpenRecordOutcome = (opp: OpportunityItem) => {
     setRecordOutcomeOpp(opp);
-    setSelectedOutcome("interested");
+    setSelectedOutcome("ready");
     setCustomerFeedback("");
     setOutcomeLostReason("");
     setOutcomeLostDate(getTodayIso());
     setOutcomeLostNotes("");
     setOutcomeNextFollowUpDate("");
-    setOutcomeKeepIn("Keep in Demo");
+    setOutcomeKeepIn("demo");
   };
 
   // Save Demo Outcome
@@ -900,79 +1131,41 @@ export default function SalesFunnelPage({
     e.preventDefault();
     if (!recordOutcomeOpp) return;
 
-    if (selectedOutcome === "not_interested" && !outcomeLostReason) {
+    if (selectedOutcome === "not" && !outcomeLostReason) {
       alert("Please select a lost reason.");
       return;
     }
-    if (selectedOutcome === "needs_time" && !outcomeNextFollowUpDate) {
+    if (selectedOutcome === "more" && !outcomeNextFollowUpDate) {
       alert("Please enter the next follow-up date.");
       return;
     }
 
     try {
-      if (selectedOutcome === "interested") {
+      if (selectedOutcome === "ready") {
         await opportunitiesService.recordDemoOutcome(recordOutcomeOpp.id, {
-          outcome: "interested",
+          outcome: "ready",
           feedback: customerFeedback || null,
         });
-        setOpportunities((prev) =>
-          prev.map((o) =>
-            o.id === recordOutcomeOpp.id
-              ? { ...o, stage: "purchase" as const, followUpDate: "Purchased" }
-              : o
-          )
-        );
-        emitToast("success", `${recordOutcomeOpp.customerName} moved to Purchase stage.`);
-      } else if (selectedOutcome === "not_interested") {
+        await refreshFunnelData(["consideration", "intent"]);
+        emitToast("success", `${recordOutcomeOpp.customerName} moved to Intent stage.`);
+      } else if (selectedOutcome === "not") {
         await opportunitiesService.recordDemoOutcome(recordOutcomeOpp.id, {
-          outcome: "not_interested",
+          outcome: "not",
           feedback: customerFeedback || null,
           lost_reason: mapLostReasonToApi(outcomeLostReason),
           lost_date: outcomeLostDate || null,
           lost_notes: outcomeLostNotes || null,
         });
-        setOpportunities((prev) =>
-          prev.map((o) =>
-            o.id === recordOutcomeOpp.id
-              ? {
-                  ...o,
-                  stage: "fails" as const,
-                  followUpDate: "Closed Lost",
-                  failStageFrom: "Consideration",
-                  failStatus: "Lost",
-                  note: outcomeLostNotes
-                    ? `${customerFeedback ? customerFeedback + " | " : ""}Lost: ${outcomeLostReason} - ${outcomeLostNotes}`
-                    : customerFeedback
-                    ? `${customerFeedback} | Lost: ${outcomeLostReason}`
-                    : `Lost: ${outcomeLostReason}`,
-                }
-              : o
-          )
-        );
+        await refreshFunnelData(["consideration", "fails"]);
         emitToast("success", `${recordOutcomeOpp.customerName} marked as not interested.`);
       } else {
-        const isKeepInDemo = outcomeKeepIn === "Keep in Demo";
         await opportunitiesService.recordDemoOutcome(recordOutcomeOpp.id, {
-          outcome: "needs_more_time",
+          outcome: "more",
           feedback: customerFeedback || null,
           follow_up_date: outcomeNextFollowUpDate,
-          return_to_interest: !isKeepInDemo,
+          keep_in: outcomeKeepIn,
         });
-        setOpportunities((prev) =>
-          prev.map((o) =>
-            o.id === recordOutcomeOpp.id
-              ? {
-                  ...o,
-                  stage: "consideration" as const,
-                  followUpDate: outcomeNextFollowUpDate,
-                  demoDate: isKeepInDemo ? o.demoDate || "Demo scheduled" : undefined,
-                  note: customerFeedback
-                    ? `${o.note ? o.note + " | " : ""}Needs more time: ${customerFeedback}`
-                    : o.note,
-                }
-              : o
-          )
-        );
+        await refreshFunnelData(["consideration", "interest"]);
         emitToast("success", `Follow-up saved for ${recordOutcomeOpp.customerName}.`);
       }
 
@@ -985,43 +1178,23 @@ export default function SalesFunnelPage({
     }
   };
 
-  // Create Invoice / Complete Purchase (Intent cards)
-  const handleOpenCreateInvoice = async (opp: OpportunityItem) => {
+  // Reopen a Lost Opportunity
+  const handleReopenOpportunity = async (opp: OpportunityItem) => {
     try {
-      const todayIso = new Date().toISOString().slice(0, 10);
-      await opportunitiesService.purchase(
-        opp.id,
-        {
-          sale_date: todayIso,
-          type: "device_sale",
-          payment_plan: "installments",
-          channel: "bank_transfer",
-        },
-        generateIdempotencyKey()
-      );
-
-      setOpportunities((prev) =>
-        prev.map((o) =>
-          o.id === opp.id
-            ? {
-                ...o,
-                stage: "purchase" as const,
-                followUpDate: "Purchased",
-                note: o.note
-                  ? `${o.note} | Invoice generated`
-                  : "Invoice generated",
-              }
-            : o
-        )
-      );
-
-      emitToast("success", "Invoice created and opportunity moved to Purchase.");
+      await opportunitiesService.reopen(opp.id);
+      await refreshFunnelData(["fails", "interest", "consideration", "intent"]);
+      emitToast("success", `${opp.customerName} reopened and returned to its previous stage.`);
     } catch (err) {
       emitToast(
         "error",
-        err instanceof ApiRequestError ? err.message : "Failed to complete purchase."
+        err instanceof ApiRequestError ? err.message : "Failed to reopen opportunity."
       );
     }
+  };
+
+  // Create Invoice (Navigate to New Sale with opportunity_id)
+  const handleOpenCreateInvoice = (opp: OpportunityItem) => {
+    router.push(`/sales?opportunity_id=${encodeURIComponent(opp.id)}`);
   };
 
   return (
@@ -1052,7 +1225,7 @@ export default function SalesFunnelPage({
               activeStage === "lead" ? "" : styles.tabCountBadgeInactive
             }`}
           >
-            {leads.length}
+            {leadCount}
           </span>
         </button>
 
@@ -1165,7 +1338,7 @@ export default function SalesFunnelPage({
           {/* Subheader and View Switcher */}
           <div className={styles.subHeaderRow}>
             <span className={styles.leadCountText}>
-              {leads.length} lead sources — doctors, centers and hospitals from
+              {leadCount} lead sources — doctors, centers and hospitals from
               the CRM database
             </span>
 
@@ -1587,7 +1760,9 @@ export default function SalesFunnelPage({
           {considerationOpportunities.length > 0 ? (
             <div className={styles.leadsGrid}>
               {considerationOpportunities.map((opp) => {
-                const isDemo = !!opp.demoDate;
+                const isDemo = opp.backendStage === "demo";
+                const canRecordOutcome =
+                  isDemo && opp.hasPendingDemoOutcome !== false;
                 return (
                   <div key={opp.id} className={styles.interestCard}>
                     <div>
@@ -1732,7 +1907,7 @@ export default function SalesFunnelPage({
                         <FontAwesomeIcon icon={faPen} />
                       </button>
 
-                      {isDemo ? (
+                      {canRecordOutcome ? (
                         <button
                           type="button"
                           className={styles.recordOutcomeBtn}
@@ -1740,6 +1915,34 @@ export default function SalesFunnelPage({
                         >
                           Record outcome
                         </button>
+                      ) : opp.backendStage === "consideration" ? (
+                        <div
+                          style={{
+                            display: "inline-flex",
+                            alignItems: "center",
+                            gap: 8,
+                            marginLeft: "auto",
+                            flexWrap: "wrap",
+                          }}
+                        >
+                          <button
+                            type="button"
+                            className={styles.interestOutlineBtn}
+                            onClick={() =>
+                              handleOpenStageTransitionModal(opp, "intent")
+                            }
+                          >
+                            Move to Intent
+                          </button>
+                          <button
+                            type="button"
+                            className={styles.scheduleDemoBtn}
+                            style={{ marginLeft: 0 }}
+                            onClick={() => handleOpenScheduleDemo(opp)}
+                          >
+                            Schedule Demo
+                          </button>
+                        </div>
                       ) : (
                         <button
                           type="button"
@@ -2234,15 +2437,17 @@ export default function SalesFunnelPage({
                       Note
                     </button>
 
-                    <button
-                      type="button"
-                      className={styles.interestIconBtn}
-                      title="Change stage"
-                      aria-label="Change stage"
-                      onClick={() => handleOpenChangeStage(opp)}
-                    >
-                      <FontAwesomeIcon icon={faRightLeft} />
-                    </button>
+                    {opp.allowedTransitions.length > 0 && (
+                      <button
+                        type="button"
+                        className={styles.interestIconBtn}
+                        title="Change stage"
+                        aria-label="Change stage"
+                        onClick={() => handleOpenChangeStage(opp)}
+                      >
+                        <FontAwesomeIcon icon={faRightLeft} />
+                      </button>
+                    )}
 
                     <button
                       type="button"
@@ -2256,7 +2461,18 @@ export default function SalesFunnelPage({
 
                     <button
                       type="button"
+                      className={styles.interestOutlineBtn}
+                      style={{ marginLeft: "auto" }}
+                      onClick={() => void handleReopenOpportunity(opp)}
+                    >
+                      <FontAwesomeIcon icon={faRotateLeft} style={{ marginRight: 6 }} />
+                      Reopen
+                    </button>
+
+                    <button
+                      type="button"
                       className={styles.createNewInterestBtn}
+                      style={{ marginLeft: 0 }}
                       onClick={() => {
                         const targetLead =
                           leads.find((l) => l.id === opp.leadId) || {
@@ -2408,99 +2624,49 @@ export default function SalesFunnelPage({
             </div>
 
             <form onSubmit={handleConfirmChangeStage}>
-              {/* Radio options: Demo, Purchase, Fail */}
+              {/* Radio options driven by allowed_transitions */}
               <div className={styles.stageOptionsList}>
-                {/* 1. Demo */}
-                <div
-                  className={`${styles.stageOptionCard} ${
-                    selectedStageOption === "demo"
-                      ? styles.stageOptionCardSelected
-                      : ""
-                  }`}
-                  onClick={() => setSelectedStageOption("demo")}
-                >
-                  <div
-                    className={`${styles.stageRadioCircle} ${
-                      selectedStageOption === "demo"
-                        ? styles.stageRadioCircleSelected
-                        : ""
-                    }`}
-                  >
-                    {selectedStageOption === "demo" && (
-                      <div className={styles.stageRadioInnerDot} />
-                    )}
-                  </div>
-                  <div className={styles.stageOptionText}>
-                    <span className={styles.stageOptionTitle}>Demo</span>
-                    <span className={styles.stageOptionDesc}>
-                      Optional — schedule a demonstration
-                    </span>
-                  </div>
-                </div>
-
-                {/* 2. Purchase (Replaced Consideration) */}
-                <div
-                  className={`${styles.stageOptionCard} ${
-                    selectedStageOption === "purchase"
-                      ? styles.stageOptionCardSelected
-                      : ""
-                  }`}
-                  onClick={() => setSelectedStageOption("purchase")}
-                >
-                  <div
-                    className={`${styles.stageRadioCircle} ${
-                      selectedStageOption === "purchase"
-                        ? styles.stageRadioCircleSelected
-                        : ""
-                    }`}
-                  >
-                    {selectedStageOption === "purchase" && (
-                      <div className={styles.stageRadioInnerDot} />
-                    )}
-                  </div>
-                  <div className={styles.stageOptionText}>
-                    <span className={styles.stageOptionTitle}>Purchase</span>
-                    <span className={styles.stageOptionDesc}>
-                      Won deal — customer accepted quotation and finalized
-                      purchase
-                    </span>
-                  </div>
-                </div>
-
-                {/* 3. Fail */}
-                <div
-                  className={`${styles.stageOptionCard} ${
-                    selectedStageOption === "fail"
-                      ? styles.stageOptionCardSelected
-                      : ""
-                  }`}
-                  onClick={() => setSelectedStageOption("fail")}
-                >
-                  <div
-                    className={`${styles.stageRadioCircle} ${
-                      selectedStageOption === "fail"
-                        ? styles.stageRadioCircleSelected
-                        : ""
-                    }`}
-                  >
-                    {selectedStageOption === "fail" && (
-                      <div className={styles.stageRadioInnerDot} />
-                    )}
-                  </div>
-                  <div className={styles.stageOptionText}>
-                    <span className={styles.stageOptionTitle}>Fail</span>
-                    <span className={styles.stageOptionDesc}>
-                      Closed lost — record the lost reason
-                    </span>
-                  </div>
-                </div>
+                {(changeStageOpp.allowedTransitions.length > 0
+                  ? changeStageOpp.allowedTransitions
+                  : defaultAllowedTransitionsForStage(changeStageOpp.backendStage)
+                ).map((optionKey) => {
+                  const meta = STAGE_OPTION_META[optionKey];
+                  const isSelected = selectedStageOption === optionKey;
+                  return (
+                    <div
+                      key={optionKey}
+                      className={`${styles.stageOptionCard} ${
+                        isSelected ? styles.stageOptionCardSelected : ""
+                      }`}
+                      onClick={() => setSelectedStageOption(optionKey)}
+                    >
+                      <div
+                        className={`${styles.stageRadioCircle} ${
+                          isSelected ? styles.stageRadioCircleSelected : ""
+                        }`}
+                      >
+                        {isSelected && (
+                          <div className={styles.stageRadioInnerDot} />
+                        )}
+                      </div>
+                      <div className={styles.stageOptionText}>
+                        <span className={styles.stageOptionTitle}>
+                          {meta.title}
+                        </span>
+                        <span className={styles.stageOptionDesc}>
+                          {meta.desc}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
 
               {/* Helper text */}
               <p className={styles.changeStageHelperText}>
                 Every stage change is confirmed and recorded in the interest
-                history. Demo is optional — Interest can move straight to
-                Purchase.
+                history. Available transitions depend on the opportunity&apos;s
+                current stage.
               </p>
 
               {/* Modal Footer */}
@@ -2514,6 +2680,71 @@ export default function SalesFunnelPage({
                 </button>
                 <button type="submit" className={styles.saveBtn}>
                   <span>Continue</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ================= CONFIRM STAGE CHANGE (WITH NOTE) MODAL ================= */}
+      {stageTransitionModal && (
+        <div
+          className={styles.modalOverlay}
+          onClick={() => setStageTransitionModal(null)}
+        >
+          <div
+            className={styles.modalContent}
+            style={{ maxWidth: 520 }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className={styles.modalHeader}>
+              <div>
+                <h2 className={styles.modalTitle}>Confirm stage change</h2>
+                <p className={styles.modalSubtitle}>
+                  {stageTransitionModal.opp.oppCode} —{" "}
+                  {stageTransitionModal.opp.customerName} · Move to{" "}
+                  {STAGE_OPTION_META[stageTransitionModal.toStage].title}
+                </p>
+              </div>
+              <button
+                type="button"
+                className={styles.closeIconBtn}
+                onClick={() => setStageTransitionModal(null)}
+              >
+                <FontAwesomeIcon icon={faXmark} />
+              </button>
+            </div>
+
+            <form
+              onSubmit={handleConfirmStageTransition}
+              style={{ display: "flex", flexDirection: "column", gap: 14 }}
+            >
+              <div className={styles.formField}>
+                <label className={styles.formLabel}>
+                  Stage transition note{" "}
+                  <span className={styles.requiredStar}>*</span>
+                </label>
+                <textarea
+                  required
+                  className={styles.textarea}
+                  placeholder="Explain why the opportunity is moving to this stage..."
+                  value={stageTransitionNote}
+                  onChange={(e) => setStageTransitionNote(e.target.value)}
+                />
+              </div>
+
+              <div className={styles.modalFooter} style={{ marginTop: 8 }}>
+                <button
+                  type="button"
+                  className={styles.cancelBtn}
+                  onClick={() => setStageTransitionModal(null)}
+                >
+                  Cancel
+                </button>
+                <button type="submit" className={styles.saveBtn}>
+                  <FontAwesomeIcon icon={faCheck} />
+                  <span>Confirm move</span>
                 </button>
               </div>
             </form>
@@ -3295,27 +3526,27 @@ export default function SalesFunnelPage({
               <div className={styles.outcomeCardsRow}>
                 <div
                   className={`${styles.outcomeCard} ${
-                    selectedOutcome === "interested"
+                    selectedOutcome === "ready"
                       ? styles.outcomeCardSelected
                       : ""
                   }`}
-                  onClick={() => setSelectedOutcome("interested")}
+                  onClick={() => setSelectedOutcome("ready")}
                 >
                   <div className={styles.outcomeCardTitle}>
                     Interested — ready to buy
                   </div>
                   <div className={styles.outcomeCardDesc}>
-                    Customer is convinced and wants to proceed with purchasing.
+                    Customer is convinced and wants to proceed to Intent / negotiation.
                   </div>
                 </div>
 
                 <div
                   className={`${styles.outcomeCard} ${
-                    selectedOutcome === "not_interested"
+                    selectedOutcome === "not"
                       ? styles.outcomeCardSelected
                       : ""
                   }`}
-                  onClick={() => setSelectedOutcome("not_interested")}
+                  onClick={() => setSelectedOutcome("not")}
                 >
                   <div className={styles.outcomeCardTitle}>Not interested</div>
                   <div className={styles.outcomeCardDesc}>
@@ -3326,11 +3557,11 @@ export default function SalesFunnelPage({
 
                 <div
                   className={`${styles.outcomeCard} ${
-                    selectedOutcome === "needs_time"
+                    selectedOutcome === "more"
                       ? styles.outcomeCardSelected
                       : ""
                   }`}
-                  onClick={() => setSelectedOutcome("needs_time")}
+                  onClick={() => setSelectedOutcome("more")}
                 >
                   <div className={styles.outcomeCardTitle}>
                     Needs more time
@@ -3363,7 +3594,7 @@ export default function SalesFunnelPage({
               </div>
 
               {/* Conditional Fields: NOT INTERESTED */}
-              {selectedOutcome === "not_interested" && (
+              {selectedOutcome === "not" && (
                 <div
                   style={{
                     display: "flex",
@@ -3435,7 +3666,7 @@ export default function SalesFunnelPage({
               )}
 
               {/* Conditional Fields: NEEDS MORE TIME */}
-              {selectedOutcome === "needs_time" && (
+              {selectedOutcome === "more" && (
                 <div style={{ marginTop: 14 }}>
                   <div className={styles.formRow}>
                     <div className={styles.formField}>
@@ -3461,12 +3692,14 @@ export default function SalesFunnelPage({
                       <select
                         className={styles.input}
                         value={outcomeKeepIn}
-                        onChange={(e) => setOutcomeKeepIn(e.target.value)}
+                        onChange={(e) =>
+                          setOutcomeKeepIn(
+                            e.target.value === "interest" ? "interest" : "demo"
+                          )
+                        }
                       >
-                        <option value="Keep in Demo">Keep in Demo</option>
-                        <option value="Move to Consideration">
-                          Move to Consideration
-                        </option>
+                        <option value="demo">Keep in Demo</option>
+                        <option value="interest">Return to Interest</option>
                       </select>
                     </div>
                   </div>

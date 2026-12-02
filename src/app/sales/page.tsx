@@ -15,6 +15,7 @@ import {
   mapPaymentChannelToApi,
   mapSaleFromApi,
   mapSaleTypeToApi,
+  opportunitiesService,
   productsService,
   resolveLookupId,
   salesService,
@@ -236,6 +237,9 @@ export default function SalesPage() {
   // --- Create / Edit Modal ---
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingDealId, setEditingDealId] = useState<string | null>(null);
+  const [linkedOpportunityId, setLinkedOpportunityId] = useState<number | null>(null);
+  const [linkedCenterOverrideId, setLinkedCenterOverrideId] = useState<number | null>(null);
+  const [linkedProductOverrideId, setLinkedProductOverrideId] = useState<number | null>(null);
 
   // --- View Detail Modal ---
   const [viewingDeal, setViewingDeal] = useState<SaleDeal | null>(null);
@@ -317,6 +321,99 @@ export default function SalesPage() {
     }
   }, [formPaymentPlan, scheduleParamsKey, regenerateSchedule]);
 
+  // Pre-open New Sale modal when navigated from Funnel Intent -> Create invoice (?opportunity_id=...)
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const oppIdParam = params.get("opportunity_id");
+    if (!oppIdParam) return;
+    const numericOppId = Number(oppIdParam);
+    if (!numericOppId) return;
+
+    let active = true;
+    opportunitiesService
+      .get(numericOppId)
+      .then((res) => {
+        if (!active || !res.data) return;
+        const opp = res.data as Record<string, unknown>;
+        const leadObj =
+          opp.lead && typeof opp.lead === "object"
+            ? (opp.lead as Record<string, unknown>)
+            : null;
+        const prodObj =
+          opp.product && typeof opp.product === "object"
+            ? (opp.product as Record<string, unknown>)
+            : null;
+        const engObj =
+          opp.engineer && typeof opp.engineer === "object"
+            ? (opp.engineer as Record<string, unknown>)
+            : null;
+
+        const todayIso = getTodayIso();
+        const centerName = extractName(leadObj, "");
+        const prodName = extractName(prodObj, "");
+        const price = Number(opp.agreed_price ?? prodObj?.catalog_price ?? 0);
+        const qty = Math.max(1, Number(opp.quantity ?? 1));
+
+        setEditingDealId(null);
+        setLinkedOpportunityId(numericOppId);
+        setLinkedCenterOverrideId(
+          leadObj?.type === "center" && leadObj.id !== undefined
+            ? Number(leadObj.id)
+            : String(opp.lead_type ?? "") === "center" && opp.lead_id !== undefined
+              ? Number(opp.lead_id)
+              : null
+        );
+        setLinkedProductOverrideId(
+          prodObj?.id !== undefined
+            ? Number(prodObj.id)
+            : opp.product_id !== undefined
+              ? Number(opp.product_id)
+              : null
+        );
+        if (centerName) setFormCenter(centerName);
+        setFormDate(todayIso);
+        setFormSaleType("Device Sale");
+        setFormDoctor(
+          String(opp.lead_type ?? "") === "doctor" && centerName
+            ? centerName
+            : "Not linked to a doctor"
+        );
+        if (prodName) setFormProduct(prodName);
+        setFormUnitPrice(price);
+        setFormQuantity(qty);
+        setFormEngineer(extractName(engObj, user?.name || ""));
+        setFormDiscount(0);
+        setFormTradeIn(0);
+        setFormPaymentPlan("Full Payment");
+        setFormChannel("Cash");
+        setFormAmountReceivedNow(price * qty);
+        setFormPaymentDate(todayIso);
+        setFormDownPayment(0);
+        setFormNumInstallments(3);
+        setFormFrequency("Monthly");
+        setFormFirstDueDate(getTodayIso(1));
+        setFormInstallmentsList([]);
+        prevScheduleParamsRef.current = "";
+        setIsModalOpen(true);
+
+        window.history.replaceState({}, "", "/sales");
+      })
+      .catch((err) => {
+        if (!active) return;
+        emitToast(
+          "error",
+          err instanceof ApiRequestError
+            ? err.message
+            : "Failed to load opportunity details for invoice."
+        );
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [user?.name]);
+
   // --- Filtered Deals ---
   const filteredDeals = useMemo(() => {
     return deals.filter((deal) => {
@@ -352,6 +449,9 @@ export default function SalesPage() {
     const firstProdPrice = firstProdName ? PRODUCT_CATALOG[firstProdName].price : 0;
     const firstProdType = firstProdName ? PRODUCT_CATALOG[firstProdName].type : "Device Sale";
     setEditingDealId(null);
+    setLinkedOpportunityId(null);
+    setLinkedCenterOverrideId(null);
+    setLinkedProductOverrideId(null);
     setFormCenter(CENTERS_LIST[0]?.name ?? "");
     setFormDate(todayIso);
     setFormSaleType(firstProdType);
@@ -379,6 +479,9 @@ export default function SalesPage() {
   const openEditModal = (deal: SaleDeal) => {
     const todayIso = getTodayIso();
     setEditingDealId(deal.id);
+    setLinkedOpportunityId(null);
+    setLinkedCenterOverrideId(null);
+    setLinkedProductOverrideId(null);
     setFormCenter(deal.center);
     setFormDate(deal.rawDate || todayIso);
     setFormSaleType(deal.type);
@@ -601,11 +704,14 @@ export default function SalesPage() {
       installments: formPaymentPlan === "Installments" ? [...formInstallmentsList] : undefined,
     };
 
-    const centerId = resolveLookupId(
-      centerRecords,
-      formCenter.split(" — ")[0].trim(),
-      1
-    );
+    const centerId =
+      linkedCenterOverrideId && linkedCenterOverrideId > 0
+        ? linkedCenterOverrideId
+        : resolveLookupId(
+            centerRecords,
+            formCenter.split(" — ")[0].trim(),
+            1
+          );
     const doctorId =
       formDoctor && formDoctor !== "Not linked to a doctor"
         ? resolveLookupId(doctorRecords, formDoctor, 0)
@@ -615,17 +721,21 @@ export default function SalesPage() {
       formEngineer,
       0
     );
-    const productId = resolveLookupId(
-      lookups?.products as Array<Record<string, unknown>> | undefined,
-      formProduct,
-      1
-    );
+    const productId =
+      linkedProductOverrideId && linkedProductOverrideId > 0
+        ? linkedProductOverrideId
+        : resolveLookupId(
+            lookups?.products as Array<Record<string, unknown>> | undefined,
+            formProduct,
+            1
+          );
 
     const apiSalePayload: Record<string, unknown> = {
       center_id: centerId,
       doctor_id: doctorId > 0 ? doctorId : null,
       engineer_id: engineerId > 0 ? engineerId : undefined,
       product_id: productId,
+      ...(linkedOpportunityId ? { opportunity_id: linkedOpportunityId } : {}),
       sale_date: formDate,
       type: mapSaleTypeToApi(formSaleType),
       unit_price: formUnitPrice,
@@ -663,11 +773,14 @@ export default function SalesPage() {
         );
         const savedDeal = res.data
           ? mapSaleFromApi(res.data as Record<string, unknown>)
-          : { ...newDeal, id: String(res.data?.id ?? "") };
+          : newDeal;
         idempotencyKeyRef.current = generateIdempotencyKey();
         setDeals((prev) => [savedDeal, ...prev]);
         emitToast("success", "Sale created.");
       }
+      setLinkedOpportunityId(null);
+      setLinkedCenterOverrideId(null);
+      setLinkedProductOverrideId(null);
       setIsModalOpen(false);
     } catch (err) {
       emitToast(

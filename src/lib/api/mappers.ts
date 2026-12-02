@@ -520,7 +520,10 @@ export function mapSaleFromApi(s: Record<string, unknown>, idx = 0) {
 
 export function mapLeadFromApi(l: Record<string, unknown>) {
   const name = String(l.name ?? "");
-  const isDoctor = String(l.lead_type ?? "") === "doctor";
+  const rawLeadType = String(l.lead_type ?? l.type ?? "center").toLowerCase();
+  const isDoctor = rawLeadType === "doctor";
+  const leadType: "center" | "doctor" = isDoctor ? "doctor" : "center";
+  const rawLeadId = Number(l.lead_id ?? l.id ?? 0);
   const typeLabel = isDoctor
     ? "Doctor"
     : String(l.center_type_label ?? "Private Eye Center");
@@ -528,7 +531,9 @@ export function mapLeadFromApi(l: Record<string, unknown>) {
   const firstEng = extractName(engineers[0], "Unassigned");
 
   return {
-    id: `${l.lead_type ?? "lead"}-${l.lead_id ?? l.id ?? ""}`,
+    id: `${leadType}-${l.lead_id ?? l.id ?? ""}`,
+    leadType,
+    rawLeadId,
     name,
     initials: makeInitials(name, "LD"),
     type: typeLabel as
@@ -550,10 +555,69 @@ export function mapLeadFromApi(l: Record<string, unknown>) {
   };
 }
 
+export type BackendOpportunityStage =
+  | "interest"
+  | "consideration"
+  | "demo"
+  | "intent"
+  | "purchased"
+  | "lost";
+
+export function defaultAllowedTransitionsForStage(
+  stage: BackendOpportunityStage
+): BackendOpportunityStage[] {
+  switch (stage) {
+    case "interest":
+      return ["consideration", "demo", "lost"];
+    case "consideration":
+      return ["interest", "demo", "intent", "lost"];
+    case "demo":
+      return ["consideration", "intent", "lost"];
+    case "intent":
+      return ["purchased", "lost"];
+    default:
+      return [];
+  }
+}
+
+function normalizeTransitionStage(raw: unknown): BackendOpportunityStage | null {
+  const s = String(raw ?? "").trim().toLowerCase();
+  if (
+    s === "interest" ||
+    s === "consideration" ||
+    s === "demo" ||
+    s === "intent" ||
+    s === "purchased" ||
+    s === "lost"
+  ) {
+    return s;
+  }
+  if (s === "purchase" || s === "won") return "purchased";
+  if (s === "fail" || s === "fails" || s === "failed") return "lost";
+  return null;
+}
+
 export function mapOpportunityFromApi(o: Record<string, unknown>, idx = 0) {
   const leadObj = asObj(o.lead);
   const customerName = extractName(leadObj, String(o.customer_name ?? "Customer"));
   const rawStage = String(o.stage ?? "interest").toLowerCase();
+  const backendStage: BackendOpportunityStage =
+    rawStage === "consideration" ||
+    rawStage === "demo" ||
+    rawStage === "intent" ||
+    rawStage === "purchased" ||
+    rawStage === "lost"
+      ? rawStage
+      : rawStage === "negotiation" || rawStage === "quotation"
+        ? "intent"
+        : rawStage === "purchase" || rawStage === "won"
+          ? "purchased"
+          : rawStage === "failed" || rawStage === "fails"
+            ? "lost"
+            : "interest";
+
+  const rawTab = String(o.tab ?? "").toLowerCase();
+  const tabOrStage = rawTab || backendStage;
   const stageMap: Record<
     string,
     "interest" | "consideration" | "intent" | "purchase" | "fails"
@@ -571,21 +635,49 @@ export function mapOpportunityFromApi(o: Record<string, unknown>, idx = 0) {
     failed: "fails",
     fails: "fails",
   };
-  const stage = stageMap[rawStage] ?? "interest";
+  const stage = stageMap[tabOrStage] ?? "interest";
+
+  const allowedTransitions: BackendOpportunityStage[] = Array.isArray(o.allowed_transitions)
+    ? o.allowed_transitions
+        .map((item) => normalizeTransitionStage(item))
+        .filter((x): x is BackendOpportunityStage => x !== null)
+    : defaultAllowedTransitionsForStage(backendStage);
+
   const saleObj = asObj(o.sale);
   const agreedPrice = Number(saleObj?.final_amount ?? o.agreed_price ?? 0);
   const demosRaw = Array.isArray(o.demos) ? o.demos : [];
-  const latestDemo = asObj(demosRaw[demosRaw.length - 1] ?? demosRaw[0]);
+  const nonCancelledDemos = demosRaw
+    .map((d) => asObj(d))
+    .filter((d): d is Record<string, unknown> => d !== null && String(d.status ?? "") !== "cancelled");
+  const pendingDemo =
+    [...nonCancelledDemos].reverse().find((d) => !d.outcome) ?? null;
+  const latestDemo =
+    pendingDemo ??
+    nonCancelledDemos[nonCancelledDemos.length - 1] ??
+    asObj(demosRaw[demosRaw.length - 1] ?? demosRaw[0]);
+
+  const hasPendingDemoOutcome =
+    typeof o.has_pending_demo_outcome === "boolean"
+      ? o.has_pending_demo_outcome
+      : backendStage === "demo"
+        ? demosRaw.length > 0
+          ? Boolean(pendingDemo)
+          : true
+        : false;
+
   const demoDate = latestDemo?.start_date
     ? `${formatShortDate(latestDemo.start_date)}${latestDemo.start_time ? ` · ${String(latestDemo.start_time)}` : ""}`
     : undefined;
   const quotationsRaw = Array.isArray(o.quotations) ? o.quotations : [];
   const latestQuote = asObj(quotationsRaw[quotationsRaw.length - 1] ?? quotationsRaw[0]);
+  const leadType = String(o.lead_type ?? leadObj?.type ?? "center").toLowerCase() === "doctor"
+    ? "doctor"
+    : "center";
 
   return {
     id: String(o.id ?? ""),
     oppCode: String(o.code ?? `OPP-${o.id}`),
-    leadId: `${o.lead_type ?? "lead"}-${o.lead_id ?? ""}`,
+    leadId: `${leadType}-${o.lead_id ?? leadObj?.id ?? ""}`,
     customerName,
     initials: makeInitials(customerName, "OP"),
     avatarBg: AVATAR_PALETTE[idx % AVATAR_PALETTE.length],
@@ -594,6 +686,16 @@ export function mapOpportunityFromApi(o: Record<string, unknown>, idx = 0) {
     assignedEngineer: extractName(o.engineer, ""),
     followUpDate: o.next_follow_up ? formatShortDate(o.next_follow_up) : "—",
     stage,
+    backendStage,
+    stageLabel: String(
+      o.stage_label ??
+        (backendStage === "purchased"
+          ? "Purchase"
+          : backendStage.charAt(0).toUpperCase() + backendStage.slice(1))
+    ),
+    allowedTransitions,
+    hasPendingDemoOutcome,
+    pendingDemoId: pendingDemo?.id !== undefined ? Number(pendingDemo.id) : undefined,
     note: String(o.notes ?? o.requirements ?? ""),
     createdAt: formatShortDate(o.created_at ?? o.stage_changed_at),
     demoDate,
@@ -616,7 +718,11 @@ export function mapOpportunityFromApi(o: Record<string, unknown>, idx = 0) {
         ? ("Paid" as const)
         : ("Partial" as const),
     failStatus: stage === "fails" ? ("Lost" as const) : undefined,
-    failStageFrom: o.lost_reason_label ? String(o.lost_reason_label) : undefined,
+    failStageFrom: o.previous_stage_label
+      ? String(o.previous_stage_label)
+      : o.lost_reason_label
+        ? String(o.lost_reason_label)
+        : undefined,
   };
 }
 

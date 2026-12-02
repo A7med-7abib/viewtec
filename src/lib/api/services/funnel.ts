@@ -1,6 +1,10 @@
-import { apiClient, generateIdempotencyKey } from "../client";
+import { apiClient, buildSpatieQuery, generateIdempotencyKey, SpatieQueryOptions } from "../client";
 import { createCrudService } from "./masterData";
-import type { DataResponse, PaginatedResponse } from "@/types/api";
+import type {
+  DataResponse,
+  OpportunitiesPaginatedResponse,
+  PaginatedResponse,
+} from "@/types/api";
 
 export const funnelService = {
   async leads(params?: {
@@ -60,6 +64,17 @@ export const funnelService = {
 
 export const opportunitiesService = {
   ...createCrudService("/api/v1/opportunities"),
+
+  async list(
+    query?: SpatieQueryOptions
+  ): Promise<OpportunitiesPaginatedResponse<Record<string, unknown>>> {
+    const res = await apiClient.get<
+      OpportunitiesPaginatedResponse<Record<string, unknown>>
+    >("/api/v1/opportunities", {
+      params: buildSpatieQuery(query),
+    });
+    return res.data;
+  },
 
   async transitionStage(
     opportunityId: string | number,

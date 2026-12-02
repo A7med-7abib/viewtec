@@ -283,6 +283,13 @@ export const AR_DICTIONARY: Record<string, string> = {
   "Lost date": "تاريخ الخسارة",
   "What happened with the customer?": "ماذا حدث مع العميل؟",
   "Save & move to Demo": "حفظ ونقل لمرحلة العرض",
+  "Move to Intent": "نقل إلى التفاوض",
+  Reopen: "إعادة فتح",
+  "Reopen opportunity": "إعادة فتح الفرصة",
+  "Confirm stage change": "تأكيد تغيير المرحلة",
+  "Keep in Demo": "الإبقاء في مرحلة العرض",
+  "Return to Interest": "العودة لمرحلة الاهتمام",
+  Fail: "فرصة مفقودة",
 
   // Transportation
   "Add trip": "إضافة رحلة",
