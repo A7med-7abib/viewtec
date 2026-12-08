@@ -8,6 +8,7 @@ import {
   doctorsService,
   emitToast,
   extractLookupNames,
+  extractName,
   formatShortDate,
   mapConferenceFromApi,
   resolveLookupId,
@@ -29,6 +30,10 @@ import {
   faTableCellsLarge,
 } from "@fortawesome/free-solid-svg-icons";
 import VoiceRecorderButton from "../_Components/VoiceRecorderButton/VoiceRecorderButton";
+import MapLocationPicker, {
+  type ResolvedPlace,
+} from "../_Components/MapLocationPicker/MapLocationPicker";
+import { canEditModule } from "@/lib/permissions";
 
 // --- TYPES ---
 export type ConferenceStatus = "Ongoing" | "Upcoming" | "Past" | "Cancelled";
@@ -69,9 +74,11 @@ function getTodayIso(): string {
 }
 
 export default function EventsPage() {
-  const { lookups } = useAuth();
+  const { lookups, user } = useAuth();
+  const canEditConferences = canEditModule(user, "conferences");
   const { consumePendingForSave, resumePendingForTargetType } = useVoice();
   const [conferences, setConferences] = useState<ConferenceItem[]>([]);
+  const [calendarDemos, setCalendarDemos] = useState<Array<Record<string, unknown>>>([]);
   const [doctorRecords, setDoctorRecords] = useState<Array<Record<string, unknown>>>([]);
 
   const availableCities = useMemo(() => {
@@ -87,11 +94,17 @@ export default function EventsPage() {
 
   useEffect(() => {
     let active = true;
+    const now = new Date();
+    const fromIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`;
+    const lastDay = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+    const toIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(lastDay).padStart(2, "0")}`;
+
     Promise.all([
       conferencesService.list({ per_page: 50 }),
       doctorsService.list({ per_page: 100 }).catch(() => ({ data: [] })),
+      conferencesService.calendar({ from: fromIso, to: toIso }).catch(() => ({ data: {} })),
     ])
-      .then(([res, doctorsRes]) => {
+      .then(([res, doctorsRes, calRes]) => {
         if (!active) return;
         const rows = Array.isArray(res.data) ? res.data : [];
         setConferences(
@@ -99,6 +112,10 @@ export default function EventsPage() {
         );
         if (Array.isArray(doctorsRes.data)) {
           setDoctorRecords(doctorsRes.data as Array<Record<string, unknown>>);
+        }
+        const calObj = ((calRes as { data?: unknown })?.data ?? calRes ?? {}) as Record<string, unknown>;
+        if (Array.isArray(calObj.demos)) {
+          setCalendarDemos(calObj.demos as Array<Record<string, unknown>>);
         }
       })
       .catch((err) => {
@@ -157,6 +174,12 @@ export default function EventsPage() {
   const [formEndTime, setFormEndTime] = useState("17:00");
   const [formVenue, setFormVenue] = useState("");
   const [formCity, setFormCity] = useState("");
+  const [formAddress, setFormAddress] = useState("");
+  const [formMapUrl, setFormMapUrl] = useState("");
+  const [formPlaceId, setFormPlaceId] = useState<string | null>(null);
+  const [formLat, setFormLat] = useState<number | null>(null);
+  const [formLng, setFormLng] = useState<number | null>(null);
+  const [mapError, setMapError] = useState<string | null>(null);
   const [formGeneralNotes, setFormGeneralNotes] = useState("");
 
   // Dynamic Daily Plans State
@@ -230,6 +253,19 @@ export default function EventsPage() {
     });
   };
 
+  const handleMapResolved = (place: ResolvedPlace) => {
+    setMapError(null);
+    if (place.map_url) setFormMapUrl(place.map_url);
+    setFormPlaceId(place.google_place_id ?? null);
+    setFormLat(typeof place.lat === "number" ? place.lat : null);
+    setFormLng(typeof place.lng === "number" ? place.lng : null);
+    if (place.venue || place.name) setFormVenue(String(place.venue ?? place.name));
+    if (place.city || place.governorate_name) {
+      setFormCity(String(place.city ?? place.governorate_name));
+    }
+    if (place.address) setFormAddress(place.address);
+  };
+
   const handleOpenAddModal = () => {
     const todayIso = getTodayIso();
     setFormName("");
@@ -239,6 +275,12 @@ export default function EventsPage() {
     setFormEndTime("17:00");
     setFormVenue("");
     setFormCity(availableCities[0] ?? "");
+    setFormAddress("");
+    setFormMapUrl("");
+    setFormPlaceId(null);
+    setFormLat(null);
+    setFormLng(null);
+    setMapError(null);
     setFormGeneralNotes("");
     setDailyPlans([{ doctorName: "", notes: "" }]);
     setIsAddModalOpen(true);
@@ -304,7 +346,9 @@ export default function EventsPage() {
               conferencesService.update(id, {
                 ...payload,
                 notes: finalText,
-                ...(voiceId ? { voice_transcription_id: voiceId } : {}),
+                ...(voiceId
+                  ? { voice_transcription_id: voiceId, voice_transcription_field: "notes" }
+                  : {}),
               }),
             applyLocalUpdate: (id, finalText) => {
               setConferences((prev) =>
@@ -323,13 +367,20 @@ export default function EventsPage() {
       name: formName.trim(),
       venue: formVenue.trim(),
       city: formCity,
+      address: formAddress.trim() || null,
+      map_url: formMapUrl.trim() || null,
+      ...(formPlaceId ? { google_place_id: formPlaceId } : {}),
+      ...(formLat !== null ? { lat: formLat } : {}),
+      ...(formLng !== null ? { lng: formLng } : {}),
       start_date: formStartDate,
       end_date: formEndDate,
       start_time: formStartTime || null,
       end_time: formEndTime || null,
       notes: existingNotes || null,
       days: daysApiPayload,
-      ...(transcriptionId ? { voice_transcription_id: transcriptionId } : {}),
+      ...(transcriptionId
+        ? { voice_transcription_id: transcriptionId, voice_transcription_field: "notes" }
+        : {}),
     };
 
     try {
@@ -362,6 +413,19 @@ export default function EventsPage() {
     } catch (err) {
       savedId = "";
       rejectTarget();
+      if (err instanceof ApiRequestError && err.status === 422 && err.errors) {
+        const dup =
+          err.errors.map_url_hash?.[0] ??
+          err.errors.google_place_id?.[0] ??
+          err.errors.map_url?.[0];
+        if (dup) {
+          setMapError(
+            /unique|taken|already/i.test(dup)
+              ? "This location is already registered."
+              : dup
+          );
+        }
+      }
       emitToast(
         "error",
         err instanceof ApiRequestError ? err.message : "Failed to save conference."
@@ -412,14 +476,16 @@ export default function EventsPage() {
        
         </div>
 
-        <button
-          type="button"
-          className={styles.addConferenceBtn}
-          onClick={handleOpenAddModal}
-        >
-          <FontAwesomeIcon icon={faPlus} />
-          <span>Add Conference</span>
-        </button>
+        {canEditConferences && (
+          <button
+            type="button"
+            className={styles.addConferenceBtn}
+            onClick={handleOpenAddModal}
+          >
+            <FontAwesomeIcon icon={faPlus} />
+            <span>Add Conference</span>
+          </button>
+        )}
       </div>
 
       {/* Filter and View Bar */}
@@ -622,6 +688,12 @@ export default function EventsPage() {
                   return s && cellIso >= s && cellIso <= e;
                 });
 
+                const demoMatches = calendarDemos.filter((d) => {
+                  const s = String(d.start_date ?? "").slice(0, 10);
+                  const e = String(d.end_date ?? d.start_date ?? "").slice(0, 10);
+                  return s && cellIso >= s && cellIso <= e;
+                });
+
                 return (
                   <div key={cellIso} className={styles.calendarDayCell}>
                     <span className={styles.calendarDayNumber}>{dayNum}</span>
@@ -632,6 +704,20 @@ export default function EventsPage() {
                         title={`${m.name} (${m.city})`}
                       >
                         {m.name}
+                      </div>
+                    ))}
+                    {demoMatches.map((d, di) => (
+                      <div
+                        key={`demo-${String(d.id ?? di)}`}
+                        className={styles.calendarEventItem}
+                        style={{
+                          backgroundColor: "#ffedd5",
+                          color: "#9a3412",
+                          borderColor: "#fed7aa",
+                        }}
+                        title={`Demo: ${extractName(d.center, "")} — ${extractName(d.product, "")}`}
+                      >
+                        Demo: {extractName(d.product, extractName(d.center, "Demo"))}
                       </div>
                     ))}
                   </div>
@@ -817,7 +903,8 @@ export default function EventsPage() {
                             }
                           />
                           <VoiceRecorderButton
-                            context="conferences.day_notes"
+                            context="conferences.notes"
+                            fieldKey={`conferences.day_notes.${index}`}
                             className={styles.micIcon}
                             onTranscript={(t) => {
                               const cur = dailyPlans[index]?.notes || "";
@@ -837,6 +924,22 @@ export default function EventsPage() {
 
               {/* LOCATION SECTION */}
               <div className={styles.sectionHeading}>LOCATION</div>
+              <div className={styles.formField}>
+                <label className={styles.formLabel}>Google Maps Location</label>
+                <MapLocationPicker
+                  value={formMapUrl}
+                  onChange={setFormMapUrl}
+                  onResolved={handleMapResolved}
+                  error={mapError}
+                  onClearError={() => setMapError(null)}
+                  wrapperClassName={styles.mapInputWrapper}
+                  inputClassName={styles.input}
+                  buttonClassName={styles.mapPinBtn}
+                  helperClassName={styles.fieldHelperText}
+                  placeholder="Paste Google Maps link, coordinates, or venue name"
+                />
+              </div>
+
               <div className={styles.formRow}>
                 <div className={styles.formField}>
                   <label className={styles.formLabel}>
@@ -870,6 +973,17 @@ export default function EventsPage() {
                     ))}
                   </select>
                 </div>
+              </div>
+
+              <div className={styles.formField}>
+                <label className={styles.formLabel}>Address</label>
+                <input
+                  type="text"
+                  className={styles.input}
+                  placeholder="Street address (auto-filled from Google Maps if available)"
+                  value={formAddress}
+                  onChange={(e) => setFormAddress(e.target.value)}
+                />
               </div>
 
               {/* NOTES SECTION */}

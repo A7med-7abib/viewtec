@@ -19,8 +19,12 @@ import styles from "./calendar.module.css";
 import VoiceRecorderButton from "../_Components/VoiceRecorderButton/VoiceRecorderButton";
 import {
   ApiRequestError,
+  calendarService,
   centersService,
   emitToast,
+  extractName,
+  formatShortDate,
+  mapCalendarItemFromApi,
   mapTaskFromApi,
   mapTaskPriorityToApi,
   resolveLookupId,
@@ -28,10 +32,13 @@ import {
   tasksService,
 } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
+import { canEditModule } from "@/lib/permissions";
 import { useVoice } from "@/context/VoiceContext";
 
 interface CalendarTask {
   id: string;
+  sourceId?: string;
+  itemType?: "task" | "demo" | "conference";
   dayIndex: number; // 0 = Sun, 1 = Mon, 2 = Tue, 3 = Wed, 4 = Thu, 5 = Fri, 6 = Sat
   dateStr: string; // e.g. "2026-10-27"
   title: string;
@@ -67,38 +74,107 @@ const timeSlots = [
 
 export default function CalendarPage() {
   const { user } = useAuth();
+  const canEditTasks = canEditModule(user, "tasks");
   const { consumePendingForSave, resumePendingForTargetType } = useVoice();
   const [tasks, setTasks] = useState<CalendarTask[]>([]);
+  const [calendarDemosById, setCalendarDemosById] = useState<Record<string, Record<string, unknown>>>({});
+  const [calendarConfsById, setCalendarConfsById] = useState<Record<string, Record<string, unknown>>>({});
+  const [viewingDemo, setViewingDemo] = useState<Record<string, unknown> | null>(null);
+  const [viewingConference, setViewingConference] = useState<Record<string, unknown> | null>(null);
+  const [calendarRefreshTick, setCalendarRefreshTick] = useState(0);
   const [centerRecords, setCenterRecords] = useState<Array<Record<string, unknown>>>([]);
   const [selectedStatus, setSelectedStatus] = useState("all");
   const [searchTerm, setSearchTerm] = useState("");
   const [weekOffset, setWeekOffset] = useState(0);
 
+  // Current dynamic week days
+  const currentWeekDays = useMemo(() => {
+    const today = new Date();
+    const todayIso = toLocalIsoDate(today);
+    const sunday = new Date(
+      today.getFullYear(),
+      today.getMonth(),
+      today.getDate() - today.getDay() + weekOffset * 7
+    );
+
+    const dayNames = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
+    return dayNames.map((name, idx) => {
+      const d = new Date(sunday);
+      d.setDate(sunday.getDate() + idx);
+      const iso = toLocalIsoDate(d);
+      return {
+        name,
+        number: d.getDate(),
+        iso,
+        isToday: iso === todayIso,
+      };
+    });
+  }, [weekOffset]);
+
+  const weekStartIso = currentWeekDays[0]?.iso ?? toLocalIsoDate(new Date());
+
+  useEffect(() => {
+    const onRefresh = () => setCalendarRefreshTick((n) => n + 1);
+    window.addEventListener("viewtec:calendar-refresh", onRefresh);
+    return () => window.removeEventListener("viewtec:calendar-refresh", onRefresh);
+  }, []);
+
   useEffect(() => {
     let active = true;
-    Promise.all([
-      tasksService.list({ per_page: 50 }),
-      centersService.list({ per_page: 100 }).catch(() => ({ data: [] })),
-    ])
-      .then(([res, centersRes]) => {
-        if (!active) return;
-        const rows = Array.isArray(res.data) ? res.data : [];
-        setTasks(rows.map((t) => mapTaskFromApi(t as Record<string, unknown>)));
-        if (Array.isArray(centersRes.data)) {
+    centersService
+      .list({ per_page: 100 })
+      .then((centersRes) => {
+        if (active && Array.isArray(centersRes.data)) {
           setCenterRecords(centersRes.data as Array<Record<string, unknown>>);
         }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    calendarService
+      .get({ week: weekStartIso })
+      .then((calRes) => {
+        if (!active) return;
+        const items = Array.isArray(calRes.items) ? calRes.items : [];
+        if (items.length > 0) {
+          setTasks(items.map((it) => mapCalendarItemFromApi(it)));
+        } else {
+          const rawTasks = Array.isArray(calRes.tasks) ? calRes.tasks : [];
+          setTasks(rawTasks.map((t) => mapTaskFromApi(t)));
+        }
+
+        const demosMap: Record<string, Record<string, unknown>> = {};
+        if (Array.isArray(calRes.demos)) {
+          calRes.demos.forEach((d) => {
+            if (d.id !== undefined) demosMap[String(d.id)] = d;
+          });
+        }
+        setCalendarDemosById(demosMap);
+
+        const confsMap: Record<string, Record<string, unknown>> = {};
+        if (Array.isArray(calRes.conferences)) {
+          calRes.conferences.forEach((c) => {
+            if (c.id !== undefined) confsMap[String(c.id)] = c;
+          });
+        }
+        setCalendarConfsById(confsMap);
       })
       .catch((err) => {
         if (!active) return;
         emitToast(
           "error",
-          err instanceof ApiRequestError ? err.message : "Failed to load tasks."
+          err instanceof ApiRequestError ? err.message : "Failed to load calendar."
         );
       });
     return () => {
       active = false;
     };
-  }, []);
+  }, [weekStartIso, calendarRefreshTick]);
 
   useEffect(() => {
     return resumePendingForTargetType(
@@ -136,30 +212,6 @@ export default function CalendarPage() {
   const [formEndTime, setFormEndTime] = useState("10:00");
   const [formCenter, setFormCenter] = useState("");
 
-  // Current dynamic week days
-  const currentWeekDays = useMemo(() => {
-    const today = new Date();
-    const todayIso = toLocalIsoDate(today);
-    const sunday = new Date(
-      today.getFullYear(),
-      today.getMonth(),
-      today.getDate() - today.getDay() + weekOffset * 7
-    );
-
-    const dayNames = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"];
-    return dayNames.map((name, idx) => {
-      const d = new Date(sunday);
-      d.setDate(sunday.getDate() + idx);
-      const iso = toLocalIsoDate(d);
-      return {
-        name,
-        number: d.getDate(),
-        iso,
-        isToday: iso === todayIso,
-      };
-    });
-  }, [weekOffset]);
-
   // Dynamic week range text
   const weekRangeText = useMemo(() => {
     if (currentWeekDays.length < 7) return "";
@@ -171,15 +223,17 @@ export default function CalendarPage() {
     return `${formatShort(sunday)} – ${formatShort(saturday)}, ${saturday.getFullYear()}`;
   }, [currentWeekDays]);
 
-  const handleToggleTask = async (id: string, e: React.MouseEvent) => {
+  const handleToggleTask = async (task: CalendarTask, e: React.MouseEvent) => {
     e.stopPropagation();
-    const target = tasks.find((t) => t.id === id);
-    if (!target) return;
-    const nextCompleted = !target.completed;
+    if (!canEditTasks || task.itemType === "demo" || task.itemType === "conference") {
+      return;
+    }
+    const taskId = task.sourceId || task.id;
+    const nextCompleted = !task.completed;
     try {
-      await tasksService.complete(id, { completed: nextCompleted });
+      await tasksService.complete(taskId, { completed: nextCompleted });
       setTasks((prev) =>
-        prev.map((t) => (t.id === id ? { ...t, completed: nextCompleted } : t))
+        prev.map((t) => (t.id === task.id ? { ...t, completed: nextCompleted } : t))
       );
     } catch (err) {
       emitToast(
@@ -190,6 +244,7 @@ export default function CalendarPage() {
   };
 
   const handleOpenAddModal = () => {
+    if (!canEditTasks) return;
     setEditingTaskId(null);
     setFormNote("");
     setFormDate(toLocalIsoDate(new Date()));
@@ -200,8 +255,33 @@ export default function CalendarPage() {
     setIsModalOpen(true);
   };
 
-  const handleOpenEditModal = (task: CalendarTask) => {
-    setEditingTaskId(task.id);
+  const handleCardClick = (task: CalendarTask) => {
+    const srcId = task.sourceId || task.id;
+    if (task.itemType === "demo") {
+      const detail = calendarDemosById[srcId] ?? {
+        id: srcId,
+        title: task.title,
+        location: task.location,
+        start_date: task.dateStr,
+        start_time: task.startTime,
+      };
+      setViewingDemo(detail);
+      return;
+    }
+    if (task.itemType === "conference") {
+      const detail = calendarConfsById[srcId] ?? {
+        id: srcId,
+        name: task.title,
+        venue: task.location,
+        start_date: task.dateStr,
+        start_time: task.startTime,
+        end_time: task.endTime,
+      };
+      setViewingConference(detail);
+      return;
+    }
+    if (!canEditTasks) return;
+    setEditingTaskId(srcId);
     setFormNote(task.title);
     setFormDate(task.dateStr);
     setFormPriority(task.priority);
@@ -262,7 +342,9 @@ export default function CalendarPage() {
               tasksService.update(id, {
                 ...payload,
                 note: finalText,
-                ...(voiceId ? { voice_transcription_id: voiceId } : {}),
+                ...(voiceId
+                  ? { voice_transcription_id: voiceId, voice_transcription_field: "note" }
+                  : {}),
               }),
             applyLocalUpdate: (id, finalText) => {
               setTasks((prev) =>
@@ -291,7 +373,9 @@ export default function CalendarPage() {
       center_id: matchedCenterId > 0 ? matchedCenterId : null,
       center_text: formCenter.trim() || null,
       priority: mapTaskPriorityToApi(formPriority),
-      ...(transcriptionId ? { voice_transcription_id: transcriptionId } : {}),
+      ...(transcriptionId
+        ? { voice_transcription_id: transcriptionId, voice_transcription_field: "note" }
+        : {}),
     };
 
     try {
@@ -314,7 +398,11 @@ export default function CalendarPage() {
               completed: false,
             };
         setTasks((prev) =>
-          prev.map((t) => (t.id === editingTaskId ? { ...t, ...mapped } : t))
+          prev.map((t) =>
+            (t.sourceId || t.id) === editingTaskId && (t.itemType ?? "task") === "task"
+              ? { ...t, ...mapped }
+              : t
+          )
         );
         emitToast("success", "Task updated.");
       } else {
@@ -365,7 +453,7 @@ export default function CalendarPage() {
       } else if (selectedStatus === "pending") {
         matchStatus = !t.completed;
       } else if (selectedStatus === "events") {
-        matchStatus = !!t.isEvent;
+        matchStatus = t.itemType === "conference" || t.itemType === "demo" || !!t.isEvent;
       }
 
       return matchSearch && matchStatus;
@@ -418,14 +506,16 @@ export default function CalendarPage() {
             <FontAwesomeIcon icon={faCalendarDay} />
             <span>Today</span>
           </button>
-          <button
-            type="button"
-            className={styles.addTaskBtn}
-            onClick={handleOpenAddModal}
-          >
-            <FontAwesomeIcon icon={faPlus} />
-            <span>Add Task</span>
-          </button>
+          {canEditTasks && (
+            <button
+              type="button"
+              className={styles.addTaskBtn}
+              onClick={handleOpenAddModal}
+            >
+              <FontAwesomeIcon icon={faPlus} />
+              <span>Add Task</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -528,61 +618,70 @@ export default function CalendarPage() {
                   <div className={styles.timelineCol}>
                   
                     {/* Scheduled Task Cards */}
-                    {dayTasks.map((task) => (
-                      <div
-                        key={task.id}
-                        className={`${styles.taskCard} ${getPriorityThemeClass(
-                          task.priority
-                        )}`}
-                        style={{ ...getTaskStyle(task), cursor: "pointer" }}
-                        onClick={() => handleOpenEditModal(task)}
-                      >
-                        <div className={styles.taskTopRow}>
-                          <div className={styles.taskTimeMeta}>
-                            <span>
-                              {task.startTime} – {task.endTime}
-                            </span>
-                            <span className={styles.taskDot} />
-                            {task.isEvent && (
-                              <span className={styles.eventBadge}>Event</span>
-                            )}
-                          </div>
-
-                          {/* Completion Checkbox */}
-                          <div
-                            onClick={(e) => handleToggleTask(task.id, e)}
-                            style={{ cursor: "pointer", display: "flex" }}
-                          >
-                            {task.completed ? (
-                              <div className={styles.taskCheckedIcon}>
-                                <FontAwesomeIcon icon={faCheck} />
-                              </div>
-                            ) : (
-                              <input
-                                type="checkbox"
-                                checked={false}
-                                onChange={() => {}}
-                                className={styles.taskCheckbox}
-                              />
-                            )}
-                          </div>
-                        </div>
-
-                        {/* Task Title */}
+                    {dayTasks.map((task) => {
+                      const itemType = task.itemType ?? (task.isEvent ? "conference" : "task");
+                      const isTask = itemType === "task";
+                      return (
                         <div
-                          className={`${styles.taskTitle} ${
-                            task.completed ? styles.taskCompletedTitle : ""
-                          }`}
+                          key={task.id}
+                          className={`${styles.taskCard} ${getPriorityThemeClass(
+                            task.priority
+                          )}`}
+                          style={{ ...getTaskStyle(task), cursor: "pointer" }}
+                          onClick={() => handleCardClick(task)}
                         >
-                          {task.title}
-                        </div>
+                          <div className={styles.taskTopRow}>
+                            <div className={styles.taskTimeMeta}>
+                              <span>
+                                {task.startTime} – {task.endTime}
+                              </span>
+                              <span className={styles.taskDot} />
+                              {itemType === "demo" && (
+                                <span className={styles.demoBadge}>Demo</span>
+                              )}
+                              {itemType === "conference" && (
+                                <span className={styles.eventBadge}>Event</span>
+                              )}
+                            </div>
 
-                        {/* Location */}
-                        <div className={styles.taskLocation}>
-                          {task.location}
+                            {/* Completion Checkbox (Tasks only) */}
+                            {isTask && canEditTasks && (
+                              <div
+                                onClick={(e) => void handleToggleTask(task, e)}
+                                style={{ cursor: "pointer", display: "flex" }}
+                              >
+                                {task.completed ? (
+                                  <div className={styles.taskCheckedIcon}>
+                                    <FontAwesomeIcon icon={faCheck} />
+                                  </div>
+                                ) : (
+                                  <input
+                                    type="checkbox"
+                                    checked={false}
+                                    onChange={() => {}}
+                                    className={styles.taskCheckbox}
+                                  />
+                                )}
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Task Title */}
+                          <div
+                            className={`${styles.taskTitle} ${
+                              task.completed ? styles.taskCompletedTitle : ""
+                            }`}
+                          >
+                            {task.title}
+                          </div>
+
+                          {/* Location */}
+                          <div className={styles.taskLocation}>
+                            {task.location}
+                          </div>
                         </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
               );
@@ -590,6 +689,101 @@ export default function CalendarPage() {
           </div>
         </div>
       </div>
+
+      {/* ================= DEMO DETAILS MODAL ================= */}
+      {viewingDemo && (
+        <div className={styles.modalOverlay} onClick={() => setViewingDemo(null)}>
+          <div
+            className={styles.modalContent}
+            style={{ maxWidth: 520 }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className={styles.modalHeader}>
+              <div>
+                <h2 className={styles.modalTitle}>Demo Details</h2>
+                <p className={styles.modalSubtitle}>
+                  {extractName(viewingDemo.center, String(viewingDemo.location ?? "Scheduled Demo"))}
+                </p>
+              </div>
+              <button
+                type="button"
+                className={styles.closeBtn}
+                onClick={() => setViewingDemo(null)}
+              >
+                <FontAwesomeIcon icon={faXmark} />
+              </button>
+            </div>
+            <div style={{ display: "flex", flexDirection: "column", gap: 10, paddingTop: 8 }}>
+              <div><strong>Product:</strong> {extractName(viewingDemo.product, "—")}</div>
+              <div><strong>Doctor:</strong> {extractName(viewingDemo.doctor, "—")}</div>
+              <div><strong>Engineer:</strong> {extractName(viewingDemo.engineer, "—")}</div>
+              <div><strong>Date:</strong> {formatShortDate(viewingDemo.start_date) || "—"} {viewingDemo.start_time ? `· ${String(viewingDemo.start_time)}` : ""}</div>
+              <div><strong>Location:</strong> {String(viewingDemo.location ?? "—")}</div>
+              <div><strong>Status:</strong> {String(viewingDemo.status_label ?? viewingDemo.status ?? "Scheduled")}</div>
+              {Boolean(viewingDemo.notes) && (
+                <div><strong>Notes:</strong> {String(viewingDemo.notes)}</div>
+              )}
+            </div>
+            <div className={styles.modalFooter}>
+              <button type="button" className={styles.cancelBtn} onClick={() => setViewingDemo(null)}>
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================= CONFERENCE DETAILS MODAL ================= */}
+      {viewingConference && (
+        <div className={styles.modalOverlay} onClick={() => setViewingConference(null)}>
+          <div
+            className={styles.modalContent}
+            style={{ maxWidth: 560 }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className={styles.modalHeader}>
+              <div>
+                <h2 className={styles.modalTitle}>
+                  {String(viewingConference.name ?? "Conference Details")}
+                </h2>
+                <p className={styles.modalSubtitle}>
+                  {String(viewingConference.venue ?? "")}{" "}
+                  {viewingConference.city ? `· ${String(viewingConference.city)}` : ""}
+                </p>
+              </div>
+              <button
+                type="button"
+                className={styles.closeBtn}
+                onClick={() => setViewingConference(null)}
+              >
+                <FontAwesomeIcon icon={faXmark} />
+              </button>
+            </div>
+            <div style={{ display: "flex", flexDirection: "column", gap: 10, paddingTop: 8 }}>
+              <div>
+                <strong>Dates:</strong> {formatShortDate(viewingConference.start_date) || "—"}
+                {viewingConference.end_date && viewingConference.end_date !== viewingConference.start_date
+                  ? ` – ${formatShortDate(viewingConference.end_date)}`
+                  : ""}
+              </div>
+              <div>
+                <strong>Time:</strong> {String(viewingConference.start_time ?? "09:00")} – {String(viewingConference.end_time ?? "17:00")}
+              </div>
+              <div>
+                <strong>Status:</strong> {String(viewingConference.status_label ?? viewingConference.status ?? "Upcoming")}
+              </div>
+              {Boolean(viewingConference.notes) && (
+                <div><strong>Notes:</strong> {String(viewingConference.notes)}</div>
+              )}
+            </div>
+            <div className={styles.modalFooter}>
+              <button type="button" className={styles.cancelBtn} onClick={() => setViewingConference(null)}>
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ================= ADD TASK MODAL (Matching Image 2) ================= */}
       {isModalOpen && (

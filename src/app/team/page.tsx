@@ -19,6 +19,8 @@ import {
 import { useAuth } from "@/context/AuthContext";
 import { useVoice } from "@/context/VoiceContext";
 import { useAsyncExport } from "@/hooks/useAsyncExport";
+import { WORKSPACE_MODULES } from "@/lib/permissions";
+import type { ModulePermissionLevel } from "@/types/api";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faPlus,
@@ -29,8 +31,17 @@ import {
   faXmark,
   faTrashCan,
   faCheck,
+  faShieldHalved,
 } from "@fortawesome/free-solid-svg-icons";
 import VoiceRecorderButton from "../_Components/VoiceRecorderButton/VoiceRecorderButton";
+
+function createDefaultModulePermissions(): Record<string, ModulePermissionLevel> {
+  const map: Record<string, ModulePermissionLevel> = {};
+  for (const mod of WORKSPACE_MODULES) {
+    map[mod.key] = "view_and_edit";
+  }
+  return map;
+}
 
 export interface Engineer {
   id: string;
@@ -45,6 +56,10 @@ export interface Engineer {
   performance: "Top performance" | "Average" | "Under review";
   notes?: string;
   password?: string;
+  permissions?: {
+    modules: Record<string, ModulePermissionLevel>;
+    can_mark_installments_paid: boolean;
+  };
 }
 
 const AVATAR_COLORS = ["#059669", "#475569", "#be123c", "#7c3aed", "#d97706", "#0284c7"];
@@ -139,6 +154,64 @@ export default function TeamPage() {
 
   // View Details Modal
   const [viewingEngineer, setViewingEngineer] = useState<Engineer | null>(null);
+
+  // Permissions Modal
+  const [permEngineer, setPermEngineer] = useState<Engineer | null>(null);
+  const [permModules, setPermModules] = useState<Record<string, ModulePermissionLevel>>(() =>
+    createDefaultModulePermissions()
+  );
+  const [permCanMarkPaid, setPermCanMarkPaid] = useState(false);
+  const [savingPerms, setSavingPerms] = useState(false);
+
+  const handleOpenPermissions = async (eng: Engineer) => {
+    setPermEngineer(eng);
+    const defaults = createDefaultModulePermissions();
+    const existing = eng.permissions?.modules ?? {};
+    setPermModules({ ...defaults, ...existing });
+    setPermCanMarkPaid(Boolean(eng.permissions?.can_mark_installments_paid));
+    try {
+      const res = await adminUsersService.get(eng.id);
+      const mapped = mapEngineerFromApi((res.data ?? {}) as Record<string, unknown>);
+      setPermModules({ ...defaults, ...(mapped.permissions?.modules ?? {}) });
+      setPermCanMarkPaid(Boolean(mapped.permissions?.can_mark_installments_paid));
+    } catch {
+      // Keep local values if fetch fails
+    }
+  };
+
+  const handleSavePermissions = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!permEngineer) return;
+    setSavingPerms(true);
+    try {
+      await adminUsersService.updatePermissions(permEngineer.id, {
+        modules: permModules,
+        can_mark_installments_paid: permCanMarkPaid,
+      });
+      setEngineers((prev) =>
+        prev.map((eng) =>
+          eng.id === permEngineer.id
+            ? {
+                ...eng,
+                permissions: {
+                  modules: { ...permModules },
+                  can_mark_installments_paid: permCanMarkPaid,
+                },
+              }
+            : eng
+        )
+      );
+      setPermEngineer(null);
+      emitToast("success", "Engineer permissions updated.");
+    } catch (err) {
+      emitToast(
+        "error",
+        err instanceof ApiRequestError ? err.message : "Failed to update permissions."
+      );
+    } finally {
+      setSavingPerms(false);
+    }
+  };
 
   // Filtered Engineers
   const filteredEngineers = useMemo(() => {
@@ -266,7 +339,9 @@ export default function TeamPage() {
               adminUsersService.update(id, {
                 ...updatePayload,
                 notes: finalText,
-                ...(voiceId ? { voice_transcription_id: voiceId } : {}),
+                ...(voiceId
+                  ? { voice_transcription_id: voiceId, voice_transcription_field: "notes" }
+                  : {}),
               }),
             applyLocalUpdate: (id, finalText) => {
               setEngineers((prev) =>
@@ -289,7 +364,9 @@ export default function TeamPage() {
       region_id: regionId,
       role: "engineer",
       status: formStatus === "Inactive" ? "inactive" : "active",
-      ...(transcriptionId ? { voice_transcription_id: transcriptionId } : {}),
+      ...(transcriptionId
+        ? { voice_transcription_id: transcriptionId, voice_transcription_field: "notes" }
+        : {}),
     };
 
     const createPayload: Record<string, unknown> = {
@@ -300,7 +377,9 @@ export default function TeamPage() {
       region_id: regionId,
       role: "engineer",
       temporary_password: formPassword || "Password123!",
-      ...(transcriptionId ? { voice_transcription_id: transcriptionId } : {}),
+      ...(transcriptionId
+        ? { voice_transcription_id: transcriptionId, voice_transcription_field: "notes" }
+        : {}),
     };
 
     try {
@@ -501,6 +580,15 @@ export default function TeamPage() {
                           <circle cx="12" cy="12" r="3" />
                         </svg>
                       </Link>
+                      <button
+                        type="button"
+                        className={`${styles.actionBtn} ${styles.actionBtnEdit}`}
+                        title="Permissions"
+                        aria-label="Permissions"
+                        onClick={() => void handleOpenPermissions(eng)}
+                      >
+                        <FontAwesomeIcon icon={faShieldHalved} />
+                      </button>
                       <button
                         type="button"
                         className={`${styles.actionBtn} ${styles.actionBtnEdit}`}
@@ -756,6 +844,163 @@ export default function TeamPage() {
                 <button type="submit" className={styles.saveBtn}>
                   <FontAwesomeIcon icon={faCheck} />
                   <span>Save engineer</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ================= PERMISSIONS MODAL ================= */}
+      {permEngineer && (
+        <div className={styles.modalOverlay} onClick={() => setPermEngineer(null)}>
+          <div
+            className={styles.modalContent}
+            style={{ maxWidth: "620px" }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className={styles.modalHeader}>
+              <div>
+                <h2 className={styles.modalTitle}>Engineer Permissions</h2>
+                <p className={styles.modalSubtitle}>
+                  Configure module access and installment collection authority for{" "}
+                  <strong>{permEngineer.name}</strong>
+                </p>
+              </div>
+              <button
+                type="button"
+                className={styles.closeBtn}
+                onClick={() => setPermEngineer(null)}
+                aria-label="Close"
+              >
+                <FontAwesomeIcon icon={faXmark} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSavePermissions} className={styles.modalForm}>
+              <div
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "8px",
+                  maxHeight: "360px",
+                  overflowY: "auto",
+                  paddingRight: "4px",
+                }}
+              >
+                {WORKSPACE_MODULES.map((mod) => {
+                  const level = permModules[mod.key] ?? "view_and_edit";
+                  return (
+                    <div
+                      key={mod.key}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        padding: "10px 12px",
+                        borderRadius: "10px",
+                        border: "1px solid #e2e8f0",
+                        backgroundColor: "#f8fafc",
+                        gap: "12px",
+                      }}
+                    >
+                      <span style={{ fontSize: "13.5px", fontWeight: 600, color: "#0f172a" }}>
+                        {mod.label}
+                      </span>
+                      <div
+                        style={{
+                          display: "inline-flex",
+                          background: "#e2e8f0",
+                          padding: "3px",
+                          borderRadius: "8px",
+                          gap: "3px",
+                        }}
+                      >
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPermModules((prev) => ({ ...prev, [mod.key]: "view_only" }))
+                          }
+                          style={{
+                            border: "none",
+                            borderRadius: "6px",
+                            padding: "5px 10px",
+                            fontSize: "12px",
+                            fontWeight: 600,
+                            cursor: "pointer",
+                            backgroundColor: level === "view_only" ? "#ffffff" : "transparent",
+                            color: level === "view_only" ? "#0f172a" : "#64748b",
+                            boxShadow:
+                              level === "view_only" ? "0 1px 2px rgba(0,0,0,0.08)" : "none",
+                          }}
+                        >
+                          View Only
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPermModules((prev) => ({ ...prev, [mod.key]: "view_and_edit" }))
+                          }
+                          style={{
+                            border: "none",
+                            borderRadius: "6px",
+                            padding: "5px 10px",
+                            fontSize: "12px",
+                            fontWeight: 600,
+                            cursor: "pointer",
+                            backgroundColor:
+                              level === "view_and_edit" ? "#059669" : "transparent",
+                            color: level === "view_and_edit" ? "#ffffff" : "#64748b",
+                          }}
+                        >
+                          View & Edit
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div
+                style={{
+                  marginTop: "14px",
+                  padding: "12px 14px",
+                  borderRadius: "10px",
+                  border: "1px solid #bbf7d0",
+                  backgroundColor: "#f0fdf4",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: "12px",
+                }}
+              >
+                <div>
+                  <div style={{ fontSize: "12.5px", fontWeight: 700, color: "#065f46" }}>
+                    Financial Permissions
+                  </div>
+                  <div style={{ fontSize: "13px", color: "#0f172a", marginTop: "2px" }}>
+                    Allow marking installments &amp; recording payments as paid
+                  </div>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={permCanMarkPaid}
+                  onChange={(e) => setPermCanMarkPaid(e.target.checked)}
+                  style={{ width: "18px", height: "18px", accentColor: "#059669", cursor: "pointer" }}
+                />
+              </div>
+
+              <div className={styles.modalFooter} style={{ marginTop: "16px" }}>
+                <button
+                  type="button"
+                  className={styles.cancelBtn}
+                  onClick={() => setPermEngineer(null)}
+                >
+                  Cancel
+                </button>
+                <button type="submit" className={styles.saveBtn} disabled={savingPerms}>
+                  <FontAwesomeIcon icon={faCheck} />
+                  <span>{savingPerms ? "Saving..." : "Save permissions"}</span>
                 </button>
               </div>
             </form>

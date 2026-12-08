@@ -764,3 +764,35 @@
   }
 }
 
+.mapInputWrapper {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.mapInputWrapper .input {
+  width: 100%;
+  padding-right: 44px;
+}
+
+.mapPinBtn {
+  position: absolute;
+  right: 8px;
+  background-color: #f1f5f9;
+  border: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  color: #3b82f6;
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.mapPinBtn:hover {
+  background-color: #e2e8f0;
+}
+
+

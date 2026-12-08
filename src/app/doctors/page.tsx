@@ -29,6 +29,7 @@ import {
   syncVoiceTranscriptToSavedRecord,
 } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
+import { canEditModule } from "@/lib/permissions";
 import { useVoice } from "@/context/VoiceContext";
 import { useAsyncExport } from "@/hooks/useAsyncExport";
 import VoiceRecorderButton from "../_Components/VoiceRecorderButton/VoiceRecorderButton";
@@ -101,7 +102,8 @@ function getSpecBadgeStyle(spec: string) {
 }
 
 export default function DoctorsPage() {
-  const { lookups } = useAuth();
+  const { lookups, user } = useAuth();
+  const canEditDoctors = canEditModule(user, "doctors");
   const { consumePendingForSave, resumePendingForTargetType } = useVoice();
 
   const availableSpecializations = useMemo(
@@ -331,7 +333,9 @@ export default function DoctorsPage() {
               doctorsService.update(id, {
                 ...apiPayload,
                 notes: finalText,
-                ...(voiceId ? { voice_transcription_id: voiceId } : {}),
+                ...(voiceId
+                  ? { voice_transcription_id: voiceId, voice_transcription_field: "notes" }
+                  : {}),
               }),
             applyLocalUpdate: (id, finalText) => {
               setDoctors((prev) =>
@@ -348,7 +352,9 @@ export default function DoctorsPage() {
       doctor_specialization_id: specId,
       phone: formPhone.trim() || null,
       notes: existingNotes || null,
-      ...(transcriptionId ? { voice_transcription_id: transcriptionId } : {}),
+      ...(transcriptionId
+        ? { voice_transcription_id: transcriptionId, voice_transcription_field: "notes" }
+        : {}),
     };
     if (apiWorkplaces.length > 0) {
       apiPayload.workplaces = apiWorkplaces;
@@ -436,14 +442,16 @@ export default function DoctorsPage() {
             <FontAwesomeIcon icon={faFileExport} />
             <span>Export</span>
           </button>
-          <button
-            type="button"
-            className={styles.addBtn}
-            onClick={handleOpenAddModal}
-          >
-            <FontAwesomeIcon icon={faPlus} />
-            <span>Add Doctor</span>
-          </button>
+          {canEditDoctors && (
+            <button
+              type="button"
+              className={styles.addBtn}
+              onClick={handleOpenAddModal}
+            >
+              <FontAwesomeIcon icon={faPlus} />
+              <span>Add Doctor</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -615,24 +623,26 @@ export default function DoctorsPage() {
 
                 {/* Actions */}
                 <td className={styles.td}>
-                  <div className={styles.actionsCell}>
-                    <button
-                      type="button"
-                      className={styles.actionBtn}
-                      title="Edit Doctor"
-                      onClick={() => handleOpenEditModal(doc)}
-                    >
-                      <FontAwesomeIcon icon={faPen} />
-                    </button>
-                    <button
-                      type="button"
-                      className={`${styles.actionBtn} ${styles.deleteBtn}`}
-                      title="Delete Doctor"
-                      onClick={() => handleDeleteDoctor(doc.id)}
-                    >
-                      <FontAwesomeIcon icon={faTrashCan} />
-                    </button>
-                  </div>
+                  {canEditDoctors && (
+                    <div className={styles.actionsCell}>
+                      <button
+                        type="button"
+                        className={styles.actionBtn}
+                        title="Edit Doctor"
+                        onClick={() => handleOpenEditModal(doc)}
+                      >
+                        <FontAwesomeIcon icon={faPen} />
+                      </button>
+                      <button
+                        type="button"
+                        className={`${styles.actionBtn} ${styles.deleteBtn}`}
+                        title="Delete Doctor"
+                        onClick={() => handleDeleteDoctor(doc.id)}
+                      >
+                        <FontAwesomeIcon icon={faTrashCan} />
+                      </button>
+                    </div>
+                  )}
                 </td>
               </tr>
             ))}

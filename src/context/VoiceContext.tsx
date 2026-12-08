@@ -39,8 +39,8 @@ const MAX_DURATION_MS = 120_000;
 const MAX_BYTES = 25 * 1024 * 1024;
 const SUPPORTED_MIMES = [
   "audio/webm;codecs=opus",
-  "audio/webm",
   "audio/mp4",
+  "audio/webm",
   "audio/ogg;codecs=opus",
   "audio/ogg",
   "audio/wav",
@@ -306,7 +306,13 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
       }
 
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const stream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            channelCount: 1,
+            echoCancellation: true,
+            noiseSuppression: true,
+          },
+        });
         session.stream = stream;
         const chosenMime =
           typeof MediaRecorder !== "undefined"
@@ -332,7 +338,8 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
 
           const durationMs = Date.now() - session.startTime;
           const actualMime = recorder.mimeType || chosenMime || "audio/webm";
-          const cleanMime = actualMime.split(";")[0].trim() || "audio/webm";
+          const cleanMime =
+            actualMime.split(";")[0].trim().replace(/^video\//i, "audio/") || "audio/webm";
           const blob = new Blob(session.chunks, { type: cleanMime });
 
           if (blob.size === 0) {

@@ -95,6 +95,9 @@ export const opportunitiesService = {
       `/api/v1/opportunities/${opportunityId}/demo`,
       payload
     );
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new Event("viewtec:calendar-refresh"));
+    }
     return res.data;
   },
 

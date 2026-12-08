@@ -43,6 +43,19 @@ export const salesService = {
     return res.data;
   },
 
+  async markInstallmentPaid(
+    saleId: string | number,
+    installmentId: string | number,
+    payload?: { channel?: string; paid_at?: string; notes?: string }
+  ): Promise<DataResponse<{ sale?: Record<string, unknown> } & Record<string, unknown>>> {
+    const res = await apiClient.post<
+      DataResponse<{ sale?: Record<string, unknown> } & Record<string, unknown>>
+    >(`/api/v1/sales/${saleId}/installments/${installmentId}/mark-paid`, payload ?? {}, {
+      headers: { "Idempotency-Key": generateIdempotencyKey() },
+    });
+    return res.data;
+  },
+
   async recordPayment(
     saleId: string | number,
     payload: Record<string, unknown>

@@ -268,7 +268,12 @@ export default function ProductsPage() {
               productsService.update(id, {
                 ...apiPayload,
                 description: finalText,
-                ...(voiceId ? { voice_transcription_id: voiceId } : {}),
+                ...(voiceId
+                  ? {
+                      voice_transcription_id: voiceId,
+                      voice_transcription_field: "description",
+                    }
+                  : {}),
               }),
             applyLocalUpdate: (id, finalText) => {
               setProducts((prev) =>
@@ -289,7 +294,12 @@ export default function ProductsPage() {
       units_in_stock: Number(formStockCount) || 0,
       catalog_price: 0,
       specialization_ids: specializationIds,
-      ...(transcriptionId ? { voice_transcription_id: transcriptionId } : {}),
+      ...(transcriptionId
+        ? {
+            voice_transcription_id: transcriptionId,
+            voice_transcription_field: "description",
+          }
+        : {}),
     };
 
     const initialDisplayDesc =

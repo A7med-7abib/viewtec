@@ -46,6 +46,20 @@ export const adminUsersService = {
     return res.data;
   },
 
+  async updatePermissions(
+    userId: string | number,
+    payload: {
+      modules: Record<string, "view_only" | "view_and_edit">;
+      can_mark_installments_paid: boolean;
+    }
+  ): Promise<DataResponse<Record<string, unknown>>> {
+    const res = await apiClient.put<DataResponse<Record<string, unknown>>>(
+      `/api/v1/admin/users/${userId}/permissions`,
+      payload
+    );
+    return res.data;
+  },
+
   async export(
     params?: Record<string, string | number | boolean>
   ): Promise<DataResponse<AsyncJobCreated>> {

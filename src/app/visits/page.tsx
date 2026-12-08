@@ -30,6 +30,7 @@ import {
   visitsService,
 } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
+import { canEditModule } from "@/lib/permissions";
 import { useVoice } from "@/context/VoiceContext";
 import VoiceRecorderButton from "../_Components/VoiceRecorderButton/VoiceRecorderButton";
 
@@ -69,6 +70,7 @@ function getTodayIso(): string {
 
 export default function VisitsPage() {
   const { lookups, user } = useAuth();
+  const canEditVisits = canEditModule(user, "visits");
   const { consumePendingForSave, resumePendingForTargetType } = useVoice();
   const [visits, setVisits] = useState<VisitItem[]>([]);
   const [centerRecords, setCenterRecords] = useState<Array<Record<string, unknown>>>([]);
@@ -267,7 +269,9 @@ export default function VisitsPage() {
                 ...basePayload,
                 notes: finalText,
                 notes_source: "voice",
-                ...(voiceId ? { voice_transcription_id: voiceId } : {}),
+                ...(voiceId
+                  ? { voice_transcription_id: voiceId, voice_transcription_field: "notes" }
+                  : {}),
               }),
             applyLocalUpdate: (id, finalText) => {
               setVisits((prev) =>
@@ -287,7 +291,9 @@ export default function VisitsPage() {
       type: mapVisitTypeToApi(formType),
       notes: existingNotes || null,
       notes_source: hasPendingVoice ? "voice" : notesSource,
-      ...(transcriptionId ? { voice_transcription_id: transcriptionId } : {}),
+      ...(transcriptionId
+        ? { voice_transcription_id: transcriptionId, voice_transcription_field: "notes" }
+        : {}),
     };
 
     const initialDisplayNotes =
@@ -406,14 +412,16 @@ export default function VisitsPage() {
         </div>
 
         <div className={styles.headerActions}>
-          <button
-            type="button"
-            className={styles.logBtn}
-            onClick={handleOpenAddModal}
-          >
-            <FontAwesomeIcon icon={faPlus} />
-            <span>Log Visit</span>
-          </button>
+          {canEditVisits && (
+            <button
+              type="button"
+              className={styles.logBtn}
+              onClick={handleOpenAddModal}
+            >
+              <FontAwesomeIcon icon={faPlus} />
+              <span>Log Visit</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -576,24 +584,26 @@ export default function VisitsPage() {
 
                 {/* Actions */}
                 <td className={styles.td}>
-                  <div className={styles.actionsCell}>
-                    <button
-                      type="button"
-                      className={styles.actionBtn}
-                      title="Edit Visit"
-                      onClick={() => handleOpenEditModal(visit)}
-                    >
-                      <FontAwesomeIcon icon={faPen} />
-                    </button>
-                    <button
-                      type="button"
-                      className={`${styles.actionBtn} ${styles.deleteBtn}`}
-                      title="Delete Visit"
-                      onClick={() => handleDeleteVisit(visit.id)}
-                    >
-                      <FontAwesomeIcon icon={faTrashCan} />
-                    </button>
-                  </div>
+                  {canEditVisits && (
+                    <div className={styles.actionsCell}>
+                      <button
+                        type="button"
+                        className={styles.actionBtn}
+                        title="Edit Visit"
+                        onClick={() => handleOpenEditModal(visit)}
+                      >
+                        <FontAwesomeIcon icon={faPen} />
+                      </button>
+                      <button
+                        type="button"
+                        className={`${styles.actionBtn} ${styles.deleteBtn}`}
+                        title="Delete Visit"
+                        onClick={() => handleDeleteVisit(visit.id)}
+                      >
+                        <FontAwesomeIcon icon={faTrashCan} />
+                      </button>
+                    </div>
+                  )}
                 </td>
               </tr>
             ))}

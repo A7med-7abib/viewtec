@@ -17,7 +17,6 @@ import {
   faChevronRight,
   faChevronLeft,
   faXmark,
-  faMapPin,
   faCheck,
   faTv,
 } from "@fortawesome/free-solid-svg-icons";
@@ -37,6 +36,10 @@ import { useAuth } from "@/context/AuthContext";
 import { useVoice } from "@/context/VoiceContext";
 import { useAsyncExport } from "@/hooks/useAsyncExport";
 import VoiceRecorderButton from "../_Components/VoiceRecorderButton/VoiceRecorderButton";
+import MapLocationPicker, {
+  type ResolvedPlace,
+} from "../_Components/MapLocationPicker/MapLocationPicker";
+import { canEditModule } from "@/lib/permissions";
 
 interface DoctorAtCenter {
   name: string;
@@ -75,7 +78,8 @@ interface Center {
 }
 
 export default function CentersPage() {
-  const { lookups } = useAuth();
+  const { lookups, user } = useAuth();
+  const canEditCenters = canEditModule(user, "centers");
   const { consumePendingForSave, resumePendingForTargetType } = useVoice();
 
   const availableTypes = useMemo(() => {
@@ -173,6 +177,10 @@ export default function CentersPage() {
   const [formPhone, setFormPhone] = useState("");
   const [formAddress, setFormAddress] = useState("");
   const [formMapLink, setFormMapLink] = useState("");
+  const [formPlaceId, setFormPlaceId] = useState<string | null>(null);
+  const [formLat, setFormLat] = useState<number | null>(null);
+  const [formLng, setFormLng] = useState<number | null>(null);
+  const [mapError, setMapError] = useState<string | null>(null);
   const [formNotes, setFormNotes] = useState("");
 
   // Step 2: Center Requirements (Tags)
@@ -201,10 +209,38 @@ export default function CentersPage() {
     setViewingCenter(null);
   };
 
+  // Auto-fill Step 1 fields from a resolved Google Maps place
+  const handleMapResolved = (place: ResolvedPlace) => {
+    setMapError(null);
+    if (place.map_url) setFormMapLink(place.map_url);
+    setFormPlaceId(place.google_place_id ?? null);
+    setFormLat(typeof place.lat === "number" ? place.lat : null);
+    setFormLng(typeof place.lng === "number" ? place.lng : null);
+    if (place.name) setFormName(place.name);
+    if (place.address) setFormAddress(place.address);
+    if (place.phone) setFormPhone(place.phone);
+    if (place.type) {
+      const typeOpt = extractEnumOptions(lookups?.enums?.center_types).find(
+        (o) => o.value === place.type
+      );
+      if (typeOpt) setFormType(typeOpt.label);
+    }
+    if (place.governorate_id) {
+      const govs = (lookups?.governorates ?? []) as Array<Record<string, unknown>>;
+      const match = govs.find((g) => Number(g.id) === Number(place.governorate_id));
+      const govName = match ? extractLookupNames([match])[0] : undefined;
+      if (govName) setFormGov(govName);
+    }
+  };
+
   // Open Modal for New Center
   const handleOpenAddModal = () => {
     setEditingCenterId(null);
     setCurrentStep(1);
+    setFormPlaceId(null);
+    setFormLat(null);
+    setFormLng(null);
+    setMapError(null);
     setFormName("");
     setFormType(availableTypes[0] ?? "");
     setFormGov(availableGovernorates[0] ?? "");
@@ -222,6 +258,10 @@ export default function CentersPage() {
   const handleOpenEditModal = (center: Center) => {
     setEditingCenterId(center.id);
     setCurrentStep(1);
+    setFormPlaceId(null);
+    setFormLat(null);
+    setFormLng(null);
+    setMapError(null);
     setFormName(center.name);
     setFormType(center.type);
     setFormGov(center.governorate);
@@ -303,9 +343,7 @@ export default function CentersPage() {
       return;
     }
 
-    const mapUrl =
-      formMapLink ||
-      `https://maps.google.com/?q=${encodeURIComponent(formName)}`;
+    const mapUrl = formMapLink.trim() || null;
 
     const govId = resolveLookupId(
       lookups?.governorates as Array<Record<string, unknown>> | undefined,
@@ -332,7 +370,9 @@ export default function CentersPage() {
               centersService.update(id, {
                 ...payload,
                 notes: finalText,
-                ...(voiceId ? { voice_transcription_id: voiceId } : {}),
+                ...(voiceId
+                  ? { voice_transcription_id: voiceId, voice_transcription_field: "notes" }
+                  : {}),
               }),
             applyLocalUpdate: (id, finalText) => {
               setCenters((prev) =>
@@ -386,11 +426,16 @@ export default function CentersPage() {
       phone: formPhone.trim() || null,
       address: formAddress.trim() || null,
       map_url: mapUrl,
+      ...(formPlaceId ? { google_place_id: formPlaceId } : {}),
+      ...(formLat !== null ? { lat: formLat } : {}),
+      ...(formLng !== null ? { lng: formLng } : {}),
       notes: existingNotes || null,
       ...(installedProductsPayload.length > 0 ? { installed_products: installedProductsPayload } : {}),
       ...(competitorsPayload.length > 0 ? { competitors: competitorsPayload } : {}),
       ...(staffPayload.length > 0 ? { staff: staffPayload } : {}),
-      ...(transcriptionId ? { voice_transcription_id: transcriptionId } : {}),
+      ...(transcriptionId
+        ? { voice_transcription_id: transcriptionId, voice_transcription_field: "notes" }
+        : {}),
     };
 
     const initialDisplayNotes =
@@ -413,7 +458,7 @@ export default function CentersPage() {
                 governorate: formGov,
                 phone: formPhone,
                 address: formAddress,
-                mapLink: mapUrl,
+                mapLink: mapUrl ?? "",
                 notes: initialDisplayNotes,
                 products: ourProducts,
                 devicesCount: ourProducts.length,
@@ -445,7 +490,7 @@ export default function CentersPage() {
               governorate: formGov,
               phone: formPhone,
               address: formAddress,
-              mapLink: mapUrl,
+              mapLink: mapUrl ?? "",
               locationSource: "Manual entry",
               doctorsCount: staffList.length,
               devicesCount: ourProducts.length,
@@ -463,6 +508,20 @@ export default function CentersPage() {
     } catch (err) {
       savedId = "";
       rejectTarget();
+      if (err instanceof ApiRequestError && err.status === 422 && err.errors) {
+        const dup =
+          err.errors.map_url_hash?.[0] ??
+          err.errors.google_place_id?.[0] ??
+          err.errors.map_url?.[0];
+        if (dup) {
+          setMapError(
+            /unique|taken|already/i.test(dup)
+              ? "This location is already registered."
+              : dup
+          );
+          setCurrentStep(1);
+        }
+      }
       emitToast(
         "error",
         err instanceof ApiRequestError ? err.message : "Failed to save center."
@@ -534,14 +593,16 @@ export default function CentersPage() {
             <FontAwesomeIcon icon={faFileExport} />
             <span>Export</span>
           </button>
-          <button
-            type="button"
-            className={styles.addBtn}
-            onClick={handleOpenAddModal}
-          >
-            <FontAwesomeIcon icon={faPlus} />
-            <span>Add Center</span>
-          </button>
+          {canEditCenters && (
+            <button
+              type="button"
+              className={styles.addBtn}
+              onClick={handleOpenAddModal}
+            >
+              <FontAwesomeIcon icon={faPlus} />
+              <span>Add Center</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -615,22 +676,26 @@ export default function CentersPage() {
             <div className={styles.cardTopRow}>
               <span className={styles.typeBadge}>{center.type}</span>
               <div className={styles.cardActions}>
-                <button
-                  type="button"
-                  className={styles.cardActionBtn}
-                  title="Edit Center"
-                  onClick={() => handleOpenEditModal(center)}
-                >
-                  <FontAwesomeIcon icon={faPen} />
-                </button>
-                <button
-                  type="button"
-                  className={`${styles.cardActionBtn} ${styles.cardDeleteBtn}`}
-                  title="Delete Center"
-                  onClick={() => handleDeleteCenter(center.id)}
-                >
-                  <FontAwesomeIcon icon={faTrashCan} />
-                </button>
+                {canEditCenters && (
+                  <>
+                    <button
+                      type="button"
+                      className={styles.cardActionBtn}
+                      title="Edit Center"
+                      onClick={() => handleOpenEditModal(center)}
+                    >
+                      <FontAwesomeIcon icon={faPen} />
+                    </button>
+                    <button
+                      type="button"
+                      className={`${styles.cardActionBtn} ${styles.cardDeleteBtn}`}
+                      title="Delete Center"
+                      onClick={() => handleDeleteCenter(center.id)}
+                    >
+                      <FontAwesomeIcon icon={faTrashCan} />
+                    </button>
+                  </>
+                )}
               </div>
             </div>
 
@@ -855,33 +920,35 @@ export default function CentersPage() {
             </div>
 
             {/* Drawer Fixed Footer */}
-            <div className={styles.drawerFooter}>
-              <button
-                type="button"
-                className={styles.drawerEditBtn}
-                onClick={() => {
-                  const centerToEdit = viewingCenter;
-                  handleCloseDrawer();
-                  handleOpenEditModal(centerToEdit);
-                }}
-              >
-                <FontAwesomeIcon icon={faPen} />
-                <span>Edit center</span>
-              </button>
+            {canEditCenters && (
+              <div className={styles.drawerFooter}>
+                <button
+                  type="button"
+                  className={styles.drawerEditBtn}
+                  onClick={() => {
+                    const centerToEdit = viewingCenter;
+                    handleCloseDrawer();
+                    handleOpenEditModal(centerToEdit);
+                  }}
+                >
+                  <FontAwesomeIcon icon={faPen} />
+                  <span>Edit center</span>
+                </button>
 
-              <button
-                type="button"
-                className={styles.drawerDemoBtn}
-                onClick={() => {
-                  alert(
-                    `Record demo started for ${viewingCenter.name}`
-                  );
-                }}
-              >
-                <FontAwesomeIcon icon={faTv} />
-                <span>Record demo</span>
-              </button>
-            </div>
+                <button
+                  type="button"
+                  className={styles.drawerDemoBtn}
+                  onClick={() => {
+                    alert(
+                      `Record demo started for ${viewingCenter.name}`
+                    );
+                  }}
+                >
+                  <FontAwesomeIcon icon={faTv} />
+                  <span>Record demo</span>
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -1021,6 +1088,24 @@ export default function CentersPage() {
                 }}
               >
                 <div className={styles.formGrid}>
+                  {/* Map location (primary input - auto-fills the rest) */}
+                  <div className={styles.formField} style={{ gridColumn: "1 / -1" }}>
+                    <label className={styles.formLabel}>
+                      Location (Google Maps)
+                    </label>
+                    <MapLocationPicker
+                      value={formMapLink}
+                      onChange={setFormMapLink}
+                      onResolved={handleMapResolved}
+                      error={mapError}
+                      onClearError={() => setMapError(null)}
+                      wrapperClassName={styles.mapInputWrapper}
+                      inputClassName={styles.input}
+                      buttonClassName={styles.mapPinBtn}
+                      helperClassName={styles.helperText}
+                    />
+                  </div>
+
                   {/* Center name */}
                   <div className={styles.formField}>
                     <label className={styles.formLabel}>
@@ -1094,42 +1179,6 @@ export default function CentersPage() {
                       value={formAddress}
                       onChange={(e) => setFormAddress(e.target.value)}
                     />
-                  </div>
-
-                  {/* Map link / area note */}
-                  <div className={styles.formField}>
-                    <label className={styles.formLabel}>
-                      Map link / area note
-                    </label>
-                    <div className={styles.mapInputWrapper}>
-                      <input
-                        type="text"
-                        placeholder="Google Maps link or area description"
-                        className={styles.input}
-                        value={formMapLink}
-                        onChange={(e) => setFormMapLink(e.target.value)}
-                      />
-                      <button
-                        type="button"
-                        className={styles.mapPinBtn}
-                        title="Import from Google Maps"
-                        onClick={() => {
-                          if (formName) {
-                            setFormMapLink(
-                              `https://maps.google.com/?q=${encodeURIComponent(
-                                formName
-                              )}`
-                            );
-                          }
-                        }}
-                      >
-                        <FontAwesomeIcon icon={faMapPin} />
-                      </button>
-                    </div>
-                    <span className={styles.helperText}>
-                      Tap the pin to pick the location on Google Maps — the
-                      center details are imported automatically.
-                    </span>
                   </div>
                 </div>
 

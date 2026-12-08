@@ -29,6 +29,8 @@ import {
   tripsService,
 } from "@/lib/api";
 import { useAsyncExport } from "@/hooks/useAsyncExport";
+import { useAuth } from "@/context/AuthContext";
+import { canEditModule } from "@/lib/permissions";
 import { useVoice } from "@/context/VoiceContext";
 
 interface RouteStop {
@@ -53,6 +55,8 @@ function getTodayIso(): string {
 }
 
 export default function TransportationPage() {
+  const { user } = useAuth();
+  const canEditTrips = canEditModule(user, "trips");
   const { consumePendingForSave, resumePendingForTargetType } = useVoice();
   const [trips, setTrips] = useState<TripItem[]>([]);
   const monthOptions = useMemo(
@@ -250,7 +254,9 @@ export default function TransportationPage() {
               tripsService.update(id, {
                 ...payload,
                 notes: finalText,
-                ...(voiceId ? { voice_transcription_id: voiceId } : {}),
+                ...(voiceId
+                  ? { voice_transcription_id: voiceId, voice_transcription_field: "notes" }
+                  : {}),
               }),
             applyLocalUpdate: (id, finalText) => {
               setTrips((prev) =>
@@ -273,7 +279,9 @@ export default function TransportationPage() {
         location: s.location,
         cost_from_prev: s.costFromPrev,
       })),
-      ...(transcriptionId ? { voice_transcription_id: transcriptionId } : {}),
+      ...(transcriptionId
+        ? { voice_transcription_id: transcriptionId, voice_transcription_field: "notes" }
+        : {}),
     };
 
     try {
@@ -364,14 +372,16 @@ export default function TransportationPage() {
             <FontAwesomeIcon icon={faFileExport} />
             <span>Export monthly</span>
           </button>
-          <button
-            type="button"
-            className={styles.addBtn}
-            onClick={handleOpenAddModal}
-          >
-            <FontAwesomeIcon icon={faPlus} />
-            <span>Add Trip</span>
-          </button>
+          {canEditTrips && (
+            <button
+              type="button"
+              className={styles.addBtn}
+              onClick={handleOpenAddModal}
+            >
+              <FontAwesomeIcon icon={faPlus} />
+              <span>Add Trip</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -491,25 +501,26 @@ export default function TransportationPage() {
 
                 {/* Actions */}
                 <td className={styles.td}>
-                  <div className={styles.actionsCell}>
-                   
-                    <button
-                      type="button"
-                      className={styles.actionBtn}
-                      title="Edit Trip"
-                      onClick={() => handleOpenEditModal(trip)}
-                    >
-                      <FontAwesomeIcon icon={faPen} />
-                    </button>
-                    <button
-                      type="button"
-                      className={`${styles.actionBtn} ${styles.deleteBtn}`}
-                      title="Delete Trip"
-                      onClick={() => handleDeleteTrip(trip.id)}
-                    >
-                      <FontAwesomeIcon icon={faTrashCan} />
-                    </button>
-                  </div>
+                  {canEditTrips && (
+                    <div className={styles.actionsCell}>
+                      <button
+                        type="button"
+                        className={styles.actionBtn}
+                        title="Edit Trip"
+                        onClick={() => handleOpenEditModal(trip)}
+                      >
+                        <FontAwesomeIcon icon={faPen} />
+                      </button>
+                      <button
+                        type="button"
+                        className={`${styles.actionBtn} ${styles.deleteBtn}`}
+                        title="Delete Trip"
+                        onClick={() => handleDeleteTrip(trip.id)}
+                      >
+                        <FontAwesomeIcon icon={faTrashCan} />
+                      </button>
+                    </div>
+                  )}
                 </td>
               </tr>
             ))}

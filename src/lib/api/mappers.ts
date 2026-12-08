@@ -345,6 +345,8 @@ export function mapTaskFromApi(t: Record<string, unknown>) {
 
   return {
     id: String(t.id ?? ""),
+    sourceId: String(t.id ?? ""),
+    itemType: "task" as const,
     dayIndex,
     dateStr,
     title: String(t.note ?? t.title ?? ""),
@@ -355,6 +357,60 @@ export function mapTaskFromApi(t: Record<string, unknown>) {
     endHourDecimal: Math.max(startDec + 0.5, endDec),
     priority,
     completed: String(t.status ?? "").toLowerCase() === "completed" || Boolean(t.completed),
+  };
+}
+
+export function mapCalendarItemFromApi(item: Record<string, unknown>) {
+  const rawType = String(item.item_type ?? "task").toLowerCase();
+  const itemType: "task" | "demo" | "conference" =
+    rawType === "demo" ? "demo" : rawType === "conference" ? "conference" : "task";
+
+  const dateStr = String(item.date ?? item.task_date ?? "").slice(0, 10);
+  const d = new Date(`${dateStr}T00:00:00`);
+  const dayIndex = isNaN(d.getDay()) ? 0 : d.getDay();
+
+  const allDay = Boolean(item.all_day);
+  const startTime = String(item.start_time ?? (allDay ? "09:00" : "09:00")).slice(0, 5);
+  const endTime = String(
+    item.end_time ?? (itemType === "conference" || allDay ? "16:00" : "10:00")
+  ).slice(0, 5);
+
+  const toDec = (s: string) => {
+    const [h, m] = s.split(":");
+    return (parseInt(h, 10) || 9) + (parseInt(m, 10) || 0) / 60;
+  };
+  const startDec = Math.max(8, toDec(startTime));
+  const endDec = Math.min(18, Math.max(startDec + 0.75, toDec(endTime)));
+
+  const prioRaw = String(item.priority ?? "Normal").toLowerCase();
+  const priority: "Normal" | "High" | "Urgent" | "Teal" | "Low" =
+    itemType === "conference"
+      ? "Teal"
+      : prioRaw === "urgent"
+        ? "Urgent"
+        : prioRaw === "high"
+          ? "High"
+          : prioRaw === "low"
+            ? "Low"
+            : itemType === "demo"
+              ? "High"
+              : "Normal";
+
+  return {
+    id: String(item.uid ?? `${itemType}-${item.source_id ?? item.id ?? ""}-${dateStr}`),
+    sourceId: String(item.source_id ?? item.id ?? ""),
+    itemType,
+    dayIndex,
+    dateStr,
+    title: String(item.title ?? ""),
+    location: String(item.subtitle ?? item.location ?? ""),
+    startTime,
+    endTime,
+    startHourDecimal: startDec,
+    endHourDecimal: endDec,
+    isEvent: itemType === "conference",
+    priority,
+    completed: String(item.status ?? "").toLowerCase() === "completed",
   };
 }
 
@@ -473,8 +529,10 @@ export function mapSaleFromApi(s: Record<string, unknown>, idx = 0) {
       channel: channelLabel,
       amount: Number(obj.amount ?? 0),
       status: (instStatusRaw === "paid" ? "Paid" : "Due") as "Due" | "Paid",
+      canMarkPaid: obj.can_mark_paid === true,
     };
   });
+  const saleCan = asObj(s.can);
 
   const amountSub =
     downPayment > 0
@@ -515,6 +573,7 @@ export function mapSaleFromApi(s: Record<string, unknown>, idx = 0) {
     tradeIn,
     downPayment,
     installments: installments.length > 0 ? installments : undefined,
+    canMarkPaid: saleCan?.mark_paid === true,
   };
 }
 
@@ -736,6 +795,15 @@ export function mapEngineerFromApi(u: Record<string, unknown>, idx = 0) {
         ? "Pending"
         : "Active";
 
+  const permsObj = asObj(u.permissions);
+  const rawModules = asObj(permsObj?.modules);
+  const modules: Record<string, "view_only" | "view_and_edit"> = {};
+  if (rawModules) {
+    Object.entries(rawModules).forEach(([k, v]) => {
+      modules[k] = v === "view_only" ? "view_only" : "view_and_edit";
+    });
+  }
+
   return {
     id: String(u.id ?? ""),
     name,
@@ -753,6 +821,10 @@ export function mapEngineerFromApi(u: Record<string, unknown>, idx = 0) {
     notes: String(u.notes ?? ""),
     registeredDate: formatShortDate(u.created_at),
     lastActive: formatShortDate(u.last_active_at),
+    permissions: {
+      modules,
+      can_mark_installments_paid: Boolean(permsObj?.can_mark_installments_paid),
+    },
   };
 }
 

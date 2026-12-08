@@ -290,6 +290,18 @@ export const AR_DICTIONARY: Record<string, string> = {
   "Keep in Demo": "الإبقاء في مرحلة العرض",
   "Return to Interest": "العودة لمرحلة الاهتمام",
   Fail: "فرصة مفقودة",
+  "Engineer Permissions": "صلاحيات المهندس",
+  Permissions: "الصلاحيات",
+  "View Only": "عرض فقط",
+  "View & Edit": "عرض وتعديل",
+  "Financial Permissions": "الصلاحيات المالية",
+  "Allow marking installments & recording payments as paid":
+    "السماح بتحصيل الأقساط وتسجيل المدفوعات",
+  "Save permissions": "حفظ الصلاحيات",
+  "Mark paid": "تأكيد الدفع",
+  "Location (Google Maps)": "الموقع (خرائط جوجل)",
+  "Google Maps Location": "موقع خرائط جوجل",
+  "Demo Details": "تفاصيل العرض التوضيحي",
 
   // Transportation
   "Add trip": "إضافة رحلة",

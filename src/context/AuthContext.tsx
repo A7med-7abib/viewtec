@@ -18,6 +18,7 @@ import {
   settingsService,
   subscribeToAuthEvents,
 } from "@/lib/api";
+import { canShowProductsPage, canShowTeamPage } from "@/lib/permissions";
 import type {
   AppNotification,
   AuthUser,
@@ -160,6 +161,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       router.replace("/login");
     }
   }, [authErrorMessage, backendOffline, isPublicAuthRoute, loading, router, user]);
+
+  // Guard admin-only routes (/team, /products, /admin)
+  useEffect(() => {
+    if (loading || !user || !pathname) return;
+    if (pathname.startsWith("/team") && !canShowTeamPage(user)) {
+      router.replace("/");
+    } else if (
+      (pathname.startsWith("/products") || pathname.startsWith("/product")) &&
+      !canShowProductsPage(user)
+    ) {
+      router.replace("/");
+    } else if (pathname.startsWith("/admin") && user.role !== "admin") {
+      router.replace("/");
+    }
+  }, [loading, pathname, router, user]);
 
   const login = useCallback(
     async (email: string, password: string, role: UserRole) => {

@@ -32,6 +32,7 @@ import {
   syncVoiceTranscriptToSavedRecord,
 } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
+import { canEditModule } from "@/lib/permissions";
 import { useVoice } from "@/context/VoiceContext";
 
 interface DemoItem {
@@ -64,6 +65,7 @@ function getTodayIso(): string {
 
 export default function DemoPage() {
   const { lookups, user } = useAuth();
+  const canEditDemos = canEditModule(user, "demos");
   const { consumePendingForSave, resumePendingForTargetType } = useVoice();
   const [demos, setDemos] = useState<DemoItem[]>([]);
   const [centerRecords, setCenterRecords] = useState<Array<Record<string, unknown>>>([]);
@@ -263,7 +265,9 @@ export default function DemoPage() {
               demosService.update(id, {
                 ...payload,
                 notes: finalText,
-                ...(voiceId ? { voice_transcription_id: voiceId } : {}),
+                ...(voiceId
+                  ? { voice_transcription_id: voiceId, voice_transcription_field: "notes" }
+                  : {}),
               }),
             applyLocalUpdate: (id, finalText) => {
               setDemos((prev) =>
@@ -285,7 +289,9 @@ export default function DemoPage() {
       end_date: formEndDate || null,
       status: mapDemoStatusToApi(formStatus),
       notes: existingNotes || null,
-      ...(transcriptionId ? { voice_transcription_id: transcriptionId } : {}),
+      ...(transcriptionId
+        ? { voice_transcription_id: transcriptionId, voice_transcription_field: "notes" }
+        : {}),
     };
 
     const initialDisplayNotes =
@@ -401,14 +407,16 @@ export default function DemoPage() {
         </div>
 
         <div className={styles.headerActions}>
-          <button
-            type="button"
-            className={styles.recordBtn}
-            onClick={handleOpenAddModal}
-          >
-            <FontAwesomeIcon icon={faPlus} />
-            <span>Record Demo</span>
-          </button>
+          {canEditDemos && (
+            <button
+              type="button"
+              className={styles.recordBtn}
+              onClick={handleOpenAddModal}
+            >
+              <FontAwesomeIcon icon={faPlus} />
+              <span>Record Demo</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -574,25 +582,26 @@ export default function DemoPage() {
 
                 {/* Actions */}
                 <td className={styles.td}>
-                  <div className={styles.actionsCell}>
-                   
-                    <button
-                      type="button"
-                      className={styles.actionBtn}
-                      title="Edit Demo"
-                      onClick={() => handleOpenEditModal(demo)}
-                    >
-                      <FontAwesomeIcon icon={faPen} />
-                    </button>
-                    <button
-                      type="button"
-                      className={`${styles.actionBtn} ${styles.deleteBtn}`}
-                      title="Delete Demo"
-                      onClick={() => handleDeleteDemo(demo.id)}
-                    >
-                      <FontAwesomeIcon icon={faTrashCan} />
-                    </button>
-                  </div>
+                  {canEditDemos && (
+                    <div className={styles.actionsCell}>
+                      <button
+                        type="button"
+                        className={styles.actionBtn}
+                        title="Edit Demo"
+                        onClick={() => handleOpenEditModal(demo)}
+                      >
+                        <FontAwesomeIcon icon={faPen} />
+                      </button>
+                      <button
+                        type="button"
+                        className={`${styles.actionBtn} ${styles.deleteBtn}`}
+                        title="Delete Demo"
+                        onClick={() => handleDeleteDemo(demo.id)}
+                      >
+                        <FontAwesomeIcon icon={faTrashCan} />
+                      </button>
+                    </div>
+                  )}
                 </td>
               </tr>
             ))}

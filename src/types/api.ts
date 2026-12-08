@@ -1,5 +1,31 @@
 export type UserRole = "engineer" | "admin";
 
+export type ModuleKey =
+  | "centers"
+  | "doctors"
+  | "demos"
+  | "visits"
+  | "sales"
+  | "funnel"
+  | "trips"
+  | "tasks"
+  | "conferences";
+
+export type ModulePermissionLevel = "view_only" | "view_and_edit";
+
+export interface UserNavigation {
+  show_team_page?: boolean;
+  show_products_page?: boolean;
+  show_admin_dashboard?: boolean;
+  [key: string]: unknown;
+}
+
+export interface UserPermissions {
+  modules?: Partial<Record<ModuleKey, ModulePermissionLevel>>;
+  can_mark_installments_paid?: boolean;
+  [key: string]: unknown;
+}
+
 export interface AuthUser {
   id: number | string;
   name: string;
@@ -12,6 +38,8 @@ export interface AuthUser {
   region_id?: number | string | null;
   governorate_id?: number | string | null;
   avatar_url?: string | null;
+  navigation?: UserNavigation;
+  permissions?: UserPermissions;
   [key: string]: unknown;
 }
 

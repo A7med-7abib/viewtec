@@ -19,12 +19,12 @@ import {
   mapOpportunityFromApi,
   mapTaskPriorityToApi,
   opportunitiesService,
-  productsService,
   resolveLookupId,
   syncVoiceTranscriptToSavedRecord,
 } from "@/lib/api";
 import type { OpportunityTabCounts } from "@/types/api";
 import { useAuth } from "@/context/AuthContext";
+import { canEditModule } from "@/lib/permissions";
 import { useVoice } from "@/context/VoiceContext";
 import VoiceRecorderButton from "./../_Components/VoiceRecorderButton/VoiceRecorderButton";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
@@ -215,18 +215,23 @@ export default function SalesFunnelPage({
 }: SalesFunnelPageProps) {
   const router = useRouter();
   const { lookups, user } = useAuth();
+  const canEditFunnel = canEditModule(user, "funnel");
   const { consumePendingForSave, resumePendingForTargetType } = useVoice();
   const [leads, setLeads] = useState<LeadItem[]>([]);
   const [leadsTotal, setLeadsTotal] = useState<number>(0);
-  const [funnelProducts, setFunnelProducts] = useState<FunnelProductItem[]>([]);
   const [activeStage, setActiveStage] = useState<FunnelStage>(initialStage);
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
   const [tabCounts, setTabCounts] = useState<OpportunityTabCounts | null>(null);
 
-  const PRODUCT_OPTIONS = useMemo(() => {
-    if (funnelProducts.length > 0) return funnelProducts.map((p) => p.name);
-    return extractLookupNames(lookups?.products);
-  }, [funnelProducts, lookups?.products]);
+  const funnelProducts = useMemo<FunnelProductItem[]>(() => {
+    const raw = (lookups?.products as Array<Record<string, unknown>> | undefined) ?? [];
+    return raw.map((p, idx) => mapFunnelProductFromApi(p, idx));
+  }, [lookups?.products]);
+
+  const PRODUCT_OPTIONS = useMemo(
+    () => extractLookupNames(lookups?.products),
+    [lookups?.products]
+  );
 
   const ENGINEER_OPTIONS = useMemo(
     () => extractLookupNames(lookups?.engineers),
@@ -316,17 +321,6 @@ export default function SalesFunnelPage({
             );
           })
           .catch(() => {}),
-        productsService
-          .list({ per_page: 50 })
-          .then((prodRes) => {
-            const prodRows = Array.isArray(prodRes.data) ? prodRes.data : [];
-            setFunnelProducts(
-              prodRows.map((p, idx) =>
-                mapFunnelProductFromApi(p as Record<string, unknown>, idx)
-              )
-            );
-          })
-          .catch(() => {}),
       ]);
     },
     [activeStage, fetchTabOpportunities]
@@ -334,24 +328,16 @@ export default function SalesFunnelPage({
 
   useEffect(() => {
     let active = true;
-    Promise.all([
-      funnelService.leads({ per_page: 50 }),
-      productsService.list({ per_page: 50 }),
-    ])
-      .then(([leadsRes, prodRes]) => {
+    funnelService
+      .leads({ per_page: 50 })
+      .then((leadsRes) => {
         if (!active) return;
         const leadRows = Array.isArray(leadsRes.data) ? leadsRes.data : [];
-        const prodRows = Array.isArray(prodRes.data) ? prodRes.data : [];
         setLeads(leadRows.map((l) => mapLeadFromApi(l as Record<string, unknown>)));
         setLeadsTotal(
           typeof leadsRes.meta?.total === "number"
             ? leadsRes.meta.total
             : leadRows.length
-        );
-        setFunnelProducts(
-          prodRows.map((p, idx) =>
-            mapFunnelProductFromApi(p as Record<string, unknown>, idx)
-          )
         );
       })
       .catch((err) => {
@@ -656,7 +642,9 @@ export default function SalesFunnelPage({
             updateRecord: (id, finalText, voiceId) =>
               opportunitiesService.update(id, {
                 notes: finalText,
-                ...(voiceId ? { voice_transcription_id: voiceId } : {}),
+                ...(voiceId
+                  ? { voice_transcription_id: voiceId, voice_transcription_field: "notes" }
+                  : {}),
               }),
             applyLocalUpdate: (id, finalText) => {
               updateOpportunityAcrossTabs(id, (o) => ({ ...o, note: finalText }));
@@ -701,7 +689,9 @@ export default function SalesFunnelPage({
         product_id: productId,
         engineer_id: engineerId > 0 ? engineerId : undefined,
         notes: existingContext || null,
-        ...(transcriptionId ? { voice_transcription_id: transcriptionId } : {}),
+        ...(transcriptionId
+          ? { voice_transcription_id: transcriptionId, voice_transcription_field: "notes" }
+          : {}),
       });
 
       savedId = String(res.data?.id ?? "");
@@ -882,7 +872,9 @@ export default function SalesFunnelPage({
             updateRecord: (id, finalText, voiceId) =>
               opportunitiesService.update(id, {
                 notes: finalText,
-                ...(voiceId ? { voice_transcription_id: voiceId } : {}),
+                ...(voiceId
+                  ? { voice_transcription_id: voiceId, voice_transcription_field: "notes" }
+                  : {}),
               }),
             applyLocalUpdate: (id, finalText) => {
               updateOpportunityAcrossTabs(id, (o) => ({ ...o, note: finalText }));
@@ -907,7 +899,9 @@ export default function SalesFunnelPage({
         priority: mapTaskPriorityToApi(demoPriority),
         notes: existingDemoNotes || null,
         move_to_demo: schedulingDemoOpp.backendStage !== "demo",
-        ...(transcriptionId ? { voice_transcription_id: transcriptionId } : {}),
+        ...(transcriptionId
+          ? { voice_transcription_id: transcriptionId, voice_transcription_field: "notes" }
+          : {}),
       });
       resolveTargetId(oppId);
 
@@ -1479,20 +1473,24 @@ export default function SalesFunnelPage({
                         >
                           History
                         </button>
-                        <button
-                          type="button"
-                          className={styles.actionOutlineBtn}
-                          onClick={() => handleOpenEdit(lead)}
-                        >
-                          Edit
-                        </button>
-                        <button
-                          type="button"
-                          className={styles.actionInterestBtn}
-                          onClick={() => handleOpenInterestModal(lead)}
-                        >
-                          Interest
-                        </button>
+                        {canEditFunnel && (
+                          <>
+                            <button
+                              type="button"
+                              className={styles.actionOutlineBtn}
+                              onClick={() => handleOpenEdit(lead)}
+                            >
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              className={styles.actionInterestBtn}
+                              onClick={() => handleOpenInterestModal(lead)}
+                            >
+                              Interest
+                            </button>
+                          </>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -1679,46 +1677,50 @@ export default function SalesFunnelPage({
                       Note
                     </button>
 
-                    {/* Change Stage Button (replaces old link opportunity button) */}
-                    <button
-                      type="button"
-                      className={styles.interestIconBtn}
-                      title="Change stage"
-                      aria-label="Change stage"
-                      onClick={() => handleOpenChangeStage(opp)}
-                    >
-                      <FontAwesomeIcon icon={faRightLeft} />
-                    </button>
+                    {canEditFunnel && (
+                      <>
+                        {/* Change Stage Button (replaces old link opportunity button) */}
+                        <button
+                          type="button"
+                          className={styles.interestIconBtn}
+                          title="Change stage"
+                          aria-label="Change stage"
+                          onClick={() => handleOpenChangeStage(opp)}
+                        >
+                          <FontAwesomeIcon icon={faRightLeft} />
+                        </button>
 
-                    {/* Fixed Edit Button */}
-                    <button
-                      type="button"
-                      className={styles.interestIconBtn}
-                      title="Edit Opportunity"
-                      aria-label="Edit Opportunity"
-                      onClick={() => handleOpenEditOpp(opp)}
-                    >
-                      <FontAwesomeIcon icon={faPen} />
-                    </button>
+                        {/* Fixed Edit Button */}
+                        <button
+                          type="button"
+                          className={styles.interestIconBtn}
+                          title="Edit Opportunity"
+                          aria-label="Edit Opportunity"
+                          onClick={() => handleOpenEditOpp(opp)}
+                        >
+                          <FontAwesomeIcon icon={faPen} />
+                        </button>
 
-                    {/* Delete Button */}
-                    <button
-                      type="button"
-                      className={`${styles.interestIconBtn} ${styles.interestRemoveBtn}`}
-                      title="Delete Opportunity"
-                      aria-label="Delete Opportunity"
-                      onClick={() => handleRemoveOpportunity(opp)}
-                    >
-                      <FontAwesomeIcon icon={faTrashCan} />
-                    </button>
+                        {/* Delete Button */}
+                        <button
+                          type="button"
+                          className={`${styles.interestIconBtn} ${styles.interestRemoveBtn}`}
+                          title="Delete Opportunity"
+                          aria-label="Delete Opportunity"
+                          onClick={() => handleRemoveOpportunity(opp)}
+                        >
+                          <FontAwesomeIcon icon={faTrashCan} />
+                        </button>
 
-                    <button
-                      type="button"
-                      className={styles.scheduleDemoBtn}
-                      onClick={() => handleOpenScheduleDemo(opp)}
-                    >
-                      Schedule Demo
-                    </button>
+                        <button
+                          type="button"
+                          className={styles.scheduleDemoBtn}
+                          onClick={() => handleOpenScheduleDemo(opp)}
+                        >
+                          Schedule Demo
+                        </button>
+                      </>
+                    )}
                   </div>
                 </div>
               ))}
@@ -1887,70 +1889,74 @@ export default function SalesFunnelPage({
                         Note
                       </button>
 
-                      <button
-                        type="button"
-                        className={styles.interestIconBtn}
-                        title="Change stage"
-                        aria-label="Change stage"
-                        onClick={() => handleOpenChangeStage(opp)}
-                      >
-                        <FontAwesomeIcon icon={faRightLeft} />
-                      </button>
-
-                      <button
-                        type="button"
-                        className={styles.interestIconBtn}
-                        title="Edit Opportunity"
-                        aria-label="Edit Opportunity"
-                        onClick={() => handleOpenEditOpp(opp)}
-                      >
-                        <FontAwesomeIcon icon={faPen} />
-                      </button>
-
-                      {canRecordOutcome ? (
-                        <button
-                          type="button"
-                          className={styles.recordOutcomeBtn}
-                          onClick={() => handleOpenRecordOutcome(opp)}
-                        >
-                          Record outcome
-                        </button>
-                      ) : opp.backendStage === "consideration" ? (
-                        <div
-                          style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: 8,
-                            marginLeft: "auto",
-                            flexWrap: "wrap",
-                          }}
-                        >
+                      {canEditFunnel && (
+                        <>
                           <button
                             type="button"
-                            className={styles.interestOutlineBtn}
-                            onClick={() =>
-                              handleOpenStageTransitionModal(opp, "intent")
-                            }
+                            className={styles.interestIconBtn}
+                            title="Change stage"
+                            aria-label="Change stage"
+                            onClick={() => handleOpenChangeStage(opp)}
                           >
-                            Move to Intent
+                            <FontAwesomeIcon icon={faRightLeft} />
                           </button>
+
                           <button
                             type="button"
-                            className={styles.scheduleDemoBtn}
-                            style={{ marginLeft: 0 }}
-                            onClick={() => handleOpenScheduleDemo(opp)}
+                            className={styles.interestIconBtn}
+                            title="Edit Opportunity"
+                            aria-label="Edit Opportunity"
+                            onClick={() => handleOpenEditOpp(opp)}
                           >
-                            Schedule Demo
+                            <FontAwesomeIcon icon={faPen} />
                           </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          className={styles.scheduleDemoBtn}
-                          onClick={() => handleOpenScheduleDemo(opp)}
-                        >
-                          Schedule Demo
-                        </button>
+
+                          {canRecordOutcome ? (
+                            <button
+                              type="button"
+                              className={styles.recordOutcomeBtn}
+                              onClick={() => handleOpenRecordOutcome(opp)}
+                            >
+                              Record outcome
+                            </button>
+                          ) : opp.backendStage === "consideration" ? (
+                            <div
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: 8,
+                                marginLeft: "auto",
+                                flexWrap: "wrap",
+                              }}
+                            >
+                              <button
+                                type="button"
+                                className={styles.interestOutlineBtn}
+                                onClick={() =>
+                                  handleOpenStageTransitionModal(opp, "intent")
+                                }
+                              >
+                                Move to Intent
+                              </button>
+                              <button
+                                type="button"
+                                className={styles.scheduleDemoBtn}
+                                style={{ marginLeft: 0 }}
+                                onClick={() => handleOpenScheduleDemo(opp)}
+                              >
+                                Schedule Demo
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              className={styles.scheduleDemoBtn}
+                              onClick={() => handleOpenScheduleDemo(opp)}
+                            >
+                              Schedule Demo
+                            </button>
+                          )}
+                        </>
                       )}
                     </div>
                   </div>
@@ -2088,33 +2094,37 @@ export default function SalesFunnelPage({
                       Note
                     </button>
 
-                    <button
-                      type="button"
-                      className={styles.interestIconBtn}
-                      title="Change stage"
-                      aria-label="Change stage"
-                      onClick={() => handleOpenChangeStage(opp)}
-                    >
-                      <FontAwesomeIcon icon={faRightLeft} />
-                    </button>
+                    {canEditFunnel && (
+                      <>
+                        <button
+                          type="button"
+                          className={styles.interestIconBtn}
+                          title="Change stage"
+                          aria-label="Change stage"
+                          onClick={() => handleOpenChangeStage(opp)}
+                        >
+                          <FontAwesomeIcon icon={faRightLeft} />
+                        </button>
 
-                    <button
-                      type="button"
-                      className={styles.interestIconBtn}
-                      title="Edit Opportunity"
-                      aria-label="Edit Opportunity"
-                      onClick={() => handleOpenEditOpp(opp)}
-                    >
-                      <FontAwesomeIcon icon={faPen} />
-                    </button>
+                        <button
+                          type="button"
+                          className={styles.interestIconBtn}
+                          title="Edit Opportunity"
+                          aria-label="Edit Opportunity"
+                          onClick={() => handleOpenEditOpp(opp)}
+                        >
+                          <FontAwesomeIcon icon={faPen} />
+                        </button>
 
-                    <button
-                      type="button"
-                      className={styles.createInvoiceBtn}
-                      onClick={() => handleOpenCreateInvoice(opp)}
-                    >
-                      Create invoice (Sales)
-                    </button>
+                        <button
+                          type="button"
+                          className={styles.createInvoiceBtn}
+                          onClick={() => handleOpenCreateInvoice(opp)}
+                        >
+                          Create invoice (Sales)
+                        </button>
+                      </>
+                    )}
                   </div>
                 </div>
               ))}
@@ -2437,7 +2447,7 @@ export default function SalesFunnelPage({
                       Note
                     </button>
 
-                    {opp.allowedTransitions.length > 0 && (
+                    {canEditFunnel && opp.allowedTransitions.length > 0 && (
                       <button
                         type="button"
                         className={styles.interestIconBtn}
@@ -2449,48 +2459,52 @@ export default function SalesFunnelPage({
                       </button>
                     )}
 
-                    <button
-                      type="button"
-                      className={styles.interestIconBtn}
-                      title="Edit Opportunity"
-                      aria-label="Edit Opportunity"
-                      onClick={() => handleOpenEditOpp(opp)}
-                    >
-                      <FontAwesomeIcon icon={faPen} />
-                    </button>
+                    {canEditFunnel && (
+                      <>
+                        <button
+                          type="button"
+                          className={styles.interestIconBtn}
+                          title="Edit Opportunity"
+                          aria-label="Edit Opportunity"
+                          onClick={() => handleOpenEditOpp(opp)}
+                        >
+                          <FontAwesomeIcon icon={faPen} />
+                        </button>
 
-                    <button
-                      type="button"
-                      className={styles.interestOutlineBtn}
-                      style={{ marginLeft: "auto" }}
-                      onClick={() => void handleReopenOpportunity(opp)}
-                    >
-                      <FontAwesomeIcon icon={faRotateLeft} style={{ marginRight: 6 }} />
-                      Reopen
-                    </button>
+                        <button
+                          type="button"
+                          className={styles.interestOutlineBtn}
+                          style={{ marginLeft: "auto" }}
+                          onClick={() => void handleReopenOpportunity(opp)}
+                        >
+                          <FontAwesomeIcon icon={faRotateLeft} style={{ marginRight: 6 }} />
+                          Reopen
+                        </button>
 
-                    <button
-                      type="button"
-                      className={styles.createNewInterestBtn}
-                      style={{ marginLeft: 0 }}
-                      onClick={() => {
-                        const targetLead =
-                          leads.find((l) => l.id === opp.leadId) || {
-                            id: opp.leadId,
-                            name: opp.customerName,
-                            initials: opp.initials,
-                            type: "Doctor" as const,
-                            funnelCount: 1,
-                            location: "Clinic",
-                            phone: opp.phone,
-                            assignedEngineer: opp.assignedEngineer,
-                            lastActivity: opp.createdAt,
-                          };
-                        handleOpenInterestModal(targetLead);
-                      }}
-                    >
-                      Create new interest
-                    </button>
+                        <button
+                          type="button"
+                          className={styles.createNewInterestBtn}
+                          style={{ marginLeft: 0 }}
+                          onClick={() => {
+                            const targetLead =
+                              leads.find((l) => l.id === opp.leadId) || {
+                                id: opp.leadId,
+                                name: opp.customerName,
+                                initials: opp.initials,
+                                type: "Doctor" as const,
+                                funnelCount: 1,
+                                location: "Clinic",
+                                phone: opp.phone,
+                                assignedEngineer: opp.assignedEngineer,
+                                lastActivity: opp.createdAt,
+                              };
+                            handleOpenInterestModal(targetLead);
+                          }}
+                        >
+                          Create new interest
+                        </button>
+                      </>
+                    )}
                   </div>
                 </div>
               ))}
@@ -2977,7 +2991,8 @@ export default function SalesFunnelPage({
                       onChange={(e) => setCustomerContext(e.target.value)}
                     />
                     <VoiceRecorderButton
-                      context="opportunities.interest_notes"
+                      context="opportunities.notes"
+                      fieldKey="opportunities.interest_notes"
                       className={styles.micIcon}
                       onTranscript={(t) =>
                         setCustomerContext((prev) => (prev ? `${prev} ${t}` : t))
@@ -3466,7 +3481,8 @@ export default function SalesFunnelPage({
                     onChange={(e) => setDemoNotes(e.target.value)}
                   />
                   <VoiceRecorderButton
-                    context="opportunities.demo_notes"
+                    context="opportunities.notes"
+                    fieldKey="opportunities.demo_notes"
                     className={styles.micIcon}
                     onTranscript={(t) =>
                       setDemoNotes((prev) => (prev ? `${prev} ${t}` : t))
@@ -3584,7 +3600,8 @@ export default function SalesFunnelPage({
                     onChange={(e) => setCustomerFeedback(e.target.value)}
                   />
                   <VoiceRecorderButton
-                    context="opportunities.demo_feedback"
+                    context="opportunities.notes"
+                    fieldKey="opportunities.demo_feedback"
                     className={styles.micIcon}
                     onTranscript={(t) =>
                       setCustomerFeedback((prev) => (prev ? `${prev} ${t}` : t))
@@ -3654,7 +3671,8 @@ export default function SalesFunnelPage({
                         onChange={(e) => setOutcomeLostNotes(e.target.value)}
                       />
                       <VoiceRecorderButton
-                        context="opportunities.lost_notes"
+                        context="opportunities.notes"
+                        fieldKey="opportunities.lost_notes_outcome"
                         className={styles.inputMicIcon}
                         onTranscript={(t) =>
                           setOutcomeLostNotes((prev) => (prev ? `${prev} ${t}` : t))
@@ -3913,7 +3931,8 @@ export default function SalesFunnelPage({
                     onChange={(e) => setLostNotes(e.target.value)}
                   />
                   <VoiceRecorderButton
-                    context="opportunities.lost_notes"
+                    context="opportunities.notes"
+                    fieldKey="opportunities.lost_notes"
                     className={styles.micIcon}
                     onTranscript={(t) =>
                       setLostNotes((prev) => (prev ? `${prev} ${t}` : t))

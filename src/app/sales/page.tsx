@@ -16,11 +16,11 @@ import {
   mapSaleFromApi,
   mapSaleTypeToApi,
   opportunitiesService,
-  productsService,
   resolveLookupId,
   salesService,
 } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
+import { canEditModule, canMarkInstallmentsPaid } from "@/lib/permissions";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faMagnifyingGlass,
@@ -48,6 +48,7 @@ export interface InstallmentScheduleItem {
   channel: PaymentChannel;
   amount: number;
   status: "Due" | "Paid";
+  canMarkPaid?: boolean;
 }
 
 export interface SaleDeal {
@@ -79,6 +80,7 @@ export interface SaleDeal {
   tradeIn: number;
   downPayment: number;
   installments?: InstallmentScheduleItem[];
+  canMarkPaid?: boolean;
 }
 
 function getTodayIso(offsetMonths = 0): string {
@@ -140,10 +142,11 @@ function generateSchedule(
 // ===================== COMPONENT =====================
 export default function SalesPage() {
   const { lookups, user } = useAuth();
+  const canEditSales = canEditModule(user, "sales");
+  const userCanMarkPaid = canMarkInstallmentsPaid(user);
   const [deals, setDeals] = useState<SaleDeal[]>([]);
   const [centerRecords, setCenterRecords] = useState<Array<Record<string, unknown>>>([]);
   const [doctorRecords, setDoctorRecords] = useState<Array<Record<string, unknown>>>([]);
-  const [productRecords, setProductRecords] = useState<Array<Record<string, unknown>>>([]);
   const idempotencyKeyRef = useRef<string | null>(null);
 
   const CENTERS_LIST = useMemo(
@@ -177,10 +180,7 @@ export default function SalesPage() {
 
   const PRODUCT_CATALOG = useMemo(() => {
     const map: Record<string, { type: SaleType; price: number; sub: string }> = {};
-    const source =
-      productRecords.length > 0
-        ? productRecords
-        : ((lookups?.products as Array<Record<string, unknown>> | undefined) ?? []);
+    const source = (lookups?.products as Array<Record<string, unknown>> | undefined) ?? [];
     source.forEach((p) => {
       const name = String(p.name ?? "");
       if (!name) return;
@@ -191,7 +191,7 @@ export default function SalesPage() {
       };
     });
     return map;
-  }, [productRecords, lookups?.products]);
+  }, [lookups?.products]);
 
   useEffect(() => {
     let active = true;
@@ -199,9 +199,8 @@ export default function SalesPage() {
       salesService.list({ per_page: 50 }),
       centersService.list({ per_page: 100 }).catch(() => ({ data: [] })),
       doctorsService.list({ per_page: 100 }).catch(() => ({ data: [] })),
-      productsService.list({ per_page: 100 }).catch(() => ({ data: [] })),
     ])
-      .then(([res, centersRes, doctorsRes, productsRes]) => {
+      .then(([res, centersRes, doctorsRes]) => {
         if (!active) return;
         const rows = Array.isArray(res.data) ? res.data : [];
         setDeals(rows.map((s, idx) => mapSaleFromApi(s as Record<string, unknown>, idx)));
@@ -210,9 +209,6 @@ export default function SalesPage() {
         }
         if (Array.isArray(doctorsRes.data)) {
           setDoctorRecords(doctorsRes.data as Array<Record<string, unknown>>);
-        }
-        if (Array.isArray(productsRes.data)) {
-          setProductRecords(productsRes.data as Array<Record<string, unknown>>);
         }
       })
       .catch((err) => {
@@ -533,6 +529,7 @@ export default function SalesPage() {
             channel: deal.channel,
             amount: Number(obj.amount ?? 0),
             status: st === "paid" ? "Paid" : "Due",
+            canMarkPaid: obj.can_mark_paid === true,
           };
         });
         setViewingInstallmentsDeal((prev) =>
@@ -567,53 +564,42 @@ export default function SalesPage() {
   const handleMarkInstallmentPaid = async (dealId: string, installmentId: number) => {
     const dealObj = deals.find((d) => d.id === dealId);
     const instObj = dealObj?.installments?.find((it) => it.id === installmentId);
-    const paymentAmount = instObj?.amount ?? dealObj?.balance ?? 0;
     try {
-      await salesService.recordPayment(dealId, {
-        amount: paymentAmount,
+      const res = await salesService.markInstallmentPaid(dealId, installmentId, {
         channel: mapPaymentChannelToApi(instObj?.channel ?? dealObj?.channel),
+        paid_at: getTodayIso(),
       });
-      emitToast("success", "Payment recorded.");
+      const saleRaw = res.data?.sale;
+      if (saleRaw) {
+        const mapped = mapSaleFromApi(saleRaw as Record<string, unknown>);
+        setDeals((prev) =>
+          prev.map((d) =>
+            d.id === dealId
+              ? {
+                  ...d,
+                  ...mapped,
+                  installments: mapped.installments ?? d.installments,
+                }
+              : d
+          )
+        );
+        setViewingInstallmentsDeal((prev) =>
+          prev && prev.id === dealId
+            ? {
+                ...prev,
+                ...mapped,
+                installments: mapped.installments ?? prev.installments,
+              }
+            : prev
+        );
+      }
+      emitToast("success", "Installment marked as paid.");
     } catch (err) {
       emitToast(
         "error",
-        err instanceof ApiRequestError ? err.message : "Failed to record payment."
+        err instanceof ApiRequestError ? err.message : "Failed to mark installment as paid."
       );
-      return;
     }
-    setDeals((prev) =>
-      prev.map((d) => {
-        if (d.id !== dealId || !d.installments) return d;
-        const updatedInst = d.installments.map((inst) =>
-          inst.id === installmentId ? { ...inst, status: "Paid" as const } : inst
-        );
-        const newCollected =
-          updatedInst
-            .filter((it) => it.status === "Paid")
-            .reduce((sum, it) => sum + it.amount, 0) + (d.downPayment || 0);
-        const newBalance = Math.max(0, d.amount - newCollected);
-        const newProgress = Math.min(100, Math.round((newCollected / d.amount) * 100));
-        const newStatus: SaleStatus = newBalance === 0 ? "Fully Paid" : d.status;
-        const newSub =
-          newBalance === 0
-            ? "Paid in full"
-            : `EGP ${newCollected.toLocaleString()} collected · ${d.channel}`;
-
-        const updatedDeal: SaleDeal = {
-          ...d,
-          installments: updatedInst,
-          collectedAmount: newCollected,
-          balance: newBalance,
-          progressPercent: newProgress,
-          status: newStatus,
-          collectionSub: newSub,
-          isOverdue: false,
-        };
-
-        setViewingInstallmentsDeal(updatedDeal);
-        return updatedDeal;
-      })
-    );
   };
 
   // --- Quick record payment (marks next pending installment paid) ---
@@ -829,10 +815,12 @@ export default function SalesPage() {
             <FontAwesomeIcon icon={faFileExport} />
             <span>Export</span>
           </button>
-          <button className={styles.newSaleBtn} onClick={openCreateModal}>
-            <FontAwesomeIcon icon={faPlus} />
-            <span>New Sale</span>
-          </button>
+          {canEditSales && (
+            <button className={styles.newSaleBtn} onClick={openCreateModal}>
+              <FontAwesomeIcon icon={faPlus} />
+              <span>New Sale</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -997,13 +985,16 @@ export default function SalesPage() {
                           Installments
                         </button>
                       )}
-                     
-                      <button className={styles.actionBtn} title="Edit sale" onClick={() => openEditModal(deal)}>
-                        <FontAwesomeIcon icon={faPen} />
-                      </button>
-                      <button className={`${styles.actionBtn} ${styles.deleteBtn}`} title="Delete sale" onClick={() => handleDeleteDeal(deal.id)}>
-                        <FontAwesomeIcon icon={faTrashCan} />
-                      </button>
+                      {canEditSales && (
+                        <>
+                          <button className={styles.actionBtn} title="Edit sale" onClick={() => openEditModal(deal)}>
+                            <FontAwesomeIcon icon={faPen} />
+                          </button>
+                          <button className={`${styles.actionBtn} ${styles.deleteBtn}`} title="Delete sale" onClick={() => handleDeleteDeal(deal.id)}>
+                            <FontAwesomeIcon icon={faTrashCan} />
+                          </button>
+                        </>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -1638,12 +1629,14 @@ export default function SalesPage() {
                         ) : (
                           <>
                             <span className={styles.planStatusPending}>Pending</span>
-                            <button
-                              className={styles.planMarkPaidBtn}
-                              onClick={() => handleMarkInstallmentPaid(viewingInstallmentsDeal.id, inst.id)}
-                            >
-                              Mark paid
-                            </button>
+                            {inst.canMarkPaid === true && (
+                              <button
+                                className={styles.planMarkPaidBtn}
+                                onClick={() => void handleMarkInstallmentPaid(viewingInstallmentsDeal.id, inst.id)}
+                              >
+                                Mark paid
+                              </button>
+                            )}
                           </>
                         )}
                       </div>
@@ -1696,13 +1689,15 @@ export default function SalesPage() {
               >
                 Close
               </button>
-              <button
-                className={styles.planRecordBtn}
-                onClick={handleQuickRecordPayment}
-              >
-                <FontAwesomeIcon icon={faWallet} />
-                <span>Record payment</span>
-              </button>
+              {(userCanMarkPaid || viewingInstallmentsDeal.canMarkPaid === true) && (
+                <button
+                  className={styles.planRecordBtn}
+                  onClick={handleQuickRecordPayment}
+                >
+                  <FontAwesomeIcon icon={faWallet} />
+                  <span>Record payment</span>
+                </button>
+              )}
             </div>
           </div>
         </div>

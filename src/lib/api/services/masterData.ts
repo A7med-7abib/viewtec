@@ -71,6 +71,14 @@ export const centersService = {
 };
 
 export const placesService = {
+  async resolve(input: string): Promise<DataResponse<Record<string, unknown>>> {
+    const res = await apiClient.post<DataResponse<Record<string, unknown>>>(
+      "/api/v1/places/resolve",
+      { input }
+    );
+    return res.data;
+  },
+
   async search(q: string): Promise<DataResponse<Array<Record<string, unknown>>>> {
     const res = await apiClient.get<DataResponse<Array<Record<string, unknown>>>>(
       "/api/v1/places/search",
