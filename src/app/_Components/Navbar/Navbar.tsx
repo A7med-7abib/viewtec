@@ -163,27 +163,47 @@ export default function Navbar() {
             </div>
           )}
 
-          <div className="d-flex align-items-center justify-content-between gap-2">
-            <div className="btn-group btn-group-sm" role="group" aria-label="Language switch">
-              <button
-                type="button"
-                className={`btn ${locale === "en" ? "btn-success" : "btn-outline-secondary"}`}
-                onClick={() => {
-                  if (locale !== "en") void changeLocale("en");
-                }}
+          <div className={styles.sidebarControlsRow}>
+            <div className={styles.langGroup}>
+              <span className={styles.langGlobeBadge} aria-hidden="true">
+                <FontAwesomeIcon icon={faGlobe} />
+              </span>
+              <div
+                className={styles.langSwitch}
+                role="group"
+                aria-label="Language switch"
               >
-                <FontAwesomeIcon icon={faGlobe} className="me-1" />
-                EN
-              </button>
-              <button
-                type="button"
-                className={`btn ${locale === "ar" ? "btn-success" : "btn-outline-secondary"}`}
-                onClick={() => {
-                  if (locale !== "ar") void changeLocale("ar");
-                }}
-              >
-                AR
-              </button>
+                <span
+                  aria-hidden="true"
+                  className={`${styles.langSlider} ${
+                    locale === "ar" ? styles.langSliderAr : ""
+                  }`}
+                />
+                <button
+                  type="button"
+                  aria-pressed={locale === "en"}
+                  className={`${styles.langBtn} ${
+                    locale === "en" ? styles.langBtnActive : ""
+                  }`}
+                  onClick={() => {
+                    if (locale !== "en") void changeLocale("en");
+                  }}
+                >
+                  EN
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={locale === "ar"}
+                  className={`${styles.langBtn} ${
+                    locale === "ar" ? styles.langBtnActive : ""
+                  }`}
+                  onClick={() => {
+                    if (locale !== "ar") void changeLocale("ar");
+                  }}
+                >
+                  AR
+                </button>
+              </div>
             </div>
 
             {unreadCount > 0 && (

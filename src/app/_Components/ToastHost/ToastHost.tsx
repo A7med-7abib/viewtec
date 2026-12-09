@@ -15,7 +15,15 @@ export default function ToastHost() {
 
   useEffect(() => {
     return subscribeToToasts((event) => {
-      setToasts((prev) => [...prev.slice(-4), event]);
+      setToasts((prev) => {
+        const isDuplicate = prev.some(
+          (t) =>
+            t.message === event.message ||
+            (event.code && t.code === event.code && event.code === "too_many_requests")
+        );
+        if (isDuplicate) return prev;
+        return [...prev.slice(-4), event];
+      });
       setTimeout(() => {
         setToasts((prev) => prev.filter((t) => t.id !== event.id));
       }, 5000);
@@ -29,7 +37,7 @@ export default function ToastHost() {
       style={{
         position: "fixed",
         bottom: "1rem",
-        right: "1rem",
+        insetInlineEnd: "1rem",
         zIndex: 9999,
         display: "flex",
         flexDirection: "column",

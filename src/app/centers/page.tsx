@@ -731,8 +731,8 @@ export default function CentersPage() {
 
             {/* Products Pills */}
             <div className={styles.productsGroup}>
-              {center.products.map((product) => (
-                <span key={product} className={styles.productPill}>
+              {center.products.map((product, idx) => (
+                <span key={`${product}-${idx}`} className={styles.productPill}>
                   {product}
                 </span>
               ))}
