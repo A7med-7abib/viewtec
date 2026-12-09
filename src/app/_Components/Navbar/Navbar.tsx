@@ -27,7 +27,11 @@ import {
   faGlobe,
 } from "@fortawesome/free-solid-svg-icons";
 import { useAuth } from "@/context/AuthContext";
-import { canShowProductsPage, canShowTeamPage } from "@/lib/permissions";
+import {
+  canShowDashboardPage,
+  canShowProductsPage,
+  canShowTeamPage,
+} from "@/lib/permissions";
 import { t } from "@/i18n/translations";
 
 const AUTH_ROUTES = ["/login", "/forgot-password", "/reset-password", "/change-password"];
@@ -117,6 +121,7 @@ export default function Navbar() {
         <nav className={styles.menu}>
           {menuItems
             .filter((item) => {
+              if (item.path === "/") return canShowDashboardPage(user);
               if (item.path === "/team") return canShowTeamPage(user);
               if (item.path === "/products") return canShowProductsPage(user);
               return true;

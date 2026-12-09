@@ -21,6 +21,18 @@ export const funnelService = {
     return res.data;
   },
 
+  async products(params?: {
+    specialization_id?: string | number;
+    engineer_id?: string | number;
+    search?: string;
+  }): Promise<DataResponse<Array<Record<string, unknown>>>> {
+    const res = await apiClient.get<DataResponse<Array<Record<string, unknown>>>>(
+      "/api/v1/funnel/products",
+      { params }
+    );
+    return res.data;
+  },
+
   async leadHistory(
     type: "doctor" | "center",
     id: string | number

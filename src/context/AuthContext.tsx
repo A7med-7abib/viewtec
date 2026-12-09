@@ -18,7 +18,12 @@ import {
   settingsService,
   subscribeToAuthEvents,
 } from "@/lib/api";
-import { canShowProductsPage, canShowTeamPage } from "@/lib/permissions";
+import {
+  canShowDashboardPage,
+  canShowProductsPage,
+  canShowTeamPage,
+  getDefaultLandingRoute,
+} from "@/lib/permissions";
 import type {
   AppNotification,
   AuthUser,
@@ -162,18 +167,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, [authErrorMessage, backendOffline, isPublicAuthRoute, loading, router, user]);
 
-  // Guard admin-only routes (/team, /products, /admin)
+  // Guard admin-only routes (/, /dashboard, /team, /products, /admin)
   useEffect(() => {
     if (loading || !user || !pathname) return;
-    if (pathname.startsWith("/team") && !canShowTeamPage(user)) {
-      router.replace("/");
+    const fallbackRoute = getDefaultLandingRoute(user);
+    if (
+      (pathname === "/" || pathname.startsWith("/dashboard")) &&
+      !canShowDashboardPage(user)
+    ) {
+      router.replace(fallbackRoute);
+    } else if (pathname.startsWith("/team") && !canShowTeamPage(user)) {
+      router.replace(fallbackRoute);
     } else if (
       (pathname.startsWith("/products") || pathname.startsWith("/product")) &&
       !canShowProductsPage(user)
     ) {
-      router.replace("/");
+      router.replace(fallbackRoute);
     } else if (pathname.startsWith("/admin") && user.role !== "admin") {
-      router.replace("/");
+      router.replace(fallbackRoute);
     }
   }, [loading, pathname, router, user]);
 
@@ -189,7 +200,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         router.replace("/change-password");
       } else {
         await Promise.all([refreshLookups(), loadNotifications()]);
-        router.replace("/");
+        router.replace(getDefaultLandingRoute(authedUser));
       }
       return authedUser;
     },

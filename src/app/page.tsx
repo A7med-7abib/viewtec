@@ -17,6 +17,7 @@ import {
   visitsService,
 } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
+import { canShowDashboardPage } from "@/lib/permissions";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faSackDollar,
@@ -197,6 +198,9 @@ export default function DashboardPage() {
   }, []);
 
   useEffect(() => {
+    if (!canShowDashboardPage(user)) {
+      return;
+    }
     let active = true;
     const isAdmin = user?.role === "admin";
     const loader = isAdmin
@@ -575,7 +579,7 @@ export default function DashboardPage() {
     return () => {
       active = false;
     };
-  }, [user?.role]);
+  }, [user]);
 
   // Area Chart Toggle
   const [salesViewMode, setSalesViewMode] = useState<"both" | "revenue" | "collected">("both");

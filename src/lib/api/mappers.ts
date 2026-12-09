@@ -205,44 +205,39 @@ export function mapProductFromApi(p: Record<string, unknown>, idx = 0) {
     .map((s) => extractName(s, "Others"))
     .filter(Boolean);
 
-  const statusLabel = String(p.status_label ?? p.status ?? "Available");
-  const normalizedStatus =
-    statusLabel === "Demo Unit" ? "Demo unit" : statusLabel === "Out Of Stock" ? "Out of stock" : statusLabel;
-
   return {
     id: String(p.id ?? ""),
     name,
     brand: String(p.brand ?? "ViewTec"),
     model: String(p.sku ?? p.model ?? ""),
+    serialNumber: p.serial_number ? String(p.serial_number) : undefined,
+    catalogPrice: Number(p.catalog_price ?? 0),
     acronym,
     bannerColor: String(p.banner_color ?? AVATAR_PALETTE[idx % AVATAR_PALETTE.length]),
-    status: normalizedStatus as "Available" | "Demo unit" | "Out of stock" | "Archived",
     imageUrl: p.image_url ? String(p.image_url) : undefined,
     specializations: specializations.length > 0 ? specializations : ["Others"],
-    stockCount: Number(p.units_in_stock ?? p.stockCount ?? 0),
-    installedCount: Number(p.installed_count ?? p.installedCount ?? 0),
     description: String(p.description ?? ""),
   };
 }
 
 export function mapFunnelProductFromApi(p: Record<string, unknown>, idx = 0) {
   const base = mapProductFromApi(p, idx);
+  const countsObj = asObj(p.counts);
+  const lastByObj = asObj(p.last_stage_changed_by);
   return {
     id: base.id,
     name: base.name,
     brandModel: `${base.brand}${base.model ? ` · ${base.model}` : ""}`,
+    catalogPrice: base.catalogPrice,
     acronym: base.acronym,
     bannerColor: base.bannerColor,
-    status: (base.status === "Out of stock" ? "Available" : base.status) as
-      | "Available"
-      | "Demo unit"
-      | "Archived",
     specializations: base.specializations,
-    stockCount: base.stockCount,
-    installedCount: base.installedCount,
-    inInterestCount: Number(p.in_interest_count ?? 0),
-    lostCount: Number(p.lost_count ?? 0),
-    purchasedCount: Number(p.purchased_count ?? 0),
+    inInterestCount: Number(p.interest_count ?? countsObj?.interest ?? p.in_interest_count ?? 0),
+    demoCount: Number(p.demo_count ?? countsObj?.demo ?? 0),
+    intentCount: Number(p.intent_count ?? countsObj?.intent ?? 0),
+    lostCount: Number(p.lost_count ?? countsObj?.lost ?? 0),
+    purchasedCount: Number(p.purchased_count ?? countsObj?.purchased ?? 0),
+    lastStageChangedByName: lastByObj?.name ? String(lastByObj.name) : undefined,
   };
 }
 
@@ -272,13 +267,20 @@ export function mapDemoFromApi(d: Record<string, unknown>) {
 
 export function mapVisitFromApi(v: Record<string, unknown>, idx = 0) {
   const engName = extractName(v.engineer, String(v.engineer_name ?? ""));
+  const rawType = String(v.type ?? "").toLowerCase();
   const typeLabel = String(v.type_label ?? v.visit_type ?? "First Time");
   const mappedType =
-    typeLabel === "Follow Up"
-      ? "Follow-up"
-      : typeLabel === "Presentation"
-        ? "Presentation Demo"
-        : typeLabel;
+    rawType === "delivery" || /deliv|تسليم/i.test(typeLabel)
+      ? "Delivery"
+      : rawType === "follow_up" || typeLabel === "Follow Up" || typeLabel === "Follow-up"
+        ? "Follow-up"
+        : rawType === "check_device" || typeLabel === "Check Device"
+          ? "Check Device"
+          : rawType === "collection" || typeLabel === "Collection"
+            ? "Collection"
+            : rawType === "presentation" || rawType === "demo" || typeLabel === "Presentation" || typeLabel === "Presentation Demo"
+              ? "Presentation Demo"
+              : "First Time";
 
   return {
     id: String(v.id ?? ""),
@@ -292,7 +294,10 @@ export function mapVisitFromApi(v: Record<string, unknown>, idx = 0) {
       | "Check Device"
       | "Collection"
       | "Presentation Demo"
-      | "Follow-up",
+      | "Follow-up"
+      | "Delivery",
+    visitTypeValue: rawType || mapVisitTypeToApi(mappedType),
+    visitTypeLabel: typeLabel || mappedType,
     engineer: {
       name: engName,
       initials: makeInitials(engName, "EN"),
@@ -396,6 +401,18 @@ export function mapCalendarItemFromApi(item: Record<string, unknown>) {
               ? "High"
               : "Normal";
 
+  const dayDoctorNames = Array.isArray(item.day_doctor_names)
+    ? item.day_doctor_names.map((d) => String(d ?? "").trim()).filter(Boolean)
+    : typeof item.day_doctor_name === "string" && item.day_doctor_name.trim()
+      ? item.day_doctor_name
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean)
+      : [];
+  const dayDoctorName = String(
+    item.day_doctor_name ?? dayDoctorNames.join(", ")
+  ).trim();
+
   return {
     id: String(item.uid ?? `${itemType}-${item.source_id ?? item.id ?? ""}-${dateStr}`),
     sourceId: String(item.source_id ?? item.id ?? ""),
@@ -411,7 +428,62 @@ export function mapCalendarItemFromApi(item: Record<string, unknown>) {
     isEvent: itemType === "conference",
     priority,
     completed: String(item.status ?? "").toLowerCase() === "completed",
+    dayDoctorNames,
+    dayDoctorName,
   };
+}
+
+export interface ConferenceDayDoctorEntry {
+  id?: number | null;
+  doctorId: number | null;
+  doctorName: string;
+  notes?: string;
+}
+
+export function extractConferenceDayDoctors(
+  day: Record<string, unknown>
+): ConferenceDayDoctorEntry[] {
+  const doctorsRaw = Array.isArray(day.doctors) ? day.doctors : [];
+  if (doctorsRaw.length > 0) {
+    const mapped = doctorsRaw
+      .map((entry): ConferenceDayDoctorEntry | null => {
+        const obj = asObj(entry);
+        if (!obj) return null;
+        const name = String(obj.doctor_name ?? obj.name ?? "").trim();
+        if (!name && obj.doctor_id == null) return null;
+        return {
+          id: obj.id != null ? Number(obj.id) : null,
+          doctorId: obj.doctor_id != null ? Number(obj.doctor_id) : null,
+          doctorName: name,
+          notes: obj.notes ? String(obj.notes) : undefined,
+        };
+      })
+      .filter((x): x is ConferenceDayDoctorEntry => x !== null);
+    if (mapped.length > 0) return mapped;
+  }
+
+  const namesRaw = Array.isArray(day.doctor_names)
+    ? day.doctor_names.map((n) => String(n ?? "").trim()).filter(Boolean)
+    : [];
+  if (namesRaw.length > 0) {
+    return namesRaw.map((name) => ({
+      id: null,
+      doctorId: null,
+      doctorName: name,
+    }));
+  }
+
+  const fallback = String(day.doctor_name ?? "").trim();
+  if (!fallback) return [];
+  return fallback
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .map((name, idx) => ({
+      id: null,
+      doctorId: idx === 0 && day.doctor_id != null ? Number(day.doctor_id) : null,
+      doctorName: name,
+    }));
 }
 
 export function mapConferenceFromApi(c: Record<string, unknown>) {
@@ -427,16 +499,29 @@ export function mapConferenceFromApi(c: Record<string, unknown>) {
   const daysRaw = Array.isArray(c.days) ? c.days : [];
   const dailyPlans = daysRaw.map((day, idx) => {
     const obj = asObj(day) ?? {};
+    const dayDoctors = extractConferenceDayDoctors(obj);
+    const doctorNames = Array.isArray(obj.doctor_names)
+      ? obj.doctor_names.map((n) => String(n ?? "").trim()).filter(Boolean)
+      : dayDoctors.map((d) => d.doctorName).filter(Boolean);
     return {
       dayNumber: idx + 1,
+      rawDate: String(obj.day_date ?? "").slice(0, 10),
       dateStr: formatShortDate(obj.day_date),
-      doctorName: String(obj.doctor_name ?? ""),
+      doctorName: doctorNames.join(", ") || String(obj.doctor_name ?? ""),
+      doctorNames,
+      doctors: dayDoctors,
       notes: String(obj.notes ?? ""),
     };
   });
 
   const doctors = Array.from(
-    new Set(dailyPlans.map((dp) => dp.doctorName).filter(Boolean))
+    new Set(
+      dailyPlans
+        .flatMap((dp) =>
+          dp.doctorNames.length > 0 ? dp.doctorNames : [dp.doctorName]
+        )
+        .filter(Boolean)
+    )
   );
 
   const statusRaw = String(c.status_label ?? c.status ?? "Upcoming");
@@ -453,12 +538,16 @@ export function mapConferenceFromApi(c: Record<string, unknown>) {
     };
   });
 
+  const canObj = asObj(c.can);
+
   return {
     id: String(c.id ?? ""),
     name: String(c.name ?? ""),
     status,
     venue: String(c.venue ?? ""),
     city: String(c.city ?? ""),
+    address: c.address ? String(c.address) : undefined,
+    mapUrl: c.map_url ? String(c.map_url) : undefined,
     doctors,
     startDate,
     endDate,
@@ -469,6 +558,7 @@ export function mapConferenceFromApi(c: Record<string, unknown>) {
     assignedEngineers,
     notes: c.notes ? String(c.notes) : undefined,
     dailyPlans,
+    canUpdate: canObj?.update !== false,
   };
 }
 
@@ -588,6 +678,7 @@ export function mapLeadFromApi(l: Record<string, unknown>) {
     : String(l.center_type_label ?? "Private Eye Center");
   const engineers = Array.isArray(l.assigned_engineers) ? l.assigned_engineers : [];
   const firstEng = extractName(engineers[0], "Unassigned");
+  const lastByObj = asObj(l.last_stage_changed_by) ?? asObj(l.last_updated_by);
 
   return {
     id: `${leadType}-${l.lead_id ?? l.id ?? ""}`,
@@ -607,6 +698,7 @@ export function mapLeadFromApi(l: Record<string, unknown>) {
     phone: String(l.phone ?? ""),
     notes: l.notes ? String(l.notes) : undefined,
     assignedEngineer: firstEng,
+    lastStageChangedByName: lastByObj?.name ? String(lastByObj.name) : undefined,
     lastActivity: l.last_activity_at
       ? `Last activity ${formatShortDate(l.last_activity_at)}`
       : "",
@@ -627,11 +719,11 @@ export function defaultAllowedTransitionsForStage(
 ): BackendOpportunityStage[] {
   switch (stage) {
     case "interest":
-      return ["consideration", "demo", "lost"];
+      return ["demo", "intent", "lost"];
     case "consideration":
       return ["interest", "demo", "intent", "lost"];
     case "demo":
-      return ["consideration", "intent", "lost"];
+      return ["interest", "intent", "lost"];
     case "intent":
       return ["purchased", "lost"];
     default:
@@ -732,6 +824,34 @@ export function mapOpportunityFromApi(o: Record<string, unknown>, idx = 0) {
   const leadType = String(o.lead_type ?? leadObj?.type ?? "center").toLowerCase() === "doctor"
     ? "doctor"
     : "center";
+  const changedByUser = asObj(o.stage_changed_by_user) ?? asObj(o.updated_by_user);
+  const stageChangedByName =
+    String(
+      o.stage_changed_by_name ??
+        changedByUser?.name ??
+        o.updated_by_name ??
+        ""
+    ).trim() || undefined;
+  const initialPrice =
+    o.initial_price !== undefined && o.initial_price !== null
+      ? Number(o.initial_price)
+      : undefined;
+  const eventsRaw = Array.isArray(o.events) ? o.events : [];
+  const history = eventsRaw.map((ev) => {
+    const obj = asObj(ev) ?? {};
+    const uObj = asObj(obj.user);
+    const fromStage = obj.from_stage ? String(obj.from_stage) : undefined;
+    const toStage = obj.to_stage ? String(obj.to_stage) : undefined;
+    return {
+      date: formatShortDate(obj.created_at),
+      action:
+        fromStage && toStage
+          ? `${fromStage} → ${toStage}`
+          : String(obj.type_label ?? obj.type ?? "Activity"),
+      desc: String(obj.body ?? ""),
+      userName: uObj?.name ? String(uObj.name) : undefined,
+    };
+  });
 
   return {
     id: String(o.id ?? ""),
@@ -757,6 +877,10 @@ export function mapOpportunityFromApi(o: Record<string, unknown>, idx = 0) {
     pendingDemoId: pendingDemo?.id !== undefined ? Number(pendingDemo.id) : undefined,
     note: String(o.notes ?? o.requirements ?? ""),
     createdAt: formatShortDate(o.created_at ?? o.stage_changed_at),
+    stageChangedByName,
+    stageChangedAt: o.stage_changed_at ? formatShortDate(o.stage_changed_at) : undefined,
+    initialPrice,
+    history,
     demoDate,
     dealValue: agreedPrice > 0 ? `EGP ${agreedPrice.toLocaleString()}` : undefined,
     expectedDate: o.expected_purchase_date
@@ -880,13 +1004,14 @@ export function mapProductStatusToApi(
 
 export function mapVisitTypeToApi(
   visitType?: string
-): "first_time" | "follow_up" | "check_device" | "collection" | "presentation" | "demo" {
+): "first_time" | "follow_up" | "check_device" | "collection" | "presentation" | "delivery" | "demo" {
   const v = (visitType ?? "").toLowerCase();
-  if (v.includes("follow")) return "follow_up";
-  if (v.includes("check")) return "check_device";
-  if (v.includes("collect")) return "collection";
-  if (v.includes("present")) return "presentation";
-  if (v.includes("demo")) return "demo";
+  if (v === "delivery" || v.includes("deliv") || v.includes("تسليم")) return "delivery";
+  if (v === "follow_up" || v.includes("follow")) return "follow_up";
+  if (v === "check_device" || v.includes("check")) return "check_device";
+  if (v === "collection" || v.includes("collect")) return "collection";
+  if (v === "presentation" || v.includes("present")) return "presentation";
+  if (v === "demo" || v.includes("demo")) return "demo";
   return "first_time";
 }
 

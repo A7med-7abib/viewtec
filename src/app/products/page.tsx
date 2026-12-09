@@ -7,7 +7,6 @@ import {
   emitToast,
   extractLookupNames,
   mapProductFromApi,
-  mapProductStatusToApi,
   productsService,
   resolveLookupId,
   syncVoiceTranscriptToSavedRecord,
@@ -26,24 +25,17 @@ import {
 } from "@fortawesome/free-solid-svg-icons";
 import VoiceRecorderButton from "../_Components/VoiceRecorderButton/VoiceRecorderButton";
 
-export type ProductStatus =
-  | "Available"
-  | "Demo unit"
-  | "Out of stock"
-  | "Archived";
-
 export interface ProductItem {
   id: string;
   name: string;
   brand: string;
   model: string;
+  serialNumber?: string;
+  catalogPrice: number;
   acronym: string;
   bannerColor: string;
-  status: ProductStatus;
   imageUrl?: string;
   specializations: string[];
-  stockCount: number;
-  installedCount: number;
   description?: string;
 }
 
@@ -125,7 +117,6 @@ export default function ProductsPage() {
   const [selectedSpecialization, setSelectedSpecialization] = useState(
     "All specializations",
   );
-  const [selectedStatus] = useState("All statuses");
 
   // Modal State
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -135,11 +126,10 @@ export default function ProductsPage() {
   const [formName, setFormName] = useState("");
   const [formBrand, setFormBrand] = useState("");
   const [formModel, setFormModel] = useState("");
+  const [formSerialNumber, setFormSerialNumber] = useState("");
+  const [formCatalogPrice, setFormCatalogPrice] = useState<number>(0);
   const [formDescription, setFormDescription] = useState("");
   const [formSpecializations, setFormSpecializations] = useState<string[]>([]);
-  const [formStatus, setFormStatus] = useState<ProductStatus>("Available");
-  const [formStockCount, setFormStockCount] = useState<number>(1);
-  const [formInstalledCount, setFormInstalledCount] = useState<number>(0);
   const [formBannerColor, setFormBannerColor] = useState("#0d9488");
   const [formImageName, setFormImageName] = useState<string>("");
   const [formImageUrl, setFormImageUrl] = useState<string>("");
@@ -150,13 +140,12 @@ export default function ProductsPage() {
     setFormName("");
     setFormBrand("");
     setFormModel("");
+    setFormSerialNumber("");
+    setFormCatalogPrice(0);
     setFormDescription("");
     setFormSpecializations(
       SPECIALIZATIONS_LIST.length > 0 ? [SPECIALIZATIONS_LIST[0]] : []
     );
-    setFormStatus("Available");
-    setFormStockCount(1);
-    setFormInstalledCount(0);
     setFormBannerColor(
       BANNER_COLORS[Math.floor(Math.random() * BANNER_COLORS.length)],
     );
@@ -171,11 +160,10 @@ export default function ProductsPage() {
     setFormName(prod.name);
     setFormBrand(prod.brand);
     setFormModel(prod.model);
+    setFormSerialNumber(prod.serialNumber || "");
+    setFormCatalogPrice(prod.catalogPrice || 0);
     setFormDescription(prod.description || "");
     setFormSpecializations(prod.specializations);
-    setFormStatus(prod.status || "Available");
-    setFormStockCount(prod.stockCount);
-    setFormInstalledCount(prod.installedCount);
     setFormBannerColor(prod.bannerColor);
     setFormImageName("");
     setFormImageUrl(prod.imageUrl || "");
@@ -289,10 +277,9 @@ export default function ProductsPage() {
       name: formName.trim(),
       brand: formBrand.trim() || null,
       sku: skuVal,
+      serial_number: formSerialNumber.trim() || null,
       description: existingDesc || null,
-      status: mapProductStatusToApi(formStatus),
-      units_in_stock: Number(formStockCount) || 0,
-      catalog_price: 0,
+      catalog_price: Number(formCatalogPrice) || 0,
       specialization_ids: specializationIds,
       ...(transcriptionId
         ? {
@@ -339,13 +326,12 @@ export default function ProductsPage() {
             name: apiPayload.name,
             brand: apiPayload.brand || "",
             model: skuVal,
+            serialNumber: apiPayload.serial_number || undefined,
+            catalogPrice: apiPayload.catalog_price,
             acronym: autoAcronym,
             bannerColor: formBannerColor,
-            status: formStatus,
             imageUrl: signedImageUrl,
             specializations: chosenSpecs,
-            stockCount: formStockCount,
-            installedCount: formInstalledCount,
             description: initialDisplayDesc,
           };
 
@@ -386,12 +372,9 @@ export default function ProductsPage() {
         selectedSpecialization === "All specializations" ||
         prod.specializations.includes(selectedSpecialization);
 
-      const matchStatus =
-        selectedStatus === "All statuses" || prod.status === selectedStatus;
-
-      return matchSearch && matchSpecialization && matchStatus;
+      return matchSearch && matchSpecialization;
     });
-  }, [products, searchQuery, selectedSpecialization, selectedStatus]);
+  }, [products, searchQuery, selectedSpecialization]);
 
   return (
     <div className={styles.container}>
@@ -458,14 +441,7 @@ export default function ProductsPage() {
 
       {/* Products Grid */}
       <div className={styles.productsGrid}>
-        {filteredProducts.map((prod) => {
-          let statusClass = styles.statusAvailable;
-          if (prod.status === "Demo unit") statusClass = styles.statusDemoUnit;
-          if (prod.status === "Archived") statusClass = styles.statusArchived;
-          if (prod.status === "Out of stock")
-            statusClass = styles.statusOutOfStock;
-
-          return (
+        {filteredProducts.map((prod) => (
             <div key={prod.id} className={styles.productCard}>
               {/* Card Banner */}
               <div
@@ -506,37 +482,33 @@ export default function ProductsPage() {
 
               {/* Card Body */}
               <div className={styles.cardBody}>
-                {/* Title and Status Row */}
+                {/* Title & Price Row */}
                 <div className={styles.cardTitleRow}>
                   <h3 className={styles.productName}>{prod.name}</h3>
-                  <span className={`${styles.statusBadge} ${statusClass}`}>
-                    {prod.status}
-                  </span>
+                  {prod.catalogPrice > 0 && (
+                    <span className={styles.tagPill} style={{ fontWeight: 700, color: "#059669" }}>
+                      EGP {prod.catalogPrice.toLocaleString()}
+                    </span>
+                  )}
                 </div>
 
                 {/* Brand & Model */}
                 <p className={styles.productBrandModel}>
                   {prod.brand} · {prod.model}
+                  {prod.serialNumber ? ` · SN: ${prod.serialNumber}` : ""}
                 </p>
 
-                {/* Tags: Specializations, Stock, Installed */}
+                {/* Tags: Specializations */}
                 <div className={styles.tagsRow}>
                   {prod.specializations.map((spec) => (
                     <span key={spec} className={styles.tagPill}>
                       {spec}
                     </span>
                   ))}
-                  <span className={styles.tagPill}>
-                    {prod.stockCount} in stock
-                  </span>
-                  <span className={styles.tagPill}>
-                    {prod.installedCount} installed
-                  </span>
                 </div>
               </div>
             </div>
-          );
-        })}
+        ))}
       </div>
 
       {/* ================= ADD / EDIT PRODUCT MODAL (Matching Image 2) ================= */}
@@ -681,58 +653,31 @@ export default function ProductsPage() {
                 </span>
               </div>
 
-              {/* Status, Stock, Installed Row */}
+              {/* Catalog Price & Serial Number Row */}
               <div className={styles.formRow}>
                 <div className={styles.formField}>
-                  <label className={styles.formLabel}>Status</label>
-                  <div >
-                    <select
-                      className={styles.input}
-                      value={formStatus}
-                      onChange={(e) =>
-                        setFormStatus(e.target.value as ProductStatus)
-                      }
-                      style={{ width: "100%" }}
-                    >
-                      <option value="Available">Available</option>
-                      <option value="Demo unit">Demo unit</option>
-                      <option value="Out of stock">Out of stock</option>
-                      <option value="Archived">Archived</option>
-                    </select>
-                    <FontAwesomeIcon
-                      icon={faChevronDown}
-                      className={styles.selectChevron}
-                    />
-                  </div>
+                  <label className={styles.formLabel}>Catalog Price (EGP)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    placeholder="e.g. 1200000"
+                    className={styles.input}
+                    value={formCatalogPrice}
+                    onChange={(e) =>
+                      setFormCatalogPrice(Math.max(0, Number(e.target.value) || 0))
+                    }
+                  />
                 </div>
-
-                <div className={styles.formRow}>
-                  <div className={styles.formField}>
-                    <label className={styles.formLabel}>In Stock</label>
-                    <input
-                      type="number"
-                      min="0"
-                      className={styles.input}
-                      value={formStockCount}
-                      onChange={(e) =>
-                        setFormStockCount(Math.max(0, Number(e.target.value)))
-                      }
-                    />
-                  </div>
-                  <div className={styles.formField}>
-                    <label className={styles.formLabel}>Installed</label>
-                    <input
-                      type="number"
-                      min="0"
-                      className={styles.input}
-                      value={formInstalledCount}
-                      onChange={(e) =>
-                        setFormInstalledCount(
-                          Math.max(0, Number(e.target.value)),
-                        )
-                      }
-                    />
-                  </div>
+                <div className={styles.formField}>
+                  <label className={styles.formLabel}>Serial Number</label>
+                  <input
+                    type="text"
+                    placeholder="Optional serial number"
+                    className={styles.input}
+                    value={formSerialNumber}
+                    onChange={(e) => setFormSerialNumber(e.target.value)}
+                  />
                 </div>
               </div>
 

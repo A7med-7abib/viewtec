@@ -12,6 +12,14 @@ export const WORKSPACE_MODULES: Array<{ key: ModuleKey; label: string }> = [
   { key: "conferences", label: "Conferences & Events" },
 ];
 
+export function canShowDashboardPage(user: AuthUser | null | undefined): boolean {
+  if (!user) return false;
+  if (user.navigation && typeof user.navigation.show_dashboard_page === "boolean") {
+    return user.navigation.show_dashboard_page;
+  }
+  return user.role === "admin";
+}
+
 export function canShowTeamPage(user: AuthUser | null | undefined): boolean {
   if (!user) return false;
   if (user.navigation && typeof user.navigation.show_team_page === "boolean") {
@@ -26,6 +34,10 @@ export function canShowProductsPage(user: AuthUser | null | undefined): boolean 
     return user.navigation.show_products_page;
   }
   return user.role === "admin";
+}
+
+export function getDefaultLandingRoute(user: AuthUser | null | undefined): string {
+  return canShowDashboardPage(user) ? "/" : "/funnel";
 }
 
 export function canEditModule(

@@ -10,6 +10,7 @@ import {
   defaultAllowedTransitionsForStage,
   doctorsService,
   emitToast,
+  extractEnumOptions,
   extractLookupNames,
   formatShortDate,
   funnelService,
@@ -65,6 +66,7 @@ export interface HistoryItem {
   date: string;
   action: string;
   desc: string;
+  userName?: string;
 }
 
 export interface LeadItem {
@@ -81,6 +83,7 @@ export interface LeadItem {
   notes?: string;
   doctorsText?: string;
   assignedEngineer: string;
+  lastStageChangedByName?: string;
   lastActivity: string;
   history?: HistoryItem[];
 }
@@ -111,6 +114,10 @@ export interface OpportunityItem {
   pendingDemoId?: number;
   note: string;
   createdAt: string;
+  stageChangedByName?: string;
+  stageChangedAt?: string;
+  initialPrice?: number;
+  history?: HistoryItem[];
   demoDate?: string;
   contactPerson?: string;
   avatarBg?: string;
@@ -141,15 +148,16 @@ export interface FunnelProductItem {
   id: string;
   name: string;
   brandModel: string;
+  catalogPrice: number;
   acronym: string;
   bannerColor: string;
-  status: "Available" | "Demo unit" | "Archived";
   specializations: string[];
-  stockCount: number;
-  installedCount: number;
   inInterestCount: number;
+  demoCount: number;
+  intentCount: number;
   lostCount: number;
   purchasedCount: number;
+  lastStageChangedByName?: string;
 }
 
 function getTodayIso(): string {
@@ -219,24 +227,30 @@ export default function SalesFunnelPage({
   const { consumePendingForSave, resumePendingForTargetType } = useVoice();
   const [leads, setLeads] = useState<LeadItem[]>([]);
   const [leadsTotal, setLeadsTotal] = useState<number>(0);
+  const [funnelProducts, setFunnelProducts] = useState<FunnelProductItem[]>([]);
   const [activeStage, setActiveStage] = useState<FunnelStage>(initialStage);
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
   const [tabCounts, setTabCounts] = useState<OpportunityTabCounts | null>(null);
-
-  const funnelProducts = useMemo<FunnelProductItem[]>(() => {
-    const raw = (lookups?.products as Array<Record<string, unknown>> | undefined) ?? [];
-    return raw.map((p, idx) => mapFunnelProductFromApi(p, idx));
-  }, [lookups?.products]);
 
   const PRODUCT_OPTIONS = useMemo(
     () => extractLookupNames(lookups?.products),
     [lookups?.products]
   );
 
-  const ENGINEER_OPTIONS = useMemo(
-    () => extractLookupNames(lookups?.engineers),
-    [lookups?.engineers]
-  );
+  const LOST_REASON_OPTIONS = useMemo(() => {
+    const opts = extractEnumOptions(lookups?.enums?.lost_reasons);
+    return opts.length > 0
+      ? opts
+      : [
+          { value: "price_too_high", label: "Price / Budget constraint" },
+          { value: "purchased_from_competitor", label: "Chose competitor" },
+          { value: "postponed", label: "Project postponed / cancelled" },
+          { value: "product_not_suitable", label: "Product not suitable" },
+          { value: "no_longer_interested", label: "No longer interested" },
+          { value: "budget_not_available", label: "Budget not available" },
+          { value: "other", label: "Other" },
+        ];
+  }, [lookups?.enums?.lost_reasons]);
 
   // Opportunities stored per UI tab (fetched via GET /api/v1/opportunities?filter[tab]=...)
   const [tabOpportunities, setTabOpportunities] = useState<
@@ -321,6 +335,17 @@ export default function SalesFunnelPage({
             );
           })
           .catch(() => {}),
+        funnelService
+          .products()
+          .then((prodRes) => {
+            const prodRows = Array.isArray(prodRes.data) ? prodRes.data : [];
+            setFunnelProducts(
+              prodRows.map((p, idx) =>
+                mapFunnelProductFromApi(p as Record<string, unknown>, idx)
+              )
+            );
+          })
+          .catch(() => {}),
       ]);
     },
     [activeStage, fetchTabOpportunities]
@@ -328,9 +353,11 @@ export default function SalesFunnelPage({
 
   useEffect(() => {
     let active = true;
-    funnelService
-      .leads({ per_page: 50 })
-      .then((leadsRes) => {
+    Promise.all([
+      funnelService.leads({ per_page: 50 }),
+      funnelService.products().catch(() => ({ data: [] })),
+    ])
+      .then(([leadsRes, prodRes]) => {
         if (!active) return;
         const leadRows = Array.isArray(leadsRes.data) ? leadsRes.data : [];
         setLeads(leadRows.map((l) => mapLeadFromApi(l as Record<string, unknown>)));
@@ -339,6 +366,14 @@ export default function SalesFunnelPage({
             ? leadsRes.meta.total
             : leadRows.length
         );
+        const prodRows = Array.isArray(prodRes.data) ? prodRes.data : [];
+        if (prodRows.length > 0) {
+          setFunnelProducts(
+            prodRows.map((p, idx) =>
+              mapFunnelProductFromApi(p as Record<string, unknown>, idx)
+            )
+          );
+        }
       })
       .catch((err) => {
         if (!active) return;
@@ -448,6 +483,7 @@ export default function SalesFunnelPage({
     null
   );
   const [selectedProduct, setSelectedProduct] = useState("");
+  const [initialPrice, setInitialPrice] = useState("");
   const [assignedEngineer, setAssignedEngineer] = useState("");
   const [customerContext, setCustomerContext] = useState("");
 
@@ -465,20 +501,15 @@ export default function SalesFunnelPage({
   const [demoPriority, setDemoPriority] = useState("Medium");
   const [demoNotes, setDemoNotes] = useState("");
 
-  // Mark as Lost Modal (media_1795976067446_b0a9023a.png)
-  const [markAsLostOpp, setMarkAsLostOpp] = useState<OpportunityItem | null>(
-    null
-  );
-  const [lostReason, setLostReason] = useState("");
-  const [lostDate, setLostDate] = useState(() => getTodayIso());
-  const [lostNotes, setLostNotes] = useState("");
-
   // Change Stage Modal
   const [changeStageOpp, setChangeStageOpp] = useState<OpportunityItem | null>(
     null
   );
   const [selectedStageOption, setSelectedStageOption] =
-    useState<BackendOpportunityStage>("consideration");
+    useState<BackendOpportunityStage>("demo");
+  const [changeStageLostReason, setChangeStageLostReason] = useState("");
+  const [changeStageLostDate, setChangeStageLostDate] = useState(() => getTodayIso());
+  const [changeStageLostNotes, setChangeStageLostNotes] = useState("");
 
   // Confirm Stage Change with Note Modal (for interest / consideration / intent)
   const [stageTransitionModal, setStageTransitionModal] = useState<{
@@ -532,11 +563,22 @@ export default function SalesFunnelPage({
       const timeline = Array.isArray(dataObj.timeline)
         ? (dataObj.timeline as Array<Record<string, unknown>>)
         : [];
-      const mappedHistory: HistoryItem[] = timeline.map((ev) => ({
-        date: formatShortDate(ev.created_at),
-        action: String(ev.type_label ?? ev.type ?? "Activity"),
-        desc: String(ev.body ?? ""),
-      }));
+      const mappedHistory: HistoryItem[] = timeline.map((ev) => {
+        const uObj = ev.user && typeof ev.user === "object"
+          ? (ev.user as Record<string, unknown>)
+          : null;
+        const fromStage = ev.from_stage ? String(ev.from_stage) : undefined;
+        const toStage = ev.to_stage ? String(ev.to_stage) : undefined;
+        return {
+          date: formatShortDate(ev.created_at),
+          action:
+            fromStage && toStage
+              ? `${fromStage} → ${toStage}`
+              : String(ev.type_label ?? ev.type ?? "Activity"),
+          desc: String(ev.body ?? ""),
+          userName: uObj?.name ? String(uObj.name) : undefined,
+        };
+      });
       setHistoryLead((prev) =>
         prev && prev.id === lead.id ? { ...prev, history: mappedHistory } : prev
       );
@@ -610,8 +652,26 @@ export default function SalesFunnelPage({
   const handleOpenInterestModal = (lead: LeadItem) => {
     setInterestTargetLead(lead);
     setSelectedProduct("");
-    setAssignedEngineer(user?.name || ENGINEER_OPTIONS[0] || "");
+    setInitialPrice("");
+    setAssignedEngineer(user?.name || "");
     setCustomerContext("");
+  };
+
+  const handleSelectInterestProduct = (productName: string) => {
+    setSelectedProduct(productName);
+    if (!productName) {
+      setInitialPrice("");
+      return;
+    }
+    const fromLookup = (
+      (lookups?.products as Array<Record<string, unknown>> | undefined) ?? []
+    ).find((p) => String(p.name ?? "") === productName);
+    const fromFunnel = funnelProducts.find((p) => p.name === productName);
+    const catalogPrice =
+      fromLookup?.catalog_price !== undefined
+        ? Number(fromLookup.catalog_price)
+        : fromFunnel?.catalogPrice ?? 0;
+    setInitialPrice(String(isNaN(catalogPrice) ? 0 : catalogPrice));
   };
 
   // Confirm & Create Opportunity in Interest Stage
@@ -621,6 +681,12 @@ export default function SalesFunnelPage({
 
     if (!selectedProduct) {
       alert("Please select a product.");
+      return;
+    }
+
+    const parsedInitialPrice = Number(initialPrice);
+    if (initialPrice.trim() === "" || isNaN(parsedInitialPrice) || parsedInitialPrice < 0) {
+      alert("Please enter a valid initial price (EGP).");
       return;
     }
 
@@ -676,18 +742,13 @@ export default function SalesFunnelPage({
       selectedProduct,
       1
     );
-    const engineerId = resolveLookupId(
-      lookups?.engineers as Array<Record<string, unknown>> | undefined,
-      cleanEngineer,
-      0
-    );
 
     try {
       const res = await opportunitiesService.create({
         lead_type: isDoctorLead ? "doctor" : "center",
         lead_id: numericLeadId,
         product_id: productId,
-        engineer_id: engineerId > 0 ? engineerId : undefined,
+        initial_price: parsedInitialPrice,
         notes: existingContext || null,
         ...(transcriptionId
           ? { voice_transcription_id: transcriptionId, voice_transcription_field: "notes" }
@@ -711,6 +772,8 @@ export default function SalesFunnelPage({
             stage: "interest",
             backendStage: "interest",
             allowedTransitions: defaultAllowedTransitionsForStage("interest"),
+            initialPrice: parsedInitialPrice,
+            stageChangedByName: user?.name || cleanEngineer || undefined,
             note: initialDisplayNote,
             createdAt: new Date().toLocaleDateString("en-US", {
               month: "short",
@@ -757,6 +820,21 @@ export default function SalesFunnelPage({
 
   // Open Opportunity History Modal
   const handleOpenOppHistory = (opp: OpportunityItem) => {
+    if (opp.history && opp.history.length > 0) {
+      setHistoryLead({
+        id: opp.id,
+        name: `${opp.customerName} (${opp.oppCode})`,
+        initials: opp.initials,
+        type: "Doctor",
+        funnelCount: 1,
+        location: "",
+        phone: opp.phone,
+        assignedEngineer: opp.assignedEngineer,
+        lastActivity: opp.createdAt,
+        history: opp.history,
+      });
+      return;
+    }
     const parentLead = leads.find((l) => l.id === opp.leadId);
     if (parentLead) {
       void handleOpenLeadHistory(parentLead);
@@ -776,20 +854,34 @@ export default function SalesFunnelPage({
             date: opp.createdAt,
             action: "Lead → Interest",
             desc: opp.note,
+            userName: opp.stageChangedByName || opp.assignedEngineer || undefined,
           },
         ],
       });
     }
   };
 
+  // Compute strict allowed transitions per Section 5.3
+  const getStageChangeOptions = (opp: OpportunityItem): BackendOpportunityStage[] => {
+    if (opp.backendStage === "interest") {
+      return ["demo", "intent", "lost"];
+    }
+    if (opp.backendStage === "demo") {
+      return ["interest", "intent", "lost"];
+    }
+    return opp.allowedTransitions && opp.allowedTransitions.length > 0
+      ? opp.allowedTransitions
+      : defaultAllowedTransitionsForStage(opp.backendStage);
+  };
+
   // Open Change Stage Modal
   const handleOpenChangeStage = (opp: OpportunityItem) => {
-    const allowed =
-      opp.allowedTransitions && opp.allowedTransitions.length > 0
-        ? opp.allowedTransitions
-        : defaultAllowedTransitionsForStage(opp.backendStage);
+    const allowed = getStageChangeOptions(opp);
     setChangeStageOpp({ ...opp, allowedTransitions: allowed });
-    setSelectedStageOption(allowed[0] ?? "consideration");
+    setSelectedStageOption(allowed[0] ?? "intent");
+    setChangeStageLostReason("");
+    setChangeStageLostDate(getTodayIso());
+    setChangeStageLostNotes("");
   };
 
   // Open Confirm Stage Transition (with note) Modal
@@ -836,15 +928,13 @@ export default function SalesFunnelPage({
     }
   };
 
-  // Open Schedule Demo Modal (media_1795976069915_e39642d1.png)
+  // Open Schedule Demo Modal
   const handleOpenScheduleDemo = (opp: OpportunityItem) => {
     setSchedulingDemoOpp(opp);
     setDemoStartDate(getTodayIso());
     setDemoStartTime("");
     setDemoEndDate("");
-    setDemoDemonstratedBy(
-      opp.assignedEngineer || user?.name || ENGINEER_OPTIONS[0] || ""
-    );
+    setDemoDemonstratedBy(user?.name || opp.assignedEngineer || "");
     const parentLead = leads.find((l) => l.id === opp.leadId);
     setDemoLocation(parentLead?.location || "");
     setDemoPriority("Medium");
@@ -885,13 +975,7 @@ export default function SalesFunnelPage({
       );
 
     try {
-      const demoEngId = resolveLookupId(
-        lookups?.engineers as Array<Record<string, unknown>> | undefined,
-        demoDemonstratedBy,
-        0
-      );
       await opportunitiesService.scheduleDemo(oppId, {
-        engineer_id: demoEngId > 0 ? demoEngId : undefined,
         start_date: demoStartDate,
         start_time: demoStartTime || null,
         end_date: demoEndDate || null,
@@ -929,86 +1013,42 @@ export default function SalesFunnelPage({
     }
   };
 
-  // Open Mark as Lost Modal (media_1795976067446_b0a9023a.png)
-  const handleOpenMarkAsLost = (opp: OpportunityItem) => {
-    setMarkAsLostOpp(opp);
-    setLostReason("");
-    setLostDate(getTodayIso());
-    setLostNotes("");
-  };
-
-  // Confirm Mark as Lost
-  const handleConfirmMarkAsLost = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!markAsLostOpp) return;
-
-    if (!lostReason) {
-      alert("Please select a lost reason.");
-      return;
-    }
-
-    const oppId = markAsLostOpp.id;
-    const existingLostNotes = lostNotes.trim();
-    const { transcriptionId, resolveTargetId, rejectTarget } =
-      consumePendingForSave(
-        "opportunities.lost_notes",
-        async (transcript, tid) => {
-          const merged = existingLostNotes ? `${existingLostNotes} ${transcript}` : transcript;
-          await syncVoiceTranscriptToSavedRecord({
-            recordId: oppId,
-            transcript: merged,
-            transcriptionId: tid,
-            fetchRecord: (id) => opportunitiesService.get(id),
-            extractText: (data) => String(data.lost_notes ?? data.notes ?? ""),
-            updateRecord: (id, finalText, voiceId) =>
-              opportunitiesService.update(id, {
-                notes: finalText,
-                ...(voiceId ? { voice_transcription_id: voiceId } : {}),
-              }),
-            applyLocalUpdate: (id, finalText) => {
-              updateOpportunityAcrossTabs(id, (o) => ({
-                ...o,
-                note: `Lost: ${lostReason} - ${finalText}`,
-              }));
-            },
-          });
-        },
-        { targetType: "opportunity", targetField: "lost_notes" }
-      );
-
-    try {
-      await opportunitiesService.markLost(oppId, {
-        lost_reason: mapLostReasonToApi(lostReason),
-        lost_date: lostDate || null,
-        lost_notes: existingLostNotes || null,
-        ...(transcriptionId ? { voice_transcription_id: transcriptionId } : {}),
-      });
-      resolveTargetId(oppId);
-
-      setMarkAsLostOpp(null);
-      await refreshFunnelData(["interest", "consideration", "intent", "fails"]);
-      emitToast("success", "Opportunity marked as lost.");
-    } catch (err) {
-      rejectTarget();
-      emitToast(
-        "error",
-        err instanceof ApiRequestError ? err.message : "Failed to mark opportunity as lost."
-      );
-    }
-  };
-
   // Confirm Change Stage
   const handleConfirmChangeStage = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!changeStageOpp) return;
 
     const opp = changeStageOpp;
+
+    if (selectedStageOption === "lost") {
+      if (!changeStageLostReason) {
+        alert("Please select a lost reason.");
+        return;
+      }
+      try {
+        await opportunitiesService.transitionStage(opp.id, {
+          to_stage: "fail",
+          note: changeStageLostNotes.trim() || `Marked as failed (${changeStageLostReason})`,
+          lost_reason: changeStageLostReason,
+          lost_date: changeStageLostDate || null,
+          lost_notes: changeStageLostNotes.trim() || null,
+        });
+        setChangeStageOpp(null);
+        await refreshFunnelData(["interest", "consideration", "intent", "fails"]);
+        emitToast("success", "Opportunity marked as failed.");
+      } catch (err) {
+        emitToast(
+          "error",
+          err instanceof ApiRequestError ? err.message : "Failed to mark opportunity as lost."
+        );
+      }
+      return;
+    }
+
     setChangeStageOpp(null);
 
     if (selectedStageOption === "demo") {
       handleOpenScheduleDemo(opp);
-    } else if (selectedStageOption === "lost") {
-      handleOpenMarkAsLost(opp);
     } else if (selectedStageOption === "purchased") {
       handleOpenCreateInvoice(opp);
     } else if (
@@ -1024,7 +1064,7 @@ export default function SalesFunnelPage({
   const handleOpenEditOpp = (opp: OpportunityItem) => {
     setEditingOpp(opp);
     setEditOppProduct(opp.product);
-    setEditOppEngineer(opp.assignedEngineer || user?.name || ENGINEER_OPTIONS[0] || "");
+    setEditOppEngineer(opp.assignedEngineer || user?.name || "");
     setEditOppPhone(opp.phone);
     setEditOppFollowUp(opp.followUpDate === "—" ? "" : opp.followUpDate);
     setEditOppNote(opp.note);
@@ -1040,24 +1080,15 @@ export default function SalesFunnelPage({
       editOppProduct,
       0
     );
-    const engineerId = resolveLookupId(
-      lookups?.engineers as Array<Record<string, unknown>> | undefined,
-      editOppEngineer,
-      0
-    );
 
     try {
       await opportunitiesService.update(editingOpp.id, {
         ...(productId > 0 ? { product_id: productId } : {}),
         notes: editOppNote || null,
       });
-      if (engineerId > 0 && editOppEngineer !== editingOpp.assignedEngineer) {
-        await opportunitiesService.assign(editingOpp.id, { engineer_id: engineerId });
-      }
       updateOpportunityAcrossTabs(editingOpp.id, (o) => ({
         ...o,
         product: editOppProduct,
-        assignedEngineer: editOppEngineer,
         phone: editOppPhone,
         followUpDate: editOppFollowUp.trim() ? editOppFollowUp.trim() : "—",
         note: editOppNote,
@@ -1439,7 +1470,7 @@ export default function SalesFunnelPage({
                     </div>
 
                     <div>
-                      {/* Meta Footer: Engineer and Last Activity */}
+                      {/* Meta Footer: Engineer, Last Activity & State Updater */}
                       <div className={styles.cardMetaFooter}>
                         <div className={styles.metaRow}>
                           <FontAwesomeIcon
@@ -1455,6 +1486,14 @@ export default function SalesFunnelPage({
                           />
                           <span>{lead.lastActivity}</span>
                         </div>
+                        {lead.lastStageChangedByName && (
+                          <div className={styles.metaRow}>
+                            <span>
+                              State updated by{" "}
+                              <strong>{lead.lastStageChangedByName}</strong>
+                            </span>
+                          </div>
+                        )}
                       </div>
 
                       {/* Card Action Buttons */}
@@ -1510,6 +1549,7 @@ export default function SalesFunnelPage({
                     <th>Funnel</th>
                     <th>Engineer</th>
                     <th>Last Activity</th>
+                    <th>State Updated By</th>
                     <th style={{ textAlign: "right" }}>Actions</th>
                   </tr>
                 </thead>
@@ -1546,6 +1586,7 @@ export default function SalesFunnelPage({
                       </td>
                       <td>{lead.assignedEngineer}</td>
                       <td>{lead.lastActivity}</td>
+                      <td>{lead.lastStageChangedByName || "—"}</td>
                       <td style={{ textAlign: "right" }}>
                         <div
                           style={{
@@ -1649,6 +1690,19 @@ export default function SalesFunnelPage({
                         <span>{opp.assignedEngineer}</span>
                       </div>
 
+                      {opp.initialPrice !== undefined && (
+                        <div className={styles.interestMetaItem}>
+                          <FontAwesomeIcon
+                            icon={faMoneyBill}
+                            className={styles.metaItemIcon}
+                          />
+                          <span>
+                            Initial price: EGP{" "}
+                            {opp.initialPrice.toLocaleString()}
+                          </span>
+                        </div>
+                      )}
+
                       <div className={styles.interestMetaItem}>
                         <FontAwesomeIcon
                           icon={faClock}
@@ -1656,6 +1710,18 @@ export default function SalesFunnelPage({
                         />
                         <span>Follow-up {opp.followUpDate}</span>
                       </div>
+
+                      {opp.stageChangedByName && (
+                        <div className={styles.interestMetaItem}>
+                          <span>
+                            State updated by{" "}
+                            <strong>{opp.stageChangedByName}</strong>
+                            {opp.stageChangedAt
+                              ? ` · ${opp.stageChangedAt}`
+                              : ""}
+                          </span>
+                        </div>
+                      )}
                     </div>
                   </div>
 
@@ -1740,7 +1806,7 @@ export default function SalesFunnelPage({
                 style={{ padding: "9px 24px" }}
                 onClick={() => setActiveStage("lead")}
               >
-                Go to Leads ({leads.length})
+                Go to Leads ({leadCount})
               </button>
             </div>
           )}
@@ -1867,6 +1933,29 @@ export default function SalesFunnelPage({
                               <span>Follow-up {opp.followUpDate}</span>
                             </div>
                           </>
+                        )}
+                        {opp.initialPrice !== undefined && (
+                          <div className={styles.interestMetaItem}>
+                            <FontAwesomeIcon
+                              icon={faMoneyBill}
+                              className={styles.metaItemIcon}
+                            />
+                            <span>
+                              Initial price: EGP{" "}
+                              {opp.initialPrice.toLocaleString()}
+                            </span>
+                          </div>
+                        )}
+                        {opp.stageChangedByName && (
+                          <div className={styles.interestMetaItem}>
+                            <span>
+                              State updated by{" "}
+                              <strong>{opp.stageChangedByName}</strong>
+                              {opp.stageChangedAt
+                                ? ` · ${opp.stageChangedAt}`
+                                : ""}
+                            </span>
+                          </div>
                         )}
                       </div>
                     </div>
@@ -2063,6 +2152,19 @@ export default function SalesFunnelPage({
                         </div>
                       )}
 
+                      {opp.initialPrice !== undefined && (
+                        <div className={styles.interestMetaItem}>
+                          <FontAwesomeIcon
+                            icon={faMoneyBill}
+                            className={styles.metaItemIcon}
+                          />
+                          <span>
+                            Initial price: EGP{" "}
+                            {opp.initialPrice.toLocaleString()}
+                          </span>
+                        </div>
+                      )}
+
                       <div className={styles.interestMetaItem}>
                         <FontAwesomeIcon
                           icon={faClock}
@@ -2073,6 +2175,18 @@ export default function SalesFunnelPage({
                           {opp.quotationCode ? ` · ${opp.quotationCode}` : ""}
                         </span>
                       </div>
+
+                      {opp.stageChangedByName && (
+                        <div className={styles.interestMetaItem}>
+                          <span>
+                            State updated by{" "}
+                            <strong>{opp.stageChangedByName}</strong>
+                            {opp.stageChangedAt
+                              ? ` · ${opp.stageChangedAt}`
+                              : ""}
+                          </span>
+                        </div>
+                      )}
                     </div>
                   </div>
 
@@ -2261,6 +2375,28 @@ export default function SalesFunnelPage({
                           {opp.assignedEngineer}
                         </span>
                       </div>
+
+                      {opp.initialPrice !== undefined && (
+                        <div className={styles.purchaseDetailRow}>
+                          <span className={styles.purchaseDetailLabel}>
+                            Initial price
+                          </span>
+                          <span className={styles.purchaseDetailValue}>
+                            EGP {opp.initialPrice.toLocaleString()}
+                          </span>
+                        </div>
+                      )}
+
+                      {opp.stageChangedByName && (
+                        <div className={styles.purchaseDetailRow}>
+                          <span className={styles.purchaseDetailLabel}>
+                            State updated by
+                          </span>
+                          <span className={styles.purchaseDetailValue}>
+                            {opp.stageChangedByName}
+                          </span>
+                        </div>
+                      )}
                     </div>
                   </div>
 
@@ -2282,25 +2418,29 @@ export default function SalesFunnelPage({
                       Note
                     </button>
 
-                    <button
-                      type="button"
-                      className={styles.interestIconBtn}
-                      title="Change stage"
-                      aria-label="Change stage"
-                      onClick={() => handleOpenChangeStage(opp)}
-                    >
-                      <FontAwesomeIcon icon={faRightLeft} />
-                    </button>
+                    {canEditFunnel && (
+                      <>
+                        <button
+                          type="button"
+                          className={styles.interestIconBtn}
+                          title="Change stage"
+                          aria-label="Change stage"
+                          onClick={() => handleOpenChangeStage(opp)}
+                        >
+                          <FontAwesomeIcon icon={faRightLeft} />
+                        </button>
 
-                    <button
-                      type="button"
-                      className={styles.interestIconBtn}
-                      title="Edit Opportunity"
-                      aria-label="Edit Opportunity"
-                      onClick={() => handleOpenEditOpp(opp)}
-                    >
-                      <FontAwesomeIcon icon={faPen} />
-                    </button>
+                        <button
+                          type="button"
+                          className={styles.interestIconBtn}
+                          title="Edit Opportunity"
+                          aria-label="Edit Opportunity"
+                          onClick={() => handleOpenEditOpp(opp)}
+                        >
+                          <FontAwesomeIcon icon={faPen} />
+                        </button>
+                      </>
+                    )}
 
                     <button
                       type="button"
@@ -2419,6 +2559,19 @@ export default function SalesFunnelPage({
                         <span>{opp.assignedEngineer}</span>
                       </div>
 
+                      {opp.initialPrice !== undefined && (
+                        <div className={styles.interestMetaItem}>
+                          <FontAwesomeIcon
+                            icon={faMoneyBill}
+                            className={styles.metaItemIcon}
+                          />
+                          <span>
+                            Initial price: EGP{" "}
+                            {opp.initialPrice.toLocaleString()}
+                          </span>
+                        </div>
+                      )}
+
                       <div className={styles.interestMetaItem}>
                         <FontAwesomeIcon
                           icon={faClock}
@@ -2426,6 +2579,18 @@ export default function SalesFunnelPage({
                         />
                         <span>{opp.followUpDate || "Follow-up —"}</span>
                       </div>
+
+                      {opp.stageChangedByName && (
+                        <div className={styles.interestMetaItem}>
+                          <span>
+                            State updated by{" "}
+                            <strong>{opp.stageChangedByName}</strong>
+                            {opp.stageChangedAt
+                              ? ` · ${opp.stageChangedAt}`
+                              : ""}
+                          </span>
+                        </div>
+                      )}
                     </div>
                   </div>
 
@@ -2548,7 +2713,7 @@ export default function SalesFunnelPage({
                 {/* Card Body */}
                 <div className={styles.productCardBody}>
                   <div>
-                    {/* Title & Status */}
+                    {/* Title & Catalog Price */}
                     <div className={styles.productTitleRow}>
                       <div>
                         <h4 className={styles.productName}>{prod.name}</h4>
@@ -2557,20 +2722,14 @@ export default function SalesFunnelPage({
                         </div>
                       </div>
 
-                      <span
-                        className={
-                          prod.status === "Available"
-                            ? styles.productStatusAvailable
-                            : prod.status === "Demo unit"
-                            ? styles.productStatusDemo
-                            : styles.productStatusArchived
-                        }
-                      >
-                        {prod.status}
-                      </span>
+                      {prod.catalogPrice > 0 && (
+                        <span className={styles.productStatusAvailable}>
+                          EGP {prod.catalogPrice.toLocaleString()}
+                        </span>
+                      )}
                     </div>
 
-                    {/* Tags: Specializations, Stock, Installed */}
+                    {/* Tags: Specializations */}
                     <div
                       className={styles.productTagsRow}
                       style={{ marginTop: 12 }}
@@ -2580,26 +2739,40 @@ export default function SalesFunnelPage({
                           {spec}
                         </span>
                       ))}
-                      <span className={styles.productTagPill}>
-                        {prod.stockCount} in stock
-                      </span>
-                      <span className={styles.productTagPill}>
-                        {prod.installedCount} installed
-                      </span>
                     </div>
                   </div>
 
                   {/* Funnel Pipeline Row */}
-                  <div className={styles.productPipelineRow}>
-                    <span className={styles.pipelinePillGreen}>
-                      {prod.inInterestCount} in Interest
-                    </span>
-                    <span className={styles.pipelinePillRed}>
-                      {prod.lostCount} lost
-                    </span>
-                    <span className={styles.pipelinePillGreen}>
-                      {prod.purchasedCount} purchased
-                    </span>
+                  <div>
+                    <div className={styles.productPipelineRow}>
+                      <span className={styles.pipelinePillGreen}>
+                        {prod.inInterestCount} in Interest
+                      </span>
+                      <span className={styles.pipelinePillGreen}>
+                        {prod.demoCount} in Demo
+                      </span>
+                      <span className={styles.pipelinePillGreen}>
+                        {prod.intentCount} in Intent
+                      </span>
+                      <span className={styles.pipelinePillRed}>
+                        {prod.lostCount} lost
+                      </span>
+                      <span className={styles.pipelinePillGreen}>
+                        {prod.purchasedCount} purchased
+                      </span>
+                    </div>
+                    {prod.lastStageChangedByName && (
+                      <div
+                        style={{
+                          fontSize: 11,
+                          color: "#64748b",
+                          marginTop: 8,
+                        }}
+                      >
+                        State updated by{" "}
+                        <strong>{prod.lastStageChangedByName}</strong>
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>
@@ -2676,6 +2849,52 @@ export default function SalesFunnelPage({
                 })}
               </div>
 
+              {selectedStageOption === "lost" && (
+                <div className={styles.formContainer} style={{ marginTop: 14 }}>
+                  <div className={styles.formField}>
+                    <label className={styles.formLabel}>
+                      Lost reason <span className={styles.requiredStar}>*</span>
+                    </label>
+                    <select
+                      required
+                      className={styles.input}
+                      value={changeStageLostReason}
+                      onChange={(e) => setChangeStageLostReason(e.target.value)}
+                    >
+                      <option value="">Select reason...</option>
+                      {LOST_REASON_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className={styles.formRow}>
+                    <div className={styles.formField}>
+                      <label className={styles.formLabel}>Lost date</label>
+                      <input
+                        type="date"
+                        className={styles.input}
+                        value={changeStageLostDate}
+                        onChange={(e) => setChangeStageLostDate(e.target.value)}
+                      />
+                    </div>
+                  </div>
+
+                  <div className={styles.formField}>
+                    <label className={styles.formLabel}>Lost notes</label>
+                    <textarea
+                      rows={3}
+                      className={styles.textarea}
+                      placeholder="Optional context about why this opportunity failed..."
+                      value={changeStageLostNotes}
+                      onChange={(e) => setChangeStageLostNotes(e.target.value)}
+                    />
+                  </div>
+                </div>
+              )}
+
               {/* Helper text */}
               <p className={styles.changeStageHelperText}>
                 Every stage change is confirmed and recorded in the interest
@@ -2693,7 +2912,11 @@ export default function SalesFunnelPage({
                   Cancel
                 </button>
                 <button type="submit" className={styles.saveBtn}>
-                  <span>Continue</span>
+                  <span>
+                    {selectedStageOption === "lost"
+                      ? "Confirm Fail"
+                      : "Continue"}
+                  </span>
                 </button>
               </div>
             </form>
@@ -2825,17 +3048,17 @@ export default function SalesFunnelPage({
 
                 <div className={styles.formField}>
                   <label className={styles.formLabel}>Assigned Engineer</label>
-                  <select
+                  <input
+                    type="text"
+                    readOnly
                     className={styles.input}
-                    value={editOppEngineer}
-                    onChange={(e) => setEditOppEngineer(e.target.value)}
-                  >
-                    {ENGINEER_OPTIONS.map((eng) => (
-                      <option key={eng} value={eng}>
-                        {eng}
-                      </option>
-                    ))}
-                  </select>
+                    style={{
+                      backgroundColor: "#f8fafc",
+                      color: "#475569",
+                      cursor: "not-allowed",
+                    }}
+                    value={editOppEngineer || user?.name || ""}
+                  />
                 </div>
               </div>
 
@@ -2950,7 +3173,9 @@ export default function SalesFunnelPage({
                       required
                       className={styles.input}
                       value={selectedProduct}
-                      onChange={(e) => setSelectedProduct(e.target.value)}
+                      onChange={(e) =>
+                        handleSelectInterestProduct(e.target.value)
+                      }
                     >
                       <option value="">Select a product...</option>
                       {PRODUCT_OPTIONS.map((prod) => (
@@ -2963,18 +3188,36 @@ export default function SalesFunnelPage({
 
                   <div className={styles.formField}>
                     <label className={styles.formLabel}>Assigned engineer</label>
-                    <select
+                    <input
+                      type="text"
+                      readOnly
                       className={styles.input}
-                      value={assignedEngineer}
-                      onChange={(e) => setAssignedEngineer(e.target.value)}
-                    >
-                      {ENGINEER_OPTIONS.map((eng) => (
-                        <option key={eng} value={eng}>
-                          {eng}
-                        </option>
-                      ))}
-                    </select>
+                      style={{
+                        backgroundColor: "#f8fafc",
+                        color: "#475569",
+                        cursor: "not-allowed",
+                      }}
+                      value={user?.name || assignedEngineer}
+                    />
                   </div>
+                </div>
+
+                {/* 2b. Initial Price */}
+                <div className={styles.formField}>
+                  <label className={styles.formLabel}>
+                    Initial Price (EGP){" "}
+                    <span className={styles.requiredStar}>*</span>
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    required
+                    className={styles.input}
+                    placeholder="e.g. 1200000"
+                    value={initialPrice}
+                    onChange={(e) => setInitialPrice(e.target.value)}
+                  />
                 </div>
 
                 {/* 3. What happened with the customer? */}
@@ -3168,7 +3411,10 @@ export default function SalesFunnelPage({
                     <div className={styles.timelineDot} />
                     <div className={styles.timelineContent}>
                       <div className={styles.timelineAction}>{h.action}</div>
-                      <div className={styles.timelineDate}>{h.date}</div>
+                      <div className={styles.timelineDate}>
+                        {h.date}
+                        {h.userName ? ` · Updated by ${h.userName}` : ""}
+                      </div>
                       <div className={styles.timelineDesc}>{h.desc}</div>
                     </div>
                   </div>
@@ -3426,20 +3672,17 @@ export default function SalesFunnelPage({
 
                 <div className={styles.formField}>
                   <label className={styles.formLabel}>Demonstrated by</label>
-                  <select
+                  <input
+                    type="text"
+                    readOnly
                     className={styles.input}
-                    value={demoDemonstratedBy}
-                    onChange={(e) => setDemoDemonstratedBy(e.target.value)}
-                  >
-                    {ENGINEER_OPTIONS.map((eng) => {
-                      const clean = eng.replace(" (you)", "");
-                      return (
-                        <option key={eng} value={clean}>
-                          {clean}
-                        </option>
-                      );
-                    })}
-                  </select>
+                    style={{
+                      backgroundColor: "#f8fafc",
+                      color: "#475569",
+                      cursor: "not-allowed",
+                    }}
+                    value={user?.name || demoDemonstratedBy}
+                  />
                 </div>
               </div>
 
@@ -3845,121 +4088,6 @@ export default function SalesFunnelPage({
                 <FontAwesomeIcon icon={faArrowRight} />
               </a>
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* ================= MARK AS LOST MODAL (media_1795976067446_b0a9023a.png) ================= */}
-      {markAsLostOpp && (
-        <div
-          className={styles.modalOverlay}
-          onClick={() => setMarkAsLostOpp(null)}
-        >
-          <div
-            className={styles.modalContent}
-            style={{ maxWidth: 540 }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className={styles.modalHeader}>
-              <div>
-                <h2 className={styles.modalTitle}>Mark as lost</h2>
-                <p className={styles.modalSubtitle}>
-                  {markAsLostOpp.oppCode} —{" "}
-                  {markAsLostOpp.customerName} · currently in{" "}
-                  {markAsLostOpp.stage.charAt(0).toUpperCase() +
-                    markAsLostOpp.stage.slice(1)}
-                </p>
-              </div>
-              <button
-                type="button"
-                className={styles.closeIconBtn}
-                onClick={() => setMarkAsLostOpp(null)}
-              >
-                <FontAwesomeIcon icon={faXmark} />
-              </button>
-            </div>
-
-            <form
-              onSubmit={handleConfirmMarkAsLost}
-              style={{ display: "flex", flexDirection: "column", gap: 14 }}
-            >
-              <div className={styles.formField}>
-                <label className={styles.formLabel}>
-                  Lost reason <span className={styles.requiredStar}>*</span>
-                </label>
-                <select
-                  required
-                  className={styles.input}
-                  value={lostReason}
-                  onChange={(e) => setLostReason(e.target.value)}
-                >
-                  <option value="">Select a reason...</option>
-                  <option value="Price / Budget constraint">
-                    Price / Budget constraint
-                  </option>
-                  <option value="Chose competitor">Chose competitor</option>
-                  <option value="Project postponed / cancelled">
-                    Project postponed / cancelled
-                  </option>
-                  <option value="Technical incompatibility">
-                    Technical incompatibility
-                  </option>
-                  <option value="No response / Lead went cold">
-                    No response / Lead went cold
-                  </option>
-                  <option value="Other">Other</option>
-                </select>
-              </div>
-
-              <div className={styles.formField}>
-                <label className={styles.formLabel}>Lost date</label>
-                <input
-                  type="date"
-                  className={styles.input}
-                  value={lostDate}
-                  onChange={(e) => setLostDate(e.target.value)}
-                />
-              </div>
-
-              <div className={styles.formField}>
-                <label className={styles.formLabel}>Additional notes</label>
-                <div className={styles.textareaWrapper}>
-                  <textarea
-                    className={styles.textareaWithMic}
-                    placeholder="What happened?"
-                    value={lostNotes}
-                    onChange={(e) => setLostNotes(e.target.value)}
-                  />
-                  <VoiceRecorderButton
-                    context="opportunities.notes"
-                    fieldKey="opportunities.lost_notes"
-                    className={styles.micIcon}
-                    onTranscript={(t) =>
-                      setLostNotes((prev) => (prev ? `${prev} ${t}` : t))
-                    }
-                  />
-                </div>
-              </div>
-
-              <p className={styles.changeStageHelperText}>
-                Lost opportunities are never deleted — they stay available for
-                reporting and can be reopened later.
-              </p>
-
-              <div className={styles.modalFooter} style={{ marginTop: 12 }}>
-                <button
-                  type="button"
-                  className={styles.cancelBtn}
-                  onClick={() => setMarkAsLostOpp(null)}
-                >
-                  Cancel
-                </button>
-                <button type="submit" className={styles.markAsLostBtn}>
-                  <FontAwesomeIcon icon={faXmark} />
-                  <span>Mark as lost</span>
-                </button>
-              </div>
-            </form>
           </div>
         </div>
       )}

@@ -702,11 +702,6 @@ export default function SalesPage() {
       formDoctor && formDoctor !== "Not linked to a doctor"
         ? resolveLookupId(doctorRecords, formDoctor, 0)
         : 0;
-    const engineerId = resolveLookupId(
-      lookups?.engineers as Array<Record<string, unknown>> | undefined,
-      formEngineer,
-      0
-    );
     const productId =
       linkedProductOverrideId && linkedProductOverrideId > 0
         ? linkedProductOverrideId
@@ -719,7 +714,6 @@ export default function SalesPage() {
     const apiSalePayload: Record<string, unknown> = {
       center_id: centerId,
       doctor_id: doctorId > 0 ? doctorId : null,
-      engineer_id: engineerId > 0 ? engineerId : undefined,
       product_id: productId,
       ...(linkedOpportunityId ? { opportunity_id: linkedOpportunityId } : {}),
       sale_date: formDate,
@@ -1209,14 +1203,13 @@ export default function SalesPage() {
                   <div className={styles.formGrid}>
                     <div className={styles.formField}>
                       <label className={styles.formLabel}>Assigned engineer</label>
-                      <div className={styles.filterSelectWrapper}>
-                        <select className={styles.input} value={formEngineer} onChange={(e) => setFormEngineer(e.target.value)} style={{ width: "100%" }}>
-                          {ENGINEERS_LIST.map((eng) => (
-                            <option key={eng} value={eng}>{eng}</option>
-                          ))}
-                        </select>
-                        <FontAwesomeIcon icon={faChevronDown} className={styles.selectChevron} />
-                      </div>
+                      <input
+                        type="text"
+                        readOnly
+                        className={styles.input}
+                        style={{ backgroundColor: "#f8fafc", color: "#475569", cursor: "default" }}
+                        value={formEngineer || user?.name || ""}
+                      />
                     </div>
                     <div className={styles.formField} style={{ display: "flex", alignItems: "flex-end" }}>
                       <div className={styles.autoTotalBadge}>

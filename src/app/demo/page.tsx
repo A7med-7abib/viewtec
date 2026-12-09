@@ -235,11 +235,6 @@ export default function DemoPage() {
       formDoctor && formDoctor !== "— None —"
         ? resolveLookupId(doctorRecords, formDoctor, 0)
         : 0;
-    const engineerId = resolveLookupId(
-      lookups?.engineers as Array<Record<string, unknown>> | undefined,
-      formEngineer,
-      0
-    );
     const productId = resolveLookupId(
       lookups?.products as Array<Record<string, unknown>> | undefined,
       formProduct,
@@ -282,7 +277,6 @@ export default function DemoPage() {
     const payload = {
       center_id: centerId,
       doctor_id: doctorId > 0 ? doctorId : null,
-      engineer_id: engineerId > 0 ? engineerId : undefined,
       product_id: productId,
       start_date: formStartDate,
       start_time: formTime || null,
@@ -676,20 +670,16 @@ export default function DemoPage() {
                   </select>
                 </div>
 
-                {/* Engineer */}
+                {/* Engineer (auto-assigned from session / owner) */}
                 <div className={styles.formField}>
                   <label className={styles.formLabel}>Engineer</label>
-                  <select
+                  <input
+                    type="text"
+                    readOnly
                     className={styles.input}
-                    value={formEngineer}
-                    onChange={(e) => setFormEngineer(e.target.value)}
-                  >
-                    {engineerOptions.map((eng) => (
-                      <option key={eng} value={eng}>
-                        {eng}
-                      </option>
-                    ))}
-                  </select>
+                    style={{ backgroundColor: "#f8fafc", color: "#475569", cursor: "default" }}
+                    value={formEngineer || user?.name || ""}
+                  />
                 </div>
 
               

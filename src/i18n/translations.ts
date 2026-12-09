@@ -299,6 +299,7 @@ export const AR_DICTIONARY: Record<string, string> = {
     "السماح بتحصيل الأقساط وتسجيل المدفوعات",
   "Save permissions": "حفظ الصلاحيات",
   "Mark paid": "تأكيد الدفع",
+  Delivery: "تسليم وتوريد",
   "Location (Google Maps)": "الموقع (خرائط جوجل)",
   "Google Maps Location": "موقع خرائط جوجل",
   "Demo Details": "تفاصيل العرض التوضيحي",
@@ -317,7 +318,12 @@ export const AR_DICTIONARY: Record<string, string> = {
   "Conferences & Events": "المؤتمرات والفعاليات",
   "Add conference": "إضافة مؤتمر",
   "New conference": "مؤتمر جديد",
+  "Edit Conference": "تعديل المؤتمر",
+  "Edit conference": "تعديل المؤتمر",
   "Save conference": "حفظ المؤتمر",
+  "Update conference": "تحديث المؤتمر",
+  "Add another doctor": "إضافة طبيب آخر",
+  "Remove doctor": "إزالة الطبيب",
   Upcoming: "قادم",
   Ongoing: "جاري الآن",
   Past: "سابق",
@@ -327,6 +333,16 @@ export const AR_DICTIONARY: Record<string, string> = {
   "All cities": "كل المدن",
   LOCATION: "الموقع",
   NOTES: "الملاحظات",
+
+  // Funnel & Products Updates
+  "Initial Price (EGP)": "السعر المبدئي (جنيه)",
+  "Initial price": "السعر المبدئي",
+  "Catalog Price (EGP)": "سعر الكتالوج (جنيه)",
+  "Serial Number": "الرقم التسلسلي",
+  "State updated by": "تم تحديث الحالة بواسطة",
+  "State Updated By": "تم تحديث الحالة بواسطة",
+  "Confirm Fail": "تأكيد الفشل",
+  "Lost notes": "ملاحظات الخسارة",
 };
 
 const PATTERN_TRANSLATORS: Array<[RegExp, (...matches: string[]) => string]> = [
@@ -341,6 +357,8 @@ const PATTERN_TRANSLATORS: Array<[RegExp, (...matches: string[]) => string]> = [
   [/^(\d+)\s+engineers?(.*)$/i, (_, n) => `${n} مهندسين`],
   [/^(\d+)\s+conferences?(.*)$/i, (_, n) => `${n} مؤتمرات`],
   [/^Last activity\s+(.+)$/i, (_, rest) => `آخر نشاط ${rest}`],
+  [/^State updated by\s+(.+)$/i, (_, rest) => `تم تحديث الحالة بواسطة ${rest}`],
+  [/^Initial price:\s*(.+)$/i, (_, rest) => `السعر المبدئي: ${rest}`],
   [/^Search\s+(.+)\.\.\.$/i, () => "بحث..."],
 ];
 

@@ -14,12 +14,14 @@ import {
   faTrashCan,
   faXmark,
   faCheck,
+  faTruckFast,
 } from "@fortawesome/free-solid-svg-icons";
 import styles from "./visits.module.css";
 import {
   ApiRequestError,
   centersService,
   emitToast,
+  extractEnumOptions,
   extractLookupNames,
   formatMonthYear,
   makeInitials,
@@ -46,7 +48,10 @@ interface VisitItem {
     | "Check Device"
     | "Collection"
     | "Presentation Demo"
-    | "Follow-up";
+    | "Follow-up"
+    | "Delivery";
+  visitTypeValue?: string;
+  visitTypeLabel?: string;
   engineer: {
     name: string;
     initials: string;
@@ -55,12 +60,13 @@ interface VisitItem {
   notes: string;
 }
 
-const visitTypeList: VisitItem["visitType"][] = [
-  "First Time",
-  "Check Device",
-  "Collection",
-  "Presentation Demo",
-  "Follow-up",
+const DEFAULT_VISIT_TYPE_OPTIONS: Array<{ value: string; label: string }> = [
+  { value: "first_time", label: "First Time" },
+  { value: "follow_up", label: "Follow-up" },
+  { value: "check_device", label: "Check Device" },
+  { value: "collection", label: "Collection" },
+  { value: "presentation", label: "Presentation Demo" },
+  { value: "delivery", label: "Delivery" },
 ];
 
 function getTodayIso(): string {
@@ -97,6 +103,11 @@ export default function VisitsPage() {
     [visits]
   );
 
+  const visitTypeOptions = useMemo(() => {
+    const fromEnum = extractEnumOptions(lookups?.enums?.visit_types);
+    return fromEnum.length > 0 ? fromEnum : DEFAULT_VISIT_TYPE_OPTIONS;
+  }, [lookups?.enums?.visit_types]);
+
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedType, setSelectedType] = useState("all");
   const [selectedEngineer, setSelectedEngineer] = useState("all");
@@ -111,7 +122,7 @@ export default function VisitsPage() {
   const [formDevice, setFormDevice] = useState("");
   const [formEngineerName, setFormEngineerName] = useState("");
   const [formDate, setFormDate] = useState(() => getTodayIso());
-  const [formType, setFormType] = useState<VisitItem["visitType"]>("First Time");
+  const [formType, setFormType] = useState<string>("first_time");
   const [formNotes, setFormNotes] = useState("");
   const [notesSource, setNotesSource] = useState<"typed" | "voice">("typed");
 
@@ -175,7 +186,7 @@ export default function VisitsPage() {
     setFormDevice(deviceList[0] ?? "");
     setFormEngineerName(user?.name || engineerList[0]?.name || "");
     setFormDate(getTodayIso());
-    setFormType("First Time");
+    setFormType(visitTypeOptions[0]?.value ?? "first_time");
     setFormNotes("");
     setNotesSource("typed");
     setIsModalOpen(true);
@@ -190,7 +201,7 @@ export default function VisitsPage() {
     const eng = engineerList.find((e) => e.raw === visit.engineer.name);
     setFormEngineerName(eng ? eng.name : visit.engineer.name || engineerList[0]?.name || "");
     setFormDate(visit.rawDate || getTodayIso());
-    setFormType(visit.visitType);
+    setFormType(visit.visitTypeValue || mapVisitTypeToApi(visit.visitType));
     setFormNotes(visit.notes);
     setNotesSource("typed");
     setIsModalOpen(true);
@@ -243,11 +254,6 @@ export default function VisitsPage() {
       formDevice,
       1
     );
-    const engineerId = resolveLookupId(
-      lookups?.engineers as Array<Record<string, unknown>> | undefined,
-      selectedEngObj.raw,
-      0
-    );
 
     const existingNotes = formNotes.trim();
     let savedId = editingVisitId || "";
@@ -283,12 +289,28 @@ export default function VisitsPage() {
         { targetType: "visit", targetField: "notes" }
       );
 
+    const resolvedTypeApi = mapVisitTypeToApi(formType);
+    const resolvedTypeDisplay = (
+      resolvedTypeApi === "delivery"
+        ? "Delivery"
+        : resolvedTypeApi === "follow_up"
+          ? "Follow-up"
+          : resolvedTypeApi === "check_device"
+            ? "Check Device"
+            : resolvedTypeApi === "collection"
+              ? "Collection"
+              : resolvedTypeApi === "presentation" || resolvedTypeApi === "demo"
+                ? "Presentation Demo"
+                : "First Time"
+    ) as VisitItem["visitType"];
+    const resolvedTypeLabel =
+      visitTypeOptions.find((o) => o.value === resolvedTypeApi)?.label ?? resolvedTypeDisplay;
+
     const basePayload = {
       center_id: centerId,
       product_id: productId || null,
-      engineer_id: engineerId > 0 ? engineerId : undefined,
       visit_date: formDate,
-      type: mapVisitTypeToApi(formType),
+      type: resolvedTypeApi,
       notes: existingNotes || null,
       notes_source: hasPendingVoice ? "voice" : notesSource,
       ...(transcriptionId
@@ -316,7 +338,9 @@ export default function VisitsPage() {
                   date: formatDateStr(formDate),
                   rawDate: formDate,
                   monthYear: formatMonthYear(formDate),
-                  visitType: formType,
+                  visitType: resolvedTypeDisplay,
+                  visitTypeValue: resolvedTypeApi,
+                  visitTypeLabel: resolvedTypeLabel,
                   engineer: {
                     name: selectedEngObj.raw,
                     initials: selectedEngObj.initials,
@@ -341,7 +365,9 @@ export default function VisitsPage() {
               monthYear: formatMonthYear(formDate),
               center: formCenter,
               device: formDevice,
-              visitType: formType,
+              visitType: resolvedTypeDisplay,
+              visitTypeValue: resolvedTypeApi,
+              visitTypeLabel: resolvedTypeLabel,
               engineer: {
                 name: selectedEngObj.raw,
                 initials: selectedEngObj.initials,
@@ -373,7 +399,10 @@ export default function VisitsPage() {
         v.device.toLowerCase().includes(search) ||
         v.notes.toLowerCase().includes(search);
 
-      const matchType = selectedType === "all" || v.visitType === selectedType;
+      const matchType =
+        selectedType === "all" ||
+        v.visitTypeValue === selectedType ||
+        mapVisitTypeToApi(v.visitType) === selectedType;
 
       const matchEngineer =
         selectedEngineer === "all" || v.engineer.name === selectedEngineer;
@@ -397,6 +426,8 @@ export default function VisitsPage() {
         return styles.typePresentation;
       case "Follow-up":
         return styles.typeFollowUp;
+      case "Delivery":
+        return styles.typeDelivery;
       default:
         return styles.typeFirstTime;
     }
@@ -451,9 +482,9 @@ export default function VisitsPage() {
               onChange={(e) => setSelectedType(e.target.value)}
             >
               <option value="all">All visit types</option>
-              {visitTypeList.map((t) => (
-                <option key={t} value={t}>
-                  {t}
+              {visitTypeOptions.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
                 </option>
               ))}
             </select>
@@ -563,7 +594,13 @@ export default function VisitsPage() {
                       visit.visitType
                     )}`}
                   >
-                    {visit.visitType}
+                    {visit.visitType === "Delivery" && (
+                      <FontAwesomeIcon
+                        icon={faTruckFast}
+                        style={{ marginRight: 5, fontSize: "11px" }}
+                      />
+                    )}
+                    {visit.visitTypeLabel || visit.visitType}
                   </span>
                 </td>
 
@@ -680,20 +717,16 @@ export default function VisitsPage() {
                   </select>
                 </div>
 
-                {/* Engineer */}
+                {/* Engineer (auto-assigned from session / owner) */}
                 <div className={styles.formField}>
                   <label className={styles.formLabel}>Engineer</label>
-                  <select
+                  <input
+                    type="text"
+                    readOnly
                     className={styles.input}
-                    value={formEngineerName}
-                    onChange={(e) => setFormEngineerName(e.target.value)}
-                  >
-                    {engineerList.map((eng) => (
-                      <option key={eng.name} value={eng.name}>
-                        {eng.name}
-                      </option>
-                    ))}
-                  </select>
+                    style={{ backgroundColor: "#f8fafc", color: "#475569", cursor: "default" }}
+                    value={formEngineerName || user?.name || ""}
+                  />
                 </div>
 
                 {/* Date * */}
@@ -721,9 +754,9 @@ export default function VisitsPage() {
                     setFormType(e.target.value as VisitItem["visitType"])
                   }
                 >
-                  {visitTypeList.map((vt) => (
-                    <option key={vt} value={vt}>
-                      {vt}
+                  {visitTypeOptions.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
                     </option>
                   ))}
                 </select>

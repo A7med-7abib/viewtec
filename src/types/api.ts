@@ -14,6 +14,7 @@ export type ModuleKey =
 export type ModulePermissionLevel = "view_only" | "view_and_edit";
 
 export interface UserNavigation {
+  show_dashboard_page?: boolean;
   show_team_page?: boolean;
   show_products_page?: boolean;
   show_admin_dashboard?: boolean;

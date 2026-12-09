@@ -5,6 +5,7 @@ import styles from "./events.module.css";
 import {
   ApiRequestError,
   conferencesService,
+  type ConferenceDayDoctorEntry,
   doctorsService,
   emitToast,
   extractLookupNames,
@@ -28,6 +29,7 @@ import {
   faCheck,
   faCalendarWeek,
   faTableCellsLarge,
+  faPen,
 } from "@fortawesome/free-solid-svg-icons";
 import VoiceRecorderButton from "../_Components/VoiceRecorderButton/VoiceRecorderButton";
 import MapLocationPicker, {
@@ -40,8 +42,16 @@ export type ConferenceStatus = "Ongoing" | "Upcoming" | "Past" | "Cancelled";
 
 export interface DailyPlanItem {
   dayNumber: number;
+  rawDate?: string;
   dateStr: string;
   doctorName: string;
+  doctorNames?: string[];
+  doctors?: ConferenceDayDoctorEntry[];
+  notes: string;
+}
+
+export interface DailyPlanFormState {
+  doctors: string[];
   notes: string;
 }
 
@@ -56,6 +66,8 @@ export interface ConferenceItem {
   status: ConferenceStatus;
   venue: string;
   city: string;
+  address?: string;
+  mapUrl?: string;
   doctors: string[];
   startDate: string;
   endDate: string;
@@ -66,6 +78,7 @@ export interface ConferenceItem {
   assignedEngineers: EngineerBadge[];
   notes?: string;
   dailyPlans?: DailyPlanItem[];
+  canUpdate?: boolean;
 }
 
 function getTodayIso(): string {
@@ -165,8 +178,10 @@ export default function EventsPage() {
   const [filterStatus, setFilterStatus] = useState("All statuses");
   const [filterCity, setFilterCity] = useState("All cities");
 
-  // Add Conference Modal State
+  // Add / Edit Conference Modal State & Detail Drawer State
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [editingConferenceId, setEditingConferenceId] = useState<string | null>(null);
+  const [viewingConference, setViewingConference] = useState<ConferenceItem | null>(null);
   const [formName, setFormName] = useState("");
   const [formStartDate, setFormStartDate] = useState(() => getTodayIso());
   const [formEndDate, setFormEndDate] = useState(() => getTodayIso());
@@ -183,9 +198,9 @@ export default function EventsPage() {
   const [formGeneralNotes, setFormGeneralNotes] = useState("");
 
   // Dynamic Daily Plans State
-  const [dailyPlans, setDailyPlans] = useState<
-    { doctorName: string; notes: string }[]
-  >([{ doctorName: "", notes: "" }]);
+  const [dailyPlans, setDailyPlans] = useState<DailyPlanFormState[]>([
+    { doctors: [""], notes: "" },
+  ]);
 
   // Calculate day difference between start and end date (inclusive)
   const daysDifference = useMemo(() => {
@@ -198,24 +213,25 @@ export default function EventsPage() {
     return diffDays > 0 ? diffDays : 1;
   }, [formStartDate, formEndDate]);
 
-  // Generate date labels for each day
+  // Generate date labels for each day using local calendar math to avoid UTC drift
   const dateList = useMemo(() => {
-    const list: { dayNumber: number; dateStr: string }[] = [];
+    const list: { dayNumber: number; dateStr: string; isoDate: string }[] = [];
     if (!formStartDate) return list;
-    const start = new Date(formStartDate);
-    if (isNaN(start.getTime())) return list;
+    const [sy, sm, sd] = formStartDate.split("-").map(Number);
+    if (!sy || !sm || !sd) return list;
 
     for (let i = 0; i < daysDifference; i++) {
-      const current = new Date(start);
-      current.setDate(start.getDate() + i);
+      const current = new Date(sy, sm - 1, sd + i);
       const formatted = current.toLocaleDateString("en-US", {
         weekday: "short",
         month: "short",
         day: "numeric",
       });
+      const isoDate = `${current.getFullYear()}-${String(current.getMonth() + 1).padStart(2, "0")}-${String(current.getDate()).padStart(2, "0")}`;
       list.push({
         dayNumber: i + 1,
         dateStr: formatted,
+        isoDate,
       });
     }
     return list;
@@ -224,9 +240,9 @@ export default function EventsPage() {
   // Adjust daily plans array to match a new day count
   const adjustDailyPlans = (newDayCount: number) => {
     setDailyPlans((prev) => {
-      const updated: { doctorName: string; notes: string }[] = [];
+      const updated: DailyPlanFormState[] = [];
       for (let i = 0; i < newDayCount; i++) {
-        updated.push(prev[i] || { doctorName: "", notes: "" });
+        updated.push(prev[i] || { doctors: [""], notes: "" });
       }
       return updated;
     });
@@ -241,14 +257,43 @@ export default function EventsPage() {
     return diffDays > 0 ? diffDays : 1;
   };
 
-  const updateDailyPlan = (
-    index: number,
-    field: "doctorName" | "notes",
-    val: string
-  ) => {
+  const updateDailyPlanNotes = (index: number, val: string) => {
     setDailyPlans((prev) => {
       const copy = [...prev];
-      copy[index] = { ...copy[index], [field]: val };
+      copy[index] = { ...(copy[index] || { doctors: [""], notes: "" }), notes: val };
+      return copy;
+    });
+  };
+
+  const addDoctorToDay = (dayIndex: number) => {
+    setDailyPlans((prev) => {
+      const copy = [...prev];
+      const cur = copy[dayIndex] || { doctors: [""], notes: "" };
+      copy[dayIndex] = { ...cur, doctors: [...cur.doctors, ""] };
+      return copy;
+    });
+  };
+
+  const removeDoctorFromDay = (dayIndex: number, doctorIndex: number) => {
+    setDailyPlans((prev) => {
+      const copy = [...prev];
+      const cur = copy[dayIndex] || { doctors: [""], notes: "" };
+      if (cur.doctors.length <= 1) return prev;
+      copy[dayIndex] = {
+        ...cur,
+        doctors: cur.doctors.filter((_, idx) => idx !== doctorIndex),
+      };
+      return copy;
+    });
+  };
+
+  const updateDoctorInDay = (dayIndex: number, doctorIndex: number, val: string) => {
+    setDailyPlans((prev) => {
+      const copy = [...prev];
+      const cur = copy[dayIndex] || { doctors: [""], notes: "" };
+      const nextDoctors = [...cur.doctors];
+      nextDoctors[doctorIndex] = val;
+      copy[dayIndex] = { ...cur, doctors: nextDoctors };
       return copy;
     });
   };
@@ -268,6 +313,7 @@ export default function EventsPage() {
 
   const handleOpenAddModal = () => {
     const todayIso = getTodayIso();
+    setEditingConferenceId(null);
     setFormName("");
     setFormStartDate(todayIso);
     setFormEndDate(todayIso);
@@ -282,7 +328,47 @@ export default function EventsPage() {
     setFormLng(null);
     setMapError(null);
     setFormGeneralNotes("");
-    setDailyPlans([{ doctorName: "", notes: "" }]);
+    setDailyPlans([{ doctors: [""], notes: "" }]);
+    setIsAddModalOpen(true);
+  };
+
+  const handleOpenEditModal = (conf: ConferenceItem) => {
+    const startIso = conf.startDate.slice(0, 10) || getTodayIso();
+    const endIso = (conf.endDate || conf.startDate).slice(0, 10) || startIso;
+    const dayCount = computeDayCount(startIso, endIso);
+    const prefilled: DailyPlanFormState[] = [];
+    for (let i = 0; i < dayCount; i++) {
+      const dp = conf.dailyPlans?.[i];
+      const names =
+        dp?.doctors && dp.doctors.length > 0
+          ? dp.doctors.map((d) => d.doctorName).filter(Boolean)
+          : dp?.doctorNames && dp.doctorNames.length > 0
+            ? dp.doctorNames.filter(Boolean)
+            : dp?.doctorName
+              ? [dp.doctorName]
+              : [];
+      prefilled.push({
+        doctors: names.length > 0 ? names : [""],
+        notes: dp?.notes || "",
+      });
+    }
+    setEditingConferenceId(conf.id);
+    setFormName(conf.name);
+    setFormStartDate(startIso);
+    setFormEndDate(endIso);
+    setFormStartTime(conf.startTime.slice(0, 5) || "09:00");
+    setFormEndTime(conf.endTime.slice(0, 5) || "17:00");
+    setFormVenue(conf.venue);
+    setFormCity(conf.city);
+    setFormAddress(conf.address || "");
+    setFormMapUrl(conf.mapUrl || "");
+    setFormPlaceId(null);
+    setFormLat(null);
+    setFormLng(null);
+    setMapError(null);
+    setFormGeneralNotes(conf.notes || "");
+    setDailyPlans(prefilled);
+    setViewingConference(null);
     setIsAddModalOpen(true);
   };
 
@@ -300,29 +386,49 @@ export default function EventsPage() {
         ? startFormatted
         : `${startFormatted} – ${endFormatted}`;
 
-    const doctorsFromPlans = dailyPlans
-      .map((p) => p.doctorName.trim())
-      .filter((d) => d.length > 0);
-    const uniqueDoctors = Array.from(new Set(doctorsFromPlans));
-
-    const plansPayload = dateList.map((d, idx) => ({
-      dayNumber: d.dayNumber,
-      dateStr: d.dateStr,
-      doctorName: dailyPlans[idx]?.doctorName || "",
-      notes: dailyPlans[idx]?.notes || "",
-    }));
-
-    const daysApiPayload = dateList.map((_, idx) => {
-      const current = new Date(formStartDate);
-      current.setDate(current.getDate() + idx);
-      const isoDayDate = current.toISOString().slice(0, 10);
-      const docName = dailyPlans[idx]?.doctorName?.trim() || "";
-      const matchedDoctorId = docName
-        ? resolveLookupId(doctorRecords, docName, 0)
-        : 0;
+    const plansPayload: DailyPlanItem[] = dateList.map((d, idx) => {
+      const filledDoctors = (dailyPlans[idx]?.doctors ?? [])
+        .map((n) => n.trim())
+        .filter(Boolean);
       return {
-        day_date: isoDayDate,
-        ...(matchedDoctorId > 0 ? { doctor_id: matchedDoctorId } : {}),
+        dayNumber: d.dayNumber,
+        rawDate: d.isoDate,
+        dateStr: d.dateStr,
+        doctorName: filledDoctors.join(", "),
+        doctorNames: filledDoctors,
+        doctors: filledDoctors.map((docName) => {
+          const matchedId = resolveLookupId(doctorRecords, docName, 0);
+          return {
+            doctorId: matchedId > 0 ? matchedId : null,
+            doctorName: docName,
+          };
+        }),
+        notes: dailyPlans[idx]?.notes || "",
+      };
+    });
+
+    if (plansPayload.some((p) => (p.doctorNames ?? []).length === 0)) {
+      emitToast("error", "Please select or enter at least one doctor for each day.");
+      return;
+    }
+
+    const uniqueDoctors = Array.from(
+      new Set(plansPayload.flatMap((p) => p.doctorNames ?? []).filter(Boolean))
+    );
+
+    const daysApiPayload = dateList.map((d, idx) => {
+      const filledDoctors = (dailyPlans[idx]?.doctors ?? [])
+        .map((n) => n.trim())
+        .filter(Boolean);
+      const mappedDoctors = filledDoctors.map((docName) => {
+        const matchedDoctorId = resolveLookupId(doctorRecords, docName, 0);
+        return matchedDoctorId > 0
+          ? { doctor_id: matchedDoctorId }
+          : { doctor_name: docName };
+      });
+      return {
+        day_date: d.isoDate,
+        doctors: mappedDoctors,
         notes: dailyPlans[idx]?.notes || null,
       };
     });
@@ -384,10 +490,13 @@ export default function EventsPage() {
     };
 
     try {
-      const res = await conferencesService.create(payload);
-      savedId = String(res.data?.id ?? "");
+      const isEditing = Boolean(editingConferenceId);
+      const res = isEditing
+        ? await conferencesService.update(editingConferenceId!, payload)
+        : await conferencesService.create(payload);
+      savedId = String(res.data?.id ?? editingConferenceId ?? "");
       resolveTargetId(savedId);
-      const newConference: ConferenceItem = res.data
+      const savedConference: ConferenceItem = res.data
         ? mapConferenceFromApi(res.data as Record<string, unknown>)
         : {
             id: savedId,
@@ -395,6 +504,8 @@ export default function EventsPage() {
             status: "Upcoming",
             venue: formVenue.trim(),
             city: formCity,
+            address: formAddress.trim() || undefined,
+            mapUrl: formMapUrl.trim() || undefined,
             doctors: uniqueDoctors,
             startDate: formStartDate,
             endDate: formEndDate,
@@ -407,9 +518,17 @@ export default function EventsPage() {
             dailyPlans: plansPayload,
           };
 
-      setConferences([newConference, ...conferences]);
+      if (isEditing) {
+        setConferences((prev) =>
+          prev.map((c) => (c.id === savedConference.id ? savedConference : c))
+        );
+        emitToast("success", "Conference updated.");
+      } else {
+        setConferences([savedConference, ...conferences]);
+        emitToast("success", "Conference created.");
+      }
+      setEditingConferenceId(null);
       setIsAddModalOpen(false);
-      emitToast("success", "Conference created.");
     } catch (err) {
       savedId = "";
       rejectTarget();
@@ -584,6 +703,8 @@ export default function EventsPage() {
                 className={`${styles.conferenceCard} ${
                   isOngoing ? styles.conferenceCardOngoing : ""
                 }`}
+                style={{ cursor: "pointer" }}
+                onClick={() => setViewingConference(conf)}
               >
                 <div>
                   {/* Card Header Row */}
@@ -641,21 +762,41 @@ export default function EventsPage() {
                   </div>
                 </div>
 
-                {/* Assigned Engineers Row */}
-                <div className={styles.engineersRow}>
-                  <div className={styles.engineerAvatarsGroup}>
-                    {conf.assignedEngineers.map((eng, idx) => (
-                      <div
-                        key={idx}
-                        className={styles.engineerAvatarMini}
-                        style={{ backgroundColor: eng.bg }}
-                        title={`Engineer: ${eng.initials}`}
-                      >
-                        {eng.initials}
-                      </div>
-                    ))}
+                {/* Assigned Engineers & Edit Action Row */}
+                <div
+                  className={styles.engineersRow}
+                  style={{ justifyContent: "space-between" }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <div className={styles.engineerAvatarsGroup}>
+                      {conf.assignedEngineers.map((eng, idx) => (
+                        <div
+                          key={idx}
+                          className={styles.engineerAvatarMini}
+                          style={{ backgroundColor: eng.bg }}
+                          title={`Engineer: ${eng.initials}`}
+                        >
+                          {eng.initials}
+                        </div>
+                      ))}
+                    </div>
+                    <span>Assigned engineers</span>
                   </div>
-                  <span>Assigned engineers</span>
+
+                  {canEditConferences && conf.canUpdate !== false && (
+                    <button
+                      type="button"
+                      className={styles.cancelBtn}
+                      style={{ padding: "4px 10px", fontSize: 11.5 }}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleOpenEditModal(conf);
+                      }}
+                    >
+                      <FontAwesomeIcon icon={faPen} style={{ marginRight: 5 }} />
+                      <span>Edit</span>
+                    </button>
+                  )}
                 </div>
               </div>
             );
@@ -701,7 +842,13 @@ export default function EventsPage() {
                       <div
                         key={m.id}
                         className={styles.calendarEventItem}
-                        title={`${m.name} (${m.city})`}
+                        style={{ cursor: "pointer" }}
+                        title={
+                          m.doctors.length > 0
+                            ? `${m.name} (${m.city}) — ${m.doctors.join(", ")}`
+                            : `${m.name} (${m.city})`
+                        }
+                        onClick={() => setViewingConference(m)}
                       >
                         {m.name}
                       </div>
@@ -728,11 +875,141 @@ export default function EventsPage() {
         </div>
       )}
 
-      {/* ================= ADD CONFERENCE MODAL (Images 2 & 3) ================= */}
+      {/* ================= CONFERENCE DETAIL DRAWER / MODAL ================= */}
+      {viewingConference && (
+        <div
+          className={styles.modalOverlay}
+          onClick={() => setViewingConference(null)}
+        >
+          <div
+            className={styles.modalContent}
+            style={{ maxWidth: 640 }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className={styles.modalHeader}>
+              <div>
+                <h2 className={styles.modalTitle}>{viewingConference.name}</h2>
+                <p className={styles.modalSubtitle}>
+                  {viewingConference.venue}
+                  {viewingConference.city ? ` · ${viewingConference.city}` : ""}
+                  {viewingConference.address ? ` — ${viewingConference.address}` : ""}
+                </p>
+              </div>
+              <button
+                type="button"
+                className={styles.closeIconBtn}
+                onClick={() => setViewingConference(null)}
+              >
+                <FontAwesomeIcon icon={faXmark} />
+              </button>
+            </div>
+
+            <div className={styles.schedulePillsRow}>
+              <span className={styles.datePill}>
+                <FontAwesomeIcon icon={faCalendarDays} />
+                <span>{viewingConference.datesDisplay}</span>
+              </span>
+              {viewingConference.timeDisplay && (
+                <span className={styles.timePill}>
+                  <FontAwesomeIcon icon={faClock} />
+                  <span>{viewingConference.timeDisplay}</span>
+                </span>
+              )}
+              <span className={styles.statusUpcoming}>
+                {viewingConference.status}
+              </span>
+            </div>
+
+            {viewingConference.notes && (
+              <div className={styles.formField}>
+                <div className={styles.sectionHeading}>NOTES</div>
+                <p style={{ fontSize: 13.5, color: "#334155", margin: 0, lineHeight: 1.5 }}>
+                  {viewingConference.notes}
+                </p>
+              </div>
+            )}
+
+            <div className={styles.sectionHeading}>
+              DAILY PLAN ({viewingConference.dailyPlans?.length ?? 0} DAY
+              {(viewingConference.dailyPlans?.length ?? 0) === 1 ? "" : "S"})
+            </div>
+
+            <div className={styles.dailyPlanContainer}>
+              {(viewingConference.dailyPlans ?? []).length > 0 ? (
+                (viewingConference.dailyPlans ?? []).map((dp) => {
+                  const dayChips =
+                    dp.doctorNames && dp.doctorNames.length > 0
+                      ? dp.doctorNames
+                      : dp.doctors && dp.doctors.length > 0
+                        ? dp.doctors.map((d) => d.doctorName).filter(Boolean)
+                        : dp.doctorName
+                          ? dp.doctorName.split(",").map((s) => s.trim()).filter(Boolean)
+                          : [];
+                  return (
+                    <div key={dp.dayNumber} className={styles.dailyPlanCard}>
+                      <div className={styles.dailyPlanCardHeader}>
+                        <span className={styles.dayPill}>DAY {dp.dayNumber}</span>
+                        <span className={styles.dayDateText}>{dp.dateStr}</span>
+                      </div>
+                      {dayChips.length > 0 && (
+                        <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                          {dayChips.map((docName, ci) => (
+                            <span
+                              key={`${dp.dayNumber}-doc-${ci}`}
+                              className={styles.datePill}
+                              style={{ fontSize: 12, padding: "4px 10px" }}
+                            >
+                              {docName}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                      {dp.notes && (
+                        <p style={{ fontSize: 13, color: "#475569", margin: 0, lineHeight: 1.45 }}>
+                          {dp.notes}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })
+              ) : (
+                <p style={{ fontSize: 13, color: "#64748b", margin: 0 }}>
+                  No daily sessions recorded.
+                </p>
+              )}
+            </div>
+
+            <div className={styles.modalFooter}>
+              <button
+                type="button"
+                className={styles.cancelBtn}
+                onClick={() => setViewingConference(null)}
+              >
+                Close
+              </button>
+              {canEditConferences && viewingConference.canUpdate !== false && (
+                <button
+                  type="button"
+                  className={styles.saveBtn}
+                  onClick={() => handleOpenEditModal(viewingConference)}
+                >
+                  <FontAwesomeIcon icon={faPen} />
+                  <span>Edit conference</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================= ADD / EDIT CONFERENCE MODAL (Images 2 & 3) ================= */}
       {isAddModalOpen && (
         <div
           className={styles.modalOverlay}
-          onClick={() => setIsAddModalOpen(false)}
+          onClick={() => {
+            setIsAddModalOpen(false);
+            setEditingConferenceId(null);
+          }}
         >
           <div
             className={styles.modalContent}
@@ -741,16 +1018,21 @@ export default function EventsPage() {
             {/* Modal Header */}
             <div className={styles.modalHeader}>
               <div>
-                <h2 className={styles.modalTitle}>Add Conference</h2>
+                <h2 className={styles.modalTitle}>
+                  {editingConferenceId ? "Edit Conference" : "Add Conference"}
+                </h2>
                 <p className={styles.modalSubtitle}>
-                  Name, schedule and venue — then a doctor and short notes for
-                  every day of the event. Shared with admins and engineers.
+                  Name, schedule and venue — then one or more doctors and short
+                  notes for every day of the event. Shared with admins and engineers.
                 </p>
               </div>
               <button
                 type="button"
                 className={styles.closeIconBtn}
-                onClick={() => setIsAddModalOpen(false)}
+                onClick={() => {
+                  setIsAddModalOpen(false);
+                  setEditingConferenceId(null);
+                }}
               >
                 <FontAwesomeIcon icon={faXmark} />
               </button>
@@ -855,71 +1137,114 @@ export default function EventsPage() {
               </div>
 
               <div className={styles.dailyPlanContainer}>
-                {dateList.map((item, index) => (
-                  <div key={item.dayNumber} className={styles.dailyPlanCard}>
-                    <div className={styles.dailyPlanCardHeader}>
-                      <span className={styles.dayPill}>
-                        DAY {item.dayNumber}
-                      </span>
-                      <span className={styles.dayDateText}>{item.dateStr}</span>
-                    </div>
+                <datalist id="events-doctors-list">
+                  {doctorSuggestions.map((doc) => (
+                    <option key={doc} value={doc} />
+                  ))}
+                </datalist>
 
-                    <div className={styles.formRow}>
-                      <div className={styles.formField}>
-                        <label className={styles.formLabel}>
-                          Doctor name{" "}
-                          <span className={styles.requiredStar}>*</span>
-                        </label>
-                        <input
-                          type="text"
-                          list="events-doctors-list"
-                          required
-                          className={styles.input}
-                          placeholder="Select or type doctor name"
-                          value={dailyPlans[index]?.doctorName || ""}
-                          onChange={(e) =>
-                            updateDailyPlan(index, "doctorName", e.target.value)
-                          }
-                        />
-                        <datalist id="events-doctors-list">
-                          {doctorSuggestions.map((doc) => (
-                            <option key={doc} value={doc} />
-                          ))}
-                        </datalist>
+                {dateList.map((item, index) => {
+                  const dayDoctors = dailyPlans[index]?.doctors ?? [""];
+                  return (
+                    <div key={item.dayNumber} className={styles.dailyPlanCard}>
+                      <div className={styles.dailyPlanCardHeader}>
+                        <span className={styles.dayPill}>
+                          DAY {item.dayNumber}
+                        </span>
+                        <span className={styles.dayDateText}>{item.dateStr}</span>
                       </div>
 
-                      <div className={styles.formField}>
-                        <label className={styles.formLabel}>
-                          Notes <span className={styles.requiredStar}>*</span>
-                        </label>
-                        <div className={styles.textareaWrapper}>
-                          <textarea
-                            required
-                            className={styles.textareaWithMic}
-                            placeholder="Sessions, demos or follow-ups planned for this day..."
-                            value={dailyPlans[index]?.notes || ""}
-                            onChange={(e) =>
-                              updateDailyPlan(index, "notes", e.target.value)
-                            }
-                          />
-                          <VoiceRecorderButton
-                            context="conferences.notes"
-                            fieldKey={`conferences.day_notes.${index}`}
-                            className={styles.micIcon}
-                            onTranscript={(t) => {
-                              const cur = dailyPlans[index]?.notes || "";
-                              updateDailyPlan(
-                                index,
-                                "notes",
-                                cur ? `${cur} ${t}` : t
-                              );
-                            }}
-                          />
+                      <div className={styles.formRow}>
+                        <div className={styles.formField}>
+                          <label className={styles.formLabel}>
+                            Doctor name{" "}
+                            <span className={styles.requiredStar}>*</span>
+                          </label>
+                          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                            {dayDoctors.map((docValue, docIdx) => (
+                              <div
+                                key={`${item.dayNumber}-doc-input-${docIdx}`}
+                                style={{ display: "flex", alignItems: "center", gap: 6 }}
+                              >
+                                <input
+                                  type="text"
+                                  list="events-doctors-list"
+                                  required={docIdx === 0}
+                                  className={styles.input}
+                                  placeholder="Select or type doctor name"
+                                  value={docValue}
+                                  onChange={(e) =>
+                                    updateDoctorInDay(index, docIdx, e.target.value)
+                                  }
+                                />
+                                {dayDoctors.length > 1 && (
+                                  <button
+                                    type="button"
+                                    className={styles.closeIconBtn}
+                                    title="Remove doctor"
+                                    aria-label="Remove doctor"
+                                    onClick={() => removeDoctorFromDay(index, docIdx)}
+                                  >
+                                    <FontAwesomeIcon icon={faXmark} />
+                                  </button>
+                                )}
+                              </div>
+                            ))}
+                            <div>
+                              <button
+                                type="button"
+                                className={styles.cancelBtn}
+                                style={{
+                                  padding: "6px 12px",
+                                  fontSize: 12,
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  gap: 6,
+                                  color: "#059669",
+                                  borderColor: "#a7f3d0",
+                                  backgroundColor: "#ecfdf5",
+                                }}
+                                onClick={() => addDoctorToDay(index)}
+                              >
+                                <FontAwesomeIcon icon={faPlus} />
+                                <span>Add another doctor</span>
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className={styles.formField}>
+                          <label className={styles.formLabel}>
+                            Notes <span className={styles.requiredStar}>*</span>
+                          </label>
+                          <div className={styles.textareaWrapper}>
+                            <textarea
+                              required
+                              className={styles.textareaWithMic}
+                              placeholder="Sessions, demos or follow-ups planned for this day..."
+                              value={dailyPlans[index]?.notes || ""}
+                              onChange={(e) =>
+                                updateDailyPlanNotes(index, e.target.value)
+                              }
+                            />
+                            <VoiceRecorderButton
+                              context="conferences.notes"
+                              fieldKey={`conferences.day_notes.${index}`}
+                              className={styles.micIcon}
+                              onTranscript={(t) => {
+                                const cur = dailyPlans[index]?.notes || "";
+                                updateDailyPlanNotes(
+                                  index,
+                                  cur ? `${cur} ${t}` : t
+                                );
+                              }}
+                            />
+                          </div>
                         </div>
                       </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
 
               {/* LOCATION SECTION */}
@@ -1015,13 +1340,18 @@ export default function EventsPage() {
                 <button
                   type="button"
                   className={styles.cancelBtn}
-                  onClick={() => setIsAddModalOpen(false)}
+                  onClick={() => {
+                    setIsAddModalOpen(false);
+                    setEditingConferenceId(null);
+                  }}
                 >
                   Cancel
                 </button>
                 <button type="submit" className={styles.saveBtn}>
                   <FontAwesomeIcon icon={faCheck} />
-                  <span>Save conference</span>
+                  <span>
+                    {editingConferenceId ? "Update conference" : "Save conference"}
+                  </span>
                 </button>
               </div>
             </form>

@@ -21,7 +21,9 @@ import {
   ApiRequestError,
   calendarService,
   centersService,
+  conferencesService,
   emitToast,
+  extractConferenceDayDoctors,
   extractName,
   formatShortDate,
   mapCalendarItemFromApi,
@@ -50,6 +52,8 @@ interface CalendarTask {
   isEvent?: boolean;
   priority: "Normal" | "High" | "Urgent" | "Teal" | "Low";
   completed: boolean;
+  dayDoctorNames?: string[];
+  dayDoctorName?: string;
 }
 
 function toLocalIsoDate(d: Date): string {
@@ -276,8 +280,22 @@ export default function CalendarPage() {
         start_date: task.dateStr,
         start_time: task.startTime,
         end_time: task.endTime,
+        day_doctor_names: task.dayDoctorNames,
       };
       setViewingConference(detail);
+      if (!Array.isArray(detail.days) && srcId) {
+        conferencesService
+          .get(srcId)
+          .then((res) => {
+            if (!res.data) return;
+            const full = res.data as Record<string, unknown>;
+            setCalendarConfsById((prev) => ({ ...prev, [srcId]: full }));
+            setViewingConference((cur) =>
+              cur && String(cur.id ?? "") === srcId ? full : cur
+            );
+          })
+          .catch(() => {});
+      }
       return;
     }
     if (!canEditTasks) return;
@@ -621,6 +639,12 @@ export default function CalendarPage() {
                     {dayTasks.map((task) => {
                       const itemType = task.itemType ?? (task.isEvent ? "conference" : "task");
                       const isTask = itemType === "task";
+                      const confDoctorsLabel =
+                        itemType === "conference"
+                          ? task.dayDoctorNames?.length
+                            ? task.dayDoctorNames.join(", ")
+                            : task.dayDoctorName || ""
+                          : "";
                       return (
                         <div
                           key={task.id}
@@ -628,6 +652,11 @@ export default function CalendarPage() {
                             task.priority
                           )}`}
                           style={{ ...getTaskStyle(task), cursor: "pointer" }}
+                          title={
+                            confDoctorsLabel
+                              ? `${task.title} — ${confDoctorsLabel}`
+                              : task.title
+                          }
                           onClick={() => handleCardClick(task)}
                         >
                           <div className={styles.taskTopRow}>
@@ -679,6 +708,14 @@ export default function CalendarPage() {
                           <div className={styles.taskLocation}>
                             {task.location}
                           </div>
+                          {itemType === "conference" && confDoctorsLabel && (
+                            <div
+                              className={styles.taskLocation}
+                              style={{ fontSize: 10.5, marginTop: 2, opacity: 0.9 }}
+                            >
+                              {confDoctorsLabel}
+                            </div>
+                          )}
                         </div>
                       );
                     })}
@@ -774,6 +811,61 @@ export default function CalendarPage() {
               </div>
               {Boolean(viewingConference.notes) && (
                 <div><strong>Notes:</strong> {String(viewingConference.notes)}</div>
+              )}
+              {Array.isArray(viewingConference.days) && viewingConference.days.length > 0 && (
+                <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 4 }}>
+                  <strong>Daily Plan:</strong>
+                  {(viewingConference.days as Array<Record<string, unknown>>).map((day, idx) => {
+                    const dayDocs = extractConferenceDayDoctors(day);
+                    const chipNames =
+                      Array.isArray(day.doctor_names) && day.doctor_names.length > 0
+                        ? day.doctor_names.map((n) => String(n ?? "").trim()).filter(Boolean)
+                        : dayDocs.map((d) => d.doctorName).filter(Boolean);
+                    return (
+                      <div
+                        key={String(day.id ?? idx)}
+                        style={{
+                          padding: "10px 12px",
+                          borderRadius: 8,
+                          backgroundColor: "#f8fafc",
+                          border: "1px solid #e2e8f0",
+                          display: "flex",
+                          flexDirection: "column",
+                          gap: 6,
+                        }}
+                      >
+                        <div style={{ fontSize: 12, fontWeight: 700, color: "#0f172a" }}>
+                          Day {idx + 1} · {formatShortDate(day.day_date) || String(day.day_date ?? "")}
+                        </div>
+                        {chipNames.length > 0 && (
+                          <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                            {chipNames.map((docName, ci) => (
+                              <span
+                                key={`${idx}-doc-${ci}`}
+                                style={{
+                                  fontSize: 11.5,
+                                  fontWeight: 600,
+                                  padding: "3px 9px",
+                                  borderRadius: 9999,
+                                  backgroundColor: "#ecfdf5",
+                                  color: "#059669",
+                                  border: "1px solid #a7f3d0",
+                                }}
+                              >
+                                {docName}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                        {Boolean(day.notes) && (
+                          <div style={{ fontSize: 12.5, color: "#475569" }}>
+                            {String(day.notes)}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
               )}
             </div>
             <div className={styles.modalFooter}>
