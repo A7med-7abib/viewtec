@@ -76,10 +76,9 @@ export default function Navbar() {
           <Image
             src="/Logo.png"
             alt="Logo"
-            width={110}
-            height={36}
+            width={40}
+            height={32}
             priority
-            style={{ width: "auto", height: "auto", maxHeight: "32px" }}
           />
         </div>
         <button
@@ -103,9 +102,8 @@ export default function Navbar() {
             src="/Logo.png"
             alt="Logo"
             width={140}
-            height={144}
+            height={112}
             priority
-            style={{ width: "auto", height: "auto", maxWidth: "100%" }}
           />
           <button
             className={styles.mobileCloseBtn}

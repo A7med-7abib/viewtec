@@ -76,8 +76,8 @@ export default function LoginPage() {
               src="/Logo.png"
               alt="ViewTec Logo"
               width={140}
-              height={140}
-              style={{ width: "auto", height: "auto", maxHeight: 140 }}
+              height={112}
+              priority
             />
             <h1 className="h4 fw-bold mt-3 mb-1">ViewTec Company</h1>
            
