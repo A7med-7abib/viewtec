@@ -64,6 +64,26 @@ export const centersService = {
 
   staff: (centerId: string | number) =>
     createCrudService(`/api/v1/centers/${centerId}/staff`),
+  async syncStaff(
+    centerId: string | number,
+    staff: Array<Record<string, unknown>>
+  ): Promise<DataResponse<Record<string, unknown>>> {
+    const res = await apiClient.put<DataResponse<Record<string, unknown>>>(
+      `/api/v1/centers/${centerId}/staff`,
+      { staff }
+    );
+    return res.data;
+  },
+  async createDemo(
+    centerId: string | number,
+    payload: Record<string, unknown>
+  ): Promise<DataResponse<Record<string, unknown>>> {
+    const res = await apiClient.post<DataResponse<Record<string, unknown>>>(
+      `/api/v1/centers/${centerId}/demos`,
+      payload
+    );
+    return res.data;
+  },
   products: (centerId: string | number) =>
     createCrudService(`/api/v1/centers/${centerId}/products`),
   competitors: (centerId: string | number) =>

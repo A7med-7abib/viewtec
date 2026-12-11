@@ -42,6 +42,7 @@ import MapLocationPicker, {
 import { canEditModule } from "@/lib/permissions";
 
 interface DoctorAtCenter {
+  id?: number;
   name: string;
   initials: string;
   bg: string;
@@ -54,7 +55,6 @@ interface StaffMember {
   phone: string;
   countryCode: string;
   position: string;
-  department: string;
   email?: string;
 }
 
@@ -64,7 +64,6 @@ interface Center {
   type: string;
   address: string;
   governorate: string;
-  phone: string;
   mapLink: string;
   locationSource: string;
   doctorsCount: number;
@@ -75,11 +74,20 @@ interface Center {
   notes: string;
   doctors: DoctorAtCenter[];
   staff: StaffMember[];
+  canUpdate?: boolean;
+  canEditStaff?: boolean;
+  canRecordDemo?: boolean;
+}
+
+function getTodayIso(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
 export default function CentersPage() {
-  const { lookups, user } = useAuth();
+  const { lookups, user, refreshLookups } = useAuth();
   const canEditCenters = canEditModule(user, "centers");
+  const canEditDemos = canEditModule(user, "demos");
   const { consumePendingForSave, resumePendingForTargetType } = useVoice();
 
   const availableTypes = useMemo(() => {
@@ -97,14 +105,14 @@ export default function CentersPage() {
     [lookups?.enums?.center_staff_positions]
   );
 
-  const departmentOptions = useMemo(
-    () => extractEnumOptions(lookups?.enums?.center_staff_departments),
-    [lookups?.enums?.center_staff_departments]
+  const productRecords = useMemo(
+    () => (lookups?.products ?? []) as Array<Record<string, unknown>>,
+    [lookups?.products]
   );
 
   const productSuggestions = useMemo(
-    () => extractLookupNames(lookups?.products),
-    [lookups?.products]
+    () => extractLookupNames(productRecords),
+    [productRecords]
   );
 
   const [centers, setCenters] = useState<Center[]>([]);
@@ -174,7 +182,6 @@ export default function CentersPage() {
   const [formName, setFormName] = useState("");
   const [formType, setFormType] = useState("");
   const [formGov, setFormGov] = useState("");
-  const [formPhone, setFormPhone] = useState("");
   const [formAddress, setFormAddress] = useState("");
   const [formMapLink, setFormMapLink] = useState("");
   const [formPlaceId, setFormPlaceId] = useState<string | null>(null);
@@ -196,20 +203,61 @@ export default function CentersPage() {
   const [staffCountryCode, setStaffCountryCode] = useState("+20 (EG)");
   const [staffPhone, setStaffPhone] = useState("");
   const [staffPosition, setStaffPosition] = useState("");
-  const [staffDepartment, setStaffDepartment] = useState("");
   const [staffEmail, setStaffEmail] = useState("");
+
+  // Drawer Inline Staff Edit State
+  const [drawerStaffFormOpen, setDrawerStaffFormOpen] = useState(false);
+  const [editingDrawerStaffId, setEditingDrawerStaffId] = useState<string | null>(null);
+  const [drawerStaffName, setDrawerStaffName] = useState("");
+  const [drawerStaffCc, setDrawerStaffCc] = useState("+20 (EG)");
+  const [drawerStaffPhone, setDrawerStaffPhone] = useState("");
+  const [drawerStaffPosition, setDrawerStaffPosition] = useState("");
+  const [drawerStaffEmail, setDrawerStaffEmail] = useState("");
+
+  // Record Demo Modal State (from Center View Details Drawer)
+  const [recordDemoCenter, setRecordDemoCenter] = useState<Center | null>(null);
+  const [demoProductId, setDemoProductId] = useState("");
+  const [demoDoctorId, setDemoDoctorId] = useState("");
+  const [demoDate, setDemoDate] = useState(() => getTodayIso());
+  const [demoTime, setDemoTime] = useState("10:00");
+  const [demoPriority, setDemoPriority] = useState("medium");
+  const [demoLocation, setDemoLocation] = useState("");
+  const [demoNotes, setDemoNotes] = useState("");
+  const [demoProductError, setDemoProductError] = useState<string | null>(null);
+  const [centerBusyProductIds, setCenterBusyProductIds] = useState<number[]>([]);
+
+  const busyDemoProductIdSet = useMemo(() => {
+    const ids = new Set<number>(centerBusyProductIds);
+    const globalBusy = (lookups as Record<string, unknown> | null)?.busy_demo_product_ids;
+    if (Array.isArray(globalBusy)) {
+      globalBusy.forEach((id) => {
+        const n = Number(id);
+        if (!isNaN(n) && n > 0) ids.add(n);
+      });
+    }
+    productRecords.forEach((p) => {
+      if (p.has_active_demo === true && p.id != null) {
+        ids.add(Number(p.id));
+      }
+    });
+    return ids;
+  }, [centerBusyProductIds, lookups, productRecords]);
 
   // Open Drawer
   const handleOpenDrawer = (center: Center) => {
     setViewingCenter(center);
+    setDrawerStaffFormOpen(false);
+    setEditingDrawerStaffId(null);
   };
 
   // Close Drawer
   const handleCloseDrawer = () => {
     setViewingCenter(null);
+    setDrawerStaffFormOpen(false);
+    setEditingDrawerStaffId(null);
   };
 
-  // Auto-fill Step 1 fields from a resolved Google Maps place
+  // Auto-fill ONLY (name, address, governorate_id) + map coords from resolved place
   const handleMapResolved = (place: ResolvedPlace) => {
     setMapError(null);
     if (place.map_url) setFormMapLink(place.map_url);
@@ -218,13 +266,6 @@ export default function CentersPage() {
     setFormLng(typeof place.lng === "number" ? place.lng : null);
     if (place.name) setFormName(place.name);
     if (place.address) setFormAddress(place.address);
-    if (place.phone) setFormPhone(place.phone);
-    if (place.type) {
-      const typeOpt = extractEnumOptions(lookups?.enums?.center_types).find(
-        (o) => o.value === place.type
-      );
-      if (typeOpt) setFormType(typeOpt.label);
-    }
     if (place.governorate_id) {
       const govs = (lookups?.governorates ?? []) as Array<Record<string, unknown>>;
       const match = govs.find((g) => Number(g.id) === Number(place.governorate_id));
@@ -244,7 +285,6 @@ export default function CentersPage() {
     setFormName("");
     setFormType(availableTypes[0] ?? "");
     setFormGov(availableGovernorates[0] ?? "");
-    setFormPhone("");
     setFormAddress("");
     setFormMapLink("");
     setFormNotes("");
@@ -265,7 +305,6 @@ export default function CentersPage() {
     setFormName(center.name);
     setFormType(center.type);
     setFormGov(center.governorate);
-    setFormPhone(center.phone);
     setFormAddress(center.address);
     setFormMapLink(center.mapLink || "");
     setFormNotes(center.notes || "");
@@ -319,8 +358,7 @@ export default function CentersPage() {
       name: staffFullName.trim(),
       countryCode: staffCountryCode,
       phone: staffPhone.trim() || "100 000 0000",
-      position: staffPosition || "Consultant",
-      department: staffDepartment || "Ophthalmology",
+      position: staffPosition || positionOptions[0]?.label || "Owner",
       email: staffEmail.trim() || undefined,
     };
 
@@ -328,12 +366,172 @@ export default function CentersPage() {
     setStaffFullName("");
     setStaffPhone("");
     setStaffPosition("");
-    setStaffDepartment("");
     setStaffEmail("");
   };
 
   const handleRemoveStaff = (id: string) => {
     setStaffList(staffList.filter((s) => s.id !== id));
+  };
+
+  // Drawer Inline Staff Handlers
+  const syncCenterStaffState = (centerId: string, nextStaff: StaffMember[]) => {
+    setCenters((prev) =>
+      prev.map((c) => (c.id === centerId ? { ...c, staff: nextStaff } : c))
+    );
+    setViewingCenter((prev) =>
+      prev && prev.id === centerId ? { ...prev, staff: nextStaff } : prev
+    );
+  };
+
+  const handleOpenAddDrawerStaff = () => {
+    setEditingDrawerStaffId(null);
+    setDrawerStaffName("");
+    setDrawerStaffCc("+20 (EG)");
+    setDrawerStaffPhone("");
+    setDrawerStaffPosition(positionOptions[0]?.label || "");
+    setDrawerStaffEmail("");
+    setDrawerStaffFormOpen(true);
+  };
+
+  const handleOpenEditDrawerStaff = (member: StaffMember) => {
+    setEditingDrawerStaffId(member.id);
+    setDrawerStaffName(member.name);
+    setDrawerStaffCc(member.countryCode || "+20 (EG)");
+    setDrawerStaffPhone(member.phone);
+    setDrawerStaffPosition(member.position);
+    setDrawerStaffEmail(member.email || "");
+    setDrawerStaffFormOpen(true);
+  };
+
+  const handleSaveDrawerStaff = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!viewingCenter || !drawerStaffName.trim()) return;
+    const posOpt = positionOptions.find(
+      (p) =>
+        p.label.toLowerCase() === drawerStaffPosition.toLowerCase() ||
+        p.value === drawerStaffPosition
+    );
+    const payload = {
+      name: drawerStaffName.trim(),
+      phone_cc: drawerStaffCc.split(" ")[0] || "+20",
+      phone: drawerStaffPhone.trim(),
+      position: posOpt?.value ?? positionOptions[0]?.value ?? "owner",
+      ...(drawerStaffEmail.trim() ? { email: drawerStaffEmail.trim() } : {}),
+    };
+
+    try {
+      if (editingDrawerStaffId) {
+        const res = await centersService
+          .staff(viewingCenter.id)
+          .update(editingDrawerStaffId, payload);
+        const d = (res.data ?? {}) as Record<string, unknown>;
+        const updatedMember: StaffMember = {
+          id: String(d.id ?? editingDrawerStaffId),
+          name: String(d.name ?? drawerStaffName.trim()),
+          phone: String(d.phone ?? drawerStaffPhone.trim()),
+          countryCode: drawerStaffCc,
+          position: String(d.position_label ?? posOpt?.label ?? drawerStaffPosition),
+          email: d.email ? String(d.email) : drawerStaffEmail.trim() || undefined,
+        };
+        const nextStaff = viewingCenter.staff.map((m) =>
+          m.id === editingDrawerStaffId ? updatedMember : m
+        );
+        syncCenterStaffState(viewingCenter.id, nextStaff);
+        emitToast("success", "Staff member updated.");
+      } else {
+        const res = await centersService.staff(viewingCenter.id).create(payload);
+        const d = (res.data ?? {}) as Record<string, unknown>;
+        const newMember: StaffMember = {
+          id: String(d.id ?? "staff-" + Date.now()),
+          name: String(d.name ?? drawerStaffName.trim()),
+          phone: String(d.phone ?? drawerStaffPhone.trim()),
+          countryCode: drawerStaffCc,
+          position: String(d.position_label ?? posOpt?.label ?? drawerStaffPosition),
+          email: d.email ? String(d.email) : drawerStaffEmail.trim() || undefined,
+        };
+        syncCenterStaffState(viewingCenter.id, [...viewingCenter.staff, newMember]);
+        emitToast("success", "Staff member added.");
+      }
+      setDrawerStaffFormOpen(false);
+      setEditingDrawerStaffId(null);
+    } catch (err) {
+      emitToast(
+        "error",
+        err instanceof ApiRequestError ? err.message : "Failed to save staff member."
+      );
+    }
+  };
+
+  const handleDeleteDrawerStaff = async (memberId: string) => {
+    if (!viewingCenter) return;
+    if (!confirm("Remove this staff member?")) return;
+    try {
+      await centersService.staff(viewingCenter.id).remove(memberId);
+      const nextStaff = viewingCenter.staff.filter((m) => m.id !== memberId);
+      syncCenterStaffState(viewingCenter.id, nextStaff);
+      emitToast("success", "Staff member removed.");
+    } catch (err) {
+      emitToast(
+        "error",
+        err instanceof ApiRequestError ? err.message : "Failed to remove staff member."
+      );
+    }
+  };
+
+  // Record Demo Modal Handlers (from Center View Details Drawer)
+  const handleOpenRecordDemo = (center: Center) => {
+    setRecordDemoCenter(center);
+    setDemoProductId("");
+    setDemoDoctorId("");
+    setDemoDate(getTodayIso());
+    setDemoTime("10:00");
+    setDemoPriority("medium");
+    setDemoLocation(center.address || "");
+    setDemoNotes("");
+    setDemoProductError(null);
+    centersService
+      .summary(center.id)
+      .then((res) => {
+        const busy = (res.data as Record<string, unknown> | undefined)?.busy_demo_product_ids;
+        if (Array.isArray(busy)) {
+          setCenterBusyProductIds(
+            busy.map((id) => Number(id)).filter((n) => !isNaN(n) && n > 0)
+          );
+        }
+      })
+      .catch(() => {});
+  };
+
+  const handleSubmitCenterDemo = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!recordDemoCenter) return;
+    if (!demoProductId) {
+      setDemoProductError("Please select an available product.");
+      return;
+    }
+    setDemoProductError(null);
+    try {
+      await centersService.createDemo(recordDemoCenter.id, {
+        product_id: Number(demoProductId),
+        ...(demoDoctorId ? { doctor_id: Number(demoDoctorId) } : {}),
+        start_date: demoDate,
+        start_time: demoTime || null,
+        priority: demoPriority,
+        location: demoLocation.trim() || null,
+        notes: demoNotes.trim() || null,
+      });
+      emitToast("success", "Demo scheduled.");
+      setRecordDemoCenter(null);
+      void refreshLookups();
+    } catch (err) {
+      if (err instanceof ApiRequestError && err.status === 422 && err.errors?.product_id?.[0]) {
+        setDemoProductError(err.errors.product_id[0]);
+      }
+      emitToast(
+        "error",
+        err instanceof ApiRequestError ? err.message : "Failed to schedule demo."
+      );
+    }
   };
 
   // Step 4: Final Save (Add or Edit)
@@ -343,7 +541,12 @@ export default function CentersPage() {
       return;
     }
 
-    const mapUrl = formMapLink.trim() || null;
+    const mapUrl = formMapLink.trim();
+    if (!mapUrl) {
+      setMapError("Google Maps link is required.");
+      setCurrentStep(1);
+      return;
+    }
 
     const govId = resolveLookupId(
       lookups?.governorates as Array<Record<string, unknown>> | undefined,
@@ -400,21 +603,16 @@ export default function CentersPage() {
       product_name: brandOrName,
     }));
 
-    const defaultDept = departmentOptions[0]?.value ?? "administration";
-    const defaultPos = positionOptions[0]?.value ?? "other";
+    const defaultPos = positionOptions[0]?.value ?? "owner";
     const staffPayload = staffList.map((s) => {
       const posOpt = positionOptions.find(
         (p) => p.label.toLowerCase() === s.position.toLowerCase() || p.value === s.position
-      );
-      const deptOpt = departmentOptions.find(
-        (d) => d.label.toLowerCase() === s.department.toLowerCase() || d.value === s.department
       );
       return {
         name: s.name,
         phone_cc: s.countryCode.split(" ")[0] || "+20",
         phone: s.phone,
         position: posOpt?.value ?? defaultPos,
-        department: deptOpt?.value ?? defaultDept,
         ...(s.email ? { email: s.email } : {}),
       };
     });
@@ -423,7 +621,6 @@ export default function CentersPage() {
       name: formName.trim(),
       type: mapCenterTypeToApi(formType),
       governorate_id: govId,
-      phone: formPhone.trim() || null,
       address: formAddress.trim() || null,
       map_url: mapUrl,
       ...(formPlaceId ? { google_place_id: formPlaceId } : {}),
@@ -456,9 +653,8 @@ export default function CentersPage() {
                 name: formName,
                 type: formType,
                 governorate: formGov,
-                phone: formPhone,
                 address: formAddress,
-                mapLink: mapUrl ?? "",
+                mapLink: mapUrl,
                 notes: initialDisplayNotes,
                 products: ourProducts,
                 devicesCount: ourProducts.length,
@@ -488,9 +684,8 @@ export default function CentersPage() {
               name: formName,
               type: formType,
               governorate: formGov,
-              phone: formPhone,
               address: formAddress,
-              mapLink: mapUrl ?? "",
+              mapLink: mapUrl,
               locationSource: "Manual entry",
               doctorsCount: staffList.length,
               devicesCount: ourProducts.length,
@@ -858,9 +1053,96 @@ export default function CentersPage() {
 
               {/* STAFF & TEAM MEMBERS */}
               <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-                <span className={styles.drawerSectionHeading}>
-                  STAFF & TEAM MEMBERS
-                </span>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                  <span className={styles.drawerSectionHeading}>
+                    STAFF & TEAM MEMBERS
+                  </span>
+                  {(viewingCenter.canEditStaff || canEditCenters) && (
+                    <button
+                      type="button"
+                      className={styles.reviewEditBtn}
+                      onClick={handleOpenAddDrawerStaff}
+                    >
+                      <FontAwesomeIcon icon={faPlus} style={{ marginRight: 4 }} />
+                      Add Staff
+                    </button>
+                  )}
+                </div>
+
+                {drawerStaffFormOpen && (
+                  <form
+                    onSubmit={handleSaveDrawerStaff}
+                    style={{
+                      padding: 12,
+                      borderRadius: 10,
+                      border: "1px solid #e2e8f0",
+                      backgroundColor: "#f8fafc",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: 10,
+                    }}
+                  >
+                    <input
+                      type="text"
+                      required
+                      placeholder="Full name *"
+                      className={styles.input}
+                      value={drawerStaffName}
+                      onChange={(e) => setDrawerStaffName(e.target.value)}
+                    />
+                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                      <input
+                        type="text"
+                        required
+                        placeholder="Phone (e.g. 1001112233) *"
+                        className={styles.input}
+                        value={drawerStaffPhone}
+                        onChange={(e) => setDrawerStaffPhone(e.target.value)}
+                      />
+                      <select
+                        required
+                        className={styles.input}
+                        value={drawerStaffPosition}
+                        onChange={(e) => setDrawerStaffPosition(e.target.value)}
+                      >
+                        <option value="">Select position...</option>
+                        {positionOptions.map((pos) => (
+                          <option key={pos.value} value={pos.label}>
+                            {pos.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <input
+                      type="email"
+                      placeholder="Email (optional)"
+                      className={styles.input}
+                      value={drawerStaffEmail}
+                      onChange={(e) => setDrawerStaffEmail(e.target.value)}
+                    />
+                    <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+                      <button
+                        type="button"
+                        className={styles.cancelBtn}
+                        style={{ padding: "6px 12px", fontSize: 12 }}
+                        onClick={() => {
+                          setDrawerStaffFormOpen(false);
+                          setEditingDrawerStaffId(null);
+                        }}
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="submit"
+                        className={styles.saveChangesBtn}
+                        style={{ padding: "6px 14px", fontSize: 12 }}
+                      >
+                        {editingDrawerStaffId ? "Update" : "Save"}
+                      </button>
+                    </div>
+                  </form>
+                )}
+
                 {viewingCenter.staff.length === 0 ? (
                   <div className={styles.drawerEmptyBox}>
                     No staff recorded yet
@@ -874,9 +1156,31 @@ export default function CentersPage() {
                             {member.name}
                           </span>
                           <span className={styles.staffRowMeta}>
-                            {member.position} · {member.department}
+                            {member.position}
+                            {member.phone ? ` · ${member.countryCode} ${member.phone}` : ""}
                           </span>
                         </div>
+                        {(viewingCenter.canEditStaff || canEditCenters) && (
+                          <div style={{ display: "flex", gap: 6 }}>
+                            <button
+                              type="button"
+                              className={styles.cardActionBtn}
+                              title="Edit staff member"
+                              onClick={() => handleOpenEditDrawerStaff(member)}
+                            >
+                              <FontAwesomeIcon icon={faPen} />
+                            </button>
+                            <button
+                              type="button"
+                              className={styles.cardActionBtn}
+                              style={{ color: "#ef4444" }}
+                              title="Delete staff member"
+                              onClick={() => void handleDeleteDrawerStaff(member.id)}
+                            >
+                              <FontAwesomeIcon icon={faTrashCan} />
+                            </button>
+                          </div>
+                        )}
                       </div>
                     ))}
                   </div>
@@ -920,33 +1224,33 @@ export default function CentersPage() {
             </div>
 
             {/* Drawer Fixed Footer */}
-            {canEditCenters && (
+            {(canEditCenters || viewingCenter.canRecordDemo) && (
               <div className={styles.drawerFooter}>
-                <button
-                  type="button"
-                  className={styles.drawerEditBtn}
-                  onClick={() => {
-                    const centerToEdit = viewingCenter;
-                    handleCloseDrawer();
-                    handleOpenEditModal(centerToEdit);
-                  }}
-                >
-                  <FontAwesomeIcon icon={faPen} />
-                  <span>Edit center</span>
-                </button>
+                {canEditCenters && (
+                  <button
+                    type="button"
+                    className={styles.drawerEditBtn}
+                    onClick={() => {
+                      const centerToEdit = viewingCenter;
+                      handleCloseDrawer();
+                      handleOpenEditModal(centerToEdit);
+                    }}
+                  >
+                    <FontAwesomeIcon icon={faPen} />
+                    <span>Edit center</span>
+                  </button>
+                )}
 
-                <button
-                  type="button"
-                  className={styles.drawerDemoBtn}
-                  onClick={() => {
-                    alert(
-                      `Record demo started for ${viewingCenter.name}`
-                    );
-                  }}
-                >
-                  <FontAwesomeIcon icon={faTv} />
-                  <span>Record demo</span>
-                </button>
+                {viewingCenter.canRecordDemo !== false && canEditDemos && (
+                  <button
+                    type="button"
+                    className={styles.drawerDemoBtn}
+                    onClick={() => handleOpenRecordDemo(viewingCenter)}
+                  >
+                    <FontAwesomeIcon icon={faTv} />
+                    <span>Record demo</span>
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -1091,7 +1395,7 @@ export default function CentersPage() {
                   {/* Map location (primary input - auto-fills the rest) */}
                   <div className={styles.formField} style={{ gridColumn: "1 / -1" }}>
                     <label className={styles.formLabel}>
-                      Location (Google Maps)
+                      Location (Google Maps) <span className={styles.requiredStar}>*</span>
                     </label>
                     <MapLocationPicker
                       value={formMapLink}
@@ -1155,18 +1459,6 @@ export default function CentersPage() {
                         </option>
                       ))}
                     </select>
-                  </div>
-
-                  {/* Main Phone */}
-                  <div className={styles.formField}>
-                    <label className={styles.formLabel}>Main phone</label>
-                    <input
-                      type="text"
-                      placeholder="+20 22 417 5560"
-                      className={styles.input}
-                      value={formPhone}
-                      onChange={(e) => setFormPhone(e.target.value)}
-                    />
                   </div>
 
                   {/* Address */}
@@ -1382,29 +1674,7 @@ export default function CentersPage() {
                           ))}
                         </select>
                       </div>
-
-                      {/* Department */}
-                      {departmentOptions.length > 0 && (
-                        <div className={styles.formField}>
-                          <label className={styles.formLabel}>Department</label>
-                          <select
-                            className={styles.input}
-                            value={staffDepartment}
-                            onChange={(e) => setStaffDepartment(e.target.value)}
-                          >
-                            <option value="">Select department...</option>
-                            {departmentOptions.map((dept) => (
-                              <option key={dept.value} value={dept.label}>
-                                {dept.label}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                      )}
-                      
                     </div>
-
-                  
 
                     <button type="submit" className={styles.addStaffBtn}>
                       <FontAwesomeIcon icon={faPlus} />
@@ -1434,7 +1704,7 @@ export default function CentersPage() {
                               {member.name}
                             </span>
                             <span className={styles.staffRowMeta}>
-                              {member.position} · {member.department} ·{" "}
+                              {member.position} ·{" "}
                               {member.countryCode} {member.phone}
                               {member.email ? ` · ${member.email}` : ""}
                             </span>
@@ -1491,11 +1761,6 @@ export default function CentersPage() {
 
                     <span className={styles.reviewLabel}>Governorate</span>
                     <span className={styles.reviewValue}>{formGov}</span>
-
-                    <span className={styles.reviewLabel}>Main phone</span>
-                    <span className={styles.reviewValue}>
-                      {formPhone || "—"}
-                    </span>
 
                     <span className={styles.reviewLabel}>Address</span>
                     <span className={styles.reviewValue}>
@@ -1610,7 +1875,7 @@ export default function CentersPage() {
                               {member.name}
                             </span>
                             <span className={styles.staffRowMeta}>
-                              {member.position} · {member.department} ·{" "}
+                              {member.position} ·{" "}
                               {member.countryCode} {member.phone}
                             </span>
                           </div>
@@ -1667,9 +1932,15 @@ export default function CentersPage() {
                     type="button"
                     className={styles.continueBtn}
                     onClick={() => {
-                      if (!formName.trim() && currentStep === 1) {
-                        alert("Please enter the center name");
-                        return;
+                      if (currentStep === 1) {
+                        if (!formMapLink.trim()) {
+                          setMapError("Google Maps link is required.");
+                          return;
+                        }
+                        if (!formName.trim()) {
+                          alert("Please enter the center name");
+                          return;
+                        }
                       }
                       setCurrentStep((prev) => prev + 1);
                     }}
@@ -1692,6 +1963,184 @@ export default function CentersPage() {
                 )}
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================= RECORD DEMO MODAL (From Center Details) ================= */}
+      {recordDemoCenter && (
+        <div
+          className={styles.modalOverlay}
+          onClick={() => setRecordDemoCenter(null)}
+        >
+          <div
+            className={styles.modalContent}
+            style={{ maxWidth: 540 }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className={styles.modalHeader}>
+              <div>
+                <h2 className={styles.modalTitle}>Record Demo</h2>
+                <p className={styles.modalSubtitle}>
+                  Schedule a live product demonstration for{" "}
+                  <strong>{recordDemoCenter.name}</strong>.
+                </p>
+              </div>
+              <button
+                type="button"
+                className={styles.closeBtn}
+                onClick={() => setRecordDemoCenter(null)}
+              >
+                <FontAwesomeIcon icon={faXmark} />
+              </button>
+            </div>
+
+            <form
+              onSubmit={handleSubmitCenterDemo}
+              style={{ display: "flex", flexDirection: "column", gap: 14 }}
+            >
+              <div className={styles.formField}>
+                <label className={styles.formLabel}>Center</label>
+                <input
+                  type="text"
+                  readOnly
+                  className={styles.input}
+                  style={{ backgroundColor: "#f8fafc", color: "#475569" }}
+                  value={recordDemoCenter.name}
+                />
+              </div>
+
+              <div className={styles.formField}>
+                <label className={styles.formLabel}>
+                  Product <span className={styles.requiredStar}>*</span>
+                </label>
+                <select
+                  required
+                  className={styles.input}
+                  value={demoProductId}
+                  onChange={(e) => {
+                    setDemoProductId(e.target.value);
+                    setDemoProductError(null);
+                  }}
+                >
+                  <option value="">Select product...</option>
+                  {productRecords.map((prod) => {
+                    const pid = Number(prod.id ?? 0);
+                    const pName = String(prod.name ?? "");
+                    const isBusy = pid > 0 && busyDemoProductIdSet.has(pid);
+                    return (
+                      <option
+                        key={pid || pName}
+                        value={String(pid)}
+                        disabled={isBusy}
+                      >
+                        {isBusy
+                          ? `${pName} — Currently scheduled in active demo`
+                          : pName}
+                      </option>
+                    );
+                  })}
+                </select>
+                {demoProductError && (
+                  <span style={{ fontSize: 12, color: "#e11d48" }}>
+                    {demoProductError}
+                  </span>
+                )}
+              </div>
+
+              {recordDemoCenter.doctors.length > 0 && (
+                <div className={styles.formField}>
+                  <label className={styles.formLabel}>Doctor (optional)</label>
+                  <select
+                    className={styles.input}
+                    value={demoDoctorId}
+                    onChange={(e) => setDemoDoctorId(e.target.value)}
+                  >
+                    <option value="">Any doctor at center</option>
+                    {recordDemoCenter.doctors
+                      .filter((d) => d.id != null)
+                      .map((doc) => (
+                        <option key={doc.id} value={String(doc.id)}>
+                          {doc.name}
+                        </option>
+                      ))}
+                  </select>
+                </div>
+              )}
+
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+                <div className={styles.formField}>
+                  <label className={styles.formLabel}>
+                    Demo date <span className={styles.requiredStar}>*</span>
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    className={styles.input}
+                    value={demoDate}
+                    onChange={(e) => setDemoDate(e.target.value)}
+                  />
+                </div>
+                <div className={styles.formField}>
+                  <label className={styles.formLabel}>Time</label>
+                  <input
+                    type="time"
+                    className={styles.input}
+                    value={demoTime}
+                    onChange={(e) => setDemoTime(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+                <div className={styles.formField}>
+                  <label className={styles.formLabel}>Priority</label>
+                  <select
+                    className={styles.input}
+                    value={demoPriority}
+                    onChange={(e) => setDemoPriority(e.target.value)}
+                  >
+                    <option value="low">Low</option>
+                    <option value="medium">Medium</option>
+                    <option value="high">High</option>
+                    <option value="urgent">Urgent</option>
+                  </select>
+                </div>
+                <div className={styles.formField}>
+                  <label className={styles.formLabel}>Location</label>
+                  <input
+                    type="text"
+                    className={styles.input}
+                    value={demoLocation}
+                    onChange={(e) => setDemoLocation(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              <div className={styles.formField}>
+                <label className={styles.formLabel}>Notes</label>
+                <textarea
+                  className={styles.textarea}
+                  placeholder="Demo goals, requirements..."
+                  value={demoNotes}
+                  onChange={(e) => setDemoNotes(e.target.value)}
+                />
+              </div>
+
+              <div className={styles.modalFooter}>
+                <button
+                  type="button"
+                  className={styles.cancelBtn}
+                  onClick={() => setRecordDemoCenter(null)}
+                >
+                  Cancel
+                </button>
+                <button type="submit" className={styles.saveChangesBtn}>
+                  <FontAwesomeIcon icon={faCheck} />
+                  <span>Schedule Demo</span>
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

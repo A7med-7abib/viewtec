@@ -20,7 +20,7 @@ import {
   salesService,
 } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
-import { canEditModule, canMarkInstallmentsPaid } from "@/lib/permissions";
+import { canEditModule } from "@/lib/permissions";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faMagnifyingGlass,
@@ -49,6 +49,8 @@ export interface InstallmentScheduleItem {
   amount: number;
   status: "Due" | "Paid";
   canMarkPaid?: boolean;
+  paidAt?: string | null;
+  paidIn?: string | null;
 }
 
 export interface SaleDeal {
@@ -143,7 +145,7 @@ function generateSchedule(
 export default function SalesPage() {
   const { lookups, user } = useAuth();
   const canEditSales = canEditModule(user, "sales");
-  const userCanMarkPaid = canMarkInstallmentsPaid(user);
+  const isAdminUser = user?.role === "admin";
   const [deals, setDeals] = useState<SaleDeal[]>([]);
   const [centerRecords, setCenterRecords] = useState<Array<Record<string, unknown>>>([]);
   const [doctorRecords, setDoctorRecords] = useState<Array<Record<string, unknown>>>([]);
@@ -530,6 +532,12 @@ export default function SalesPage() {
             amount: Number(obj.amount ?? 0),
             status: st === "paid" ? "Paid" : "Due",
             canMarkPaid: obj.can_mark_paid === true,
+            paidAt: obj.paid_at ? String(obj.paid_at) : null,
+            paidIn: obj.paid_in
+              ? formatShortDate(obj.paid_in)
+              : obj.paid_at
+                ? formatShortDate(obj.paid_at)
+                : null,
           };
         });
         setViewingInstallmentsDeal((prev) =>
@@ -567,7 +575,6 @@ export default function SalesPage() {
     try {
       const res = await salesService.markInstallmentPaid(dealId, installmentId, {
         channel: mapPaymentChannelToApi(instObj?.channel ?? dealObj?.channel),
-        paid_at: getTodayIso(),
       });
       const saleRaw = res.data?.sale;
       if (saleRaw) {
@@ -1385,38 +1392,24 @@ export default function SalesPage() {
                             </div>
                           </div>
                           <div className={styles.scheduleItemRight}>
-                            <select
-                              className={styles.scheduleChannelSelect}
-                              value={inst.channel}
-                              onChange={(e) => {
-                                const ch = e.target.value as PaymentChannel;
-                                setFormInstallmentsList((prev) =>
-                                  prev.map((it) => (it.id === inst.id ? { ...it, channel: ch } : it))
-                                );
+                            <span
+                              style={{
+                                fontSize: 12,
+                                color: "#64748b",
+                                padding: "4px 10px",
+                                borderRadius: 6,
+                                backgroundColor: "#f8fafc",
+                                border: "1px solid #e2e8f0",
                               }}
                             >
-                              <option value="Bank Transfer">Bank Transfer</option>
-                              <option value="Cash">Cash</option>
-                              <option value="Cheque">Cheque</option>
-                              <option value="Vodafone Cash">Vodafone Cash</option>
-                              <option value="InstaPay">InstaPay</option>
-                            </select>
+                              {inst.channel}
+                            </span>
                             <span className={styles.scheduleAmount}>EGP {inst.amount.toLocaleString()}</span>
-                            <button
-                              type="button"
+                            <span
                               className={`${styles.scheduleStatusBadge} ${inst.status === "Paid" ? styles.scheduleStatusPaid : ""}`}
-                              style={{ cursor: "pointer", border: "none" }}
-                              onClick={() => {
-                                setFormInstallmentsList((prev) =>
-                                  prev.map((it) =>
-                                    it.id === inst.id ? { ...it, status: it.status === "Paid" ? "Due" : "Paid" } : it
-                                  )
-                                );
-                              }}
-                              title="Click to toggle Paid/Due"
                             >
                               {inst.status === "Paid" ? "✓ Paid" : "Due"}
-                            </button>
+                            </span>
                           </div>
                         </div>
                       ))}
@@ -1603,7 +1596,12 @@ export default function SalesPage() {
                   const isFinal = inst.number === viewingInstallmentsDeal.installments!.length;
                   const title = isDown ? "Down payment" : isFinal ? "Final installment" : `Installment #${inst.number}`;
                   const isPaid = inst.status === "Paid";
-                  const sub = isPaid ? `Paid ${inst.dueDate} · ${inst.channel}` : `Due ${inst.dueDate}`;
+                  const paidInDate = isAdminUser ? inst.paidIn || (inst.paidAt ? formatShortDate(inst.paidAt) : null) : null;
+                  const sub = isPaid
+                    ? paidInDate
+                      ? `Paid in ${paidInDate} · Due ${inst.dueDate}`
+                      : `Due ${inst.dueDate}`
+                    : `Due ${inst.dueDate}`;
 
                   return (
                     <div key={inst.id} className={styles.planItemCard}>
@@ -1618,7 +1616,7 @@ export default function SalesPage() {
                       <div className={styles.planItemRight}>
                         <span className={styles.planItemAmount}>EGP {inst.amount.toLocaleString()}</span>
                         {isPaid ? (
-                          <span className={styles.planStatusPaid}>Paid</span>
+                          <span className={styles.planStatusPaid}>✓ Paid</span>
                         ) : (
                           <>
                             <span className={styles.planStatusPending}>Pending</span>
@@ -1682,7 +1680,7 @@ export default function SalesPage() {
               >
                 Close
               </button>
-              {(userCanMarkPaid || viewingInstallmentsDeal.canMarkPaid === true) && (
+              {viewingInstallmentsDeal.canMarkPaid === true && (
                 <button
                   className={styles.planRecordBtn}
                   onClick={handleQuickRecordPayment}

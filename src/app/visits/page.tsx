@@ -42,7 +42,9 @@ interface VisitItem {
   rawDate?: string;
   monthYear: string;
   center: string;
+  productId?: number | null;
   device: string;
+  deviceLabel?: string;
   visitType:
     | "First Time"
     | "Check Device"
@@ -183,7 +185,7 @@ export default function VisitsPage() {
   const handleOpenAddModal = () => {
     setEditingVisitId(null);
     setFormCenter(centerList[0] ?? "");
-    setFormDevice(deviceList[0] ?? "");
+    setFormDevice("");
     setFormEngineerName(user?.name || engineerList[0]?.name || "");
     setFormDate(getTodayIso());
     setFormType(visitTypeOptions[0]?.value ?? "first_time");
@@ -197,7 +199,11 @@ export default function VisitsPage() {
     setFormCenter(
       centerList.find((c) => c.includes(visit.center)) || visit.center
     );
-    setFormDevice(visit.device);
+    setFormDevice(
+      visit.productId === null || !visit.device || visit.device === "None" || visit.device === "بدون جهاز"
+        ? ""
+        : visit.device
+    );
     const eng = engineerList.find((e) => e.raw === visit.engineer.name);
     setFormEngineerName(eng ? eng.name : visit.engineer.name || engineerList[0]?.name || "");
     setFormDate(visit.rawDate || getTodayIso());
@@ -249,11 +255,13 @@ export default function VisitsPage() {
 
     const cleanCenterName = formCenter.split(" — ")[0].split(" (")[0].trim();
     const centerId = resolveLookupId(centerRecords, cleanCenterName, 1);
-    const productId = resolveLookupId(
-      lookups?.products as Array<Record<string, unknown>> | undefined,
-      formDevice,
-      1
-    );
+    const productId = formDevice.trim()
+      ? resolveLookupId(
+          lookups?.products as Array<Record<string, unknown>> | undefined,
+          formDevice,
+          0
+        )
+      : null;
 
     const existingNotes = formNotes.trim();
     let savedId = editingVisitId || "";
@@ -308,7 +316,7 @@ export default function VisitsPage() {
 
     const basePayload = {
       center_id: centerId,
-      product_id: productId || null,
+      product_id: productId && productId > 0 ? productId : null,
       visit_date: formDate,
       type: resolvedTypeApi,
       notes: existingNotes || null,
@@ -317,6 +325,8 @@ export default function VisitsPage() {
         ? { voice_transcription_id: transcriptionId, voice_transcription_field: "notes" }
         : {}),
     };
+
+    const resolvedDeviceLabel = formDevice.trim() || "None";
 
     const initialDisplayNotes =
       existingNotes || (hasPendingVoice ? "Transcribing voice note..." : "");
@@ -334,7 +344,9 @@ export default function VisitsPage() {
               ? mapped ?? {
                   ...v,
                   center: formCenter,
-                  device: formDevice,
+                  productId: productId && productId > 0 ? productId : null,
+                  device: resolvedDeviceLabel,
+                  deviceLabel: resolvedDeviceLabel,
                   date: formatDateStr(formDate),
                   rawDate: formDate,
                   monthYear: formatMonthYear(formDate),
@@ -364,7 +376,9 @@ export default function VisitsPage() {
               rawDate: formDate,
               monthYear: formatMonthYear(formDate),
               center: formCenter,
-              device: formDevice,
+              productId: productId && productId > 0 ? productId : null,
+              device: resolvedDeviceLabel,
+              deviceLabel: resolvedDeviceLabel,
               visitType: resolvedTypeDisplay,
               visitTypeValue: resolvedTypeApi,
               visitTypeLabel: resolvedTypeLabel,
@@ -699,16 +713,15 @@ export default function VisitsPage() {
                   </select>
                 </div>
 
-                {/* Device * */}
+                {/* Device */}
                 <div className={styles.formField}>
-                  <label className={styles.formLabel}>
-                    Device <span className={styles.requiredStar}>*</span>
-                  </label>
+                  <label className={styles.formLabel}>Device</label>
                   <select
                     className={styles.input}
                     value={formDevice}
                     onChange={(e) => setFormDevice(e.target.value)}
                   >
+                    <option value="">None</option>
                     {deviceList.map((d) => (
                       <option key={d} value={d}>
                         {d}

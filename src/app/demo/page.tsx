@@ -64,12 +64,15 @@ function getTodayIso(): string {
 }
 
 export default function DemoPage() {
-  const { lookups, user } = useAuth();
+  const { lookups, user, refreshLookups } = useAuth();
   const canEditDemos = canEditModule(user, "demos");
   const { consumePendingForSave, resumePendingForTargetType } = useVoice();
   const [demos, setDemos] = useState<DemoItem[]>([]);
   const [centerRecords, setCenterRecords] = useState<Array<Record<string, unknown>>>([]);
   const [doctorRecords, setDoctorRecords] = useState<Array<Record<string, unknown>>>([]);
+  const [listBusyProductIds, setListBusyProductIds] = useState<number[]>([]);
+  const [editingDemoProductId, setEditingDemoProductId] = useState<number | null>(null);
+  const [demoProductError, setDemoProductError] = useState<string | null>(null);
 
   const centerOptions = useMemo(
     () => extractLookupNames(centerRecords),
@@ -83,10 +86,26 @@ export default function DemoPage() {
     () => extractLookupNames(lookups?.engineers),
     [lookups?.engineers]
   );
-  const productOptions = useMemo(
-    () => extractLookupNames(lookups?.products),
+  const productRecords = useMemo(
+    () => (lookups?.products ?? []) as Array<Record<string, unknown>>,
     [lookups?.products]
   );
+  const busyProductIdSet = useMemo(() => {
+    const ids = new Set<number>(listBusyProductIds);
+    const globalBusy = (lookups as Record<string, unknown> | null)?.busy_demo_product_ids;
+    if (Array.isArray(globalBusy)) {
+      globalBusy.forEach((id) => {
+        const n = Number(id);
+        if (!isNaN(n) && n > 0) ids.add(n);
+      });
+    }
+    productRecords.forEach((p) => {
+      if (p.has_active_demo === true && p.id != null) {
+        ids.add(Number(p.id));
+      }
+    });
+    return ids;
+  }, [listBusyProductIds, lookups, productRecords]);
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedStatus, setSelectedStatus] = useState("all");
   const [selectedEngineer, setSelectedEngineer] = useState("all");
@@ -102,6 +121,14 @@ export default function DemoPage() {
         if (!active) return;
         const rows = Array.isArray(res.data) ? res.data : [];
         setDemos(rows.map((d) => mapDemoFromApi(d as Record<string, unknown>)));
+        const resObj = res as unknown as Record<string, unknown>;
+        const metaObj = (res.meta ?? {}) as Record<string, unknown>;
+        const busyRaw = resObj.busy_product_ids ?? metaObj.busy_product_ids;
+        if (Array.isArray(busyRaw)) {
+          setListBusyProductIds(
+            busyRaw.map((id) => Number(id)).filter((n) => !isNaN(n) && n > 0)
+          );
+        }
         if (Array.isArray(centersRes.data)) {
           setCenterRecords(centersRes.data as Array<Record<string, unknown>>);
         }
@@ -167,10 +194,16 @@ export default function DemoPage() {
   const handleOpenAddModal = () => {
     const todayIso = getTodayIso();
     setEditingDemoId(null);
+    setEditingDemoProductId(null);
+    setDemoProductError(null);
     setFormCenter(centerOptions[0] ?? "");
     setFormDoctor(doctorOptions[0] ?? "— None —");
     setFormEngineer(user?.name || engineerOptions[0] || "");
-    setFormProduct(productOptions[0] ?? "");
+    const firstAvailable = productRecords.find((p) => {
+      const pid = Number(p.id ?? 0);
+      return pid > 0 && !busyProductIdSet.has(pid);
+    });
+    setFormProduct(firstAvailable ? String(firstAvailable.name ?? "") : "");
     setFormStartDate(todayIso);
     setFormEndDate(todayIso);
     setFormTime("10:30");
@@ -182,6 +215,9 @@ export default function DemoPage() {
   const handleOpenEditModal = (demo: DemoItem) => {
     const todayIso = getTodayIso();
     setEditingDemoId(demo.id);
+    const matchedProdId = resolveLookupId(productRecords, demo.product, 0);
+    setEditingDemoProductId(matchedProdId > 0 ? matchedProdId : null);
+    setDemoProductError(null);
     setFormCenter(demo.center);
     setFormDoctor(demo.doctor || "— None —");
     setFormEngineer(demo.engineer);
@@ -199,6 +235,7 @@ export default function DemoPage() {
       try {
         await demosService.remove(id);
         setDemos(demos.filter((d) => d.id !== id));
+        void refreshLookups();
         emitToast("success", "Demo removed.");
       } catch (err) {
         emitToast(
@@ -344,9 +381,13 @@ export default function DemoPage() {
         emitToast("success", "Demo scheduled.");
       }
       setIsModalOpen(false);
+      void refreshLookups();
     } catch (err) {
       savedId = "";
       rejectTarget();
+      if (err instanceof ApiRequestError && err.status === 422 && err.errors?.product_id?.[0]) {
+        setDemoProductError(err.errors.product_id[0]);
+      }
       emitToast(
         "error",
         err instanceof ApiRequestError ? err.message : "Failed to save demo."
@@ -691,16 +732,36 @@ export default function DemoPage() {
                     Product <span className={styles.requiredStar}>*</span>
                   </label>
                   <select
+                    required
                     className={styles.input}
                     value={formProduct}
-                    onChange={(e) => setFormProduct(e.target.value)}
+                    onChange={(e) => {
+                      setFormProduct(e.target.value);
+                      setDemoProductError(null);
+                    }}
                   >
-                    {productOptions.map((p) => (
-                      <option key={p} value={p}>
-                        {p}
-                      </option>
-                    ))}
+                    <option value="">Select product...</option>
+                    {productRecords.map((prod) => {
+                      const pid = Number(prod.id ?? 0);
+                      const pName = String(prod.name ?? "");
+                      const isBusy =
+                        pid > 0 &&
+                        busyProductIdSet.has(pid) &&
+                        pid !== editingDemoProductId;
+                      return (
+                        <option key={pid || pName} value={pName} disabled={isBusy}>
+                          {isBusy
+                            ? `${pName} — Currently scheduled in active demo`
+                            : pName}
+                        </option>
+                      );
+                    })}
                   </select>
+                  {demoProductError && (
+                    <span style={{ fontSize: 12, color: "#e11d48", marginTop: 4 }}>
+                      {demoProductError}
+                    </span>
+                  )}
                 </div>
 
                 {/* Start Date * */}

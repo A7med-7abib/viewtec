@@ -222,7 +222,7 @@ export default function SalesFunnelPage({
   initialStage = "lead",
 }: SalesFunnelPageProps) {
   const router = useRouter();
-  const { lookups, user } = useAuth();
+  const { lookups, user, refreshLookups } = useAuth();
   const canEditFunnel = canEditModule(user, "funnel");
   const { consumePendingForSave, resumePendingForTargetType } = useVoice();
   const [leads, setLeads] = useState<LeadItem[]>([]);
@@ -1003,12 +1003,17 @@ export default function SalesFunnelPage({
 
       setSchedulingDemoOpp(null);
       await refreshFunnelData(["interest", "consideration"]);
+      void refreshLookups();
       emitToast("success", "Demo scheduled.");
     } catch (err) {
       rejectTarget();
+      const prodErr =
+        err instanceof ApiRequestError && err.status === 422
+          ? err.errors?.product_id?.[0]
+          : undefined;
       emitToast(
         "error",
-        err instanceof ApiRequestError ? err.message : "Failed to schedule demo."
+        prodErr || (err instanceof ApiRequestError ? err.message : "Failed to schedule demo.")
       );
     }
   };
@@ -3632,6 +3637,41 @@ export default function SalesFunnelPage({
               onSubmit={handleConfirmScheduleDemo}
               style={{ display: "flex", flexDirection: "column", gap: 14 }}
             >
+              {(() => {
+                const matchedProd = (
+                  (lookups?.products ?? []) as Array<Record<string, unknown>>
+                ).find(
+                  (p) =>
+                    String(p.name ?? "").toLowerCase() ===
+                    schedulingDemoOpp.product.toLowerCase()
+                );
+                const prodId = Number(matchedProd?.id ?? 0);
+                const globalBusy = (
+                  (lookups as Record<string, unknown> | null)
+                    ?.busy_demo_product_ids ?? []
+                ) as unknown[];
+                const isBusy =
+                  matchedProd?.has_active_demo === true ||
+                  (prodId > 0 &&
+                    Array.isArray(globalBusy) &&
+                    globalBusy.some((id) => Number(id) === prodId));
+                if (!isBusy) return null;
+                return (
+                  <div
+                    style={{
+                      padding: "8px 12px",
+                      borderRadius: 8,
+                      backgroundColor: "#fffbeb",
+                      border: "1px solid #fde68a",
+                      color: "#92400e",
+                      fontSize: 12.5,
+                    }}
+                  >
+                    <strong>{schedulingDemoOpp.product}</strong> is currently
+                    scheduled in an active demo.
+                  </div>
+                );
+              })()}
               {/* Row 1: Start date & Start time */}
               <div className={styles.formRow}>
                 <div className={styles.formField}>

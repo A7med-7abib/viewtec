@@ -184,6 +184,7 @@ export default function DoctorsPage() {
   const [formName, setFormName] = useState("");
   const [formSpec, setFormSpec] = useState("");
   const [formPhone, setFormPhone] = useState("");
+  const [phoneError, setPhoneError] = useState<string | null>(null);
   const [formWorkplaces, setFormWorkplaces] = useState<WorkplaceEntry[]>([
     { name: "", days: [] },
   ]);
@@ -248,6 +249,7 @@ export default function DoctorsPage() {
     setFormName("");
     setFormSpec(availableSpecializations[0] ?? "");
     setFormPhone("");
+    setPhoneError(null);
     setFormWorkplaces([{ name: "", days: [] }]);
     setFormNotes("");
     setIsModalOpen(true);
@@ -258,6 +260,7 @@ export default function DoctorsPage() {
     setFormName(doc.name);
     setFormSpec(doc.specialization || availableSpecializations[0] || "");
     setFormPhone(doc.phone);
+    setPhoneError(null);
     setFormWorkplaces(
       doc.workplaces.length > 0
         ? doc.workplaces.map((w) => ({ name: w.name, days: [...w.days] }))
@@ -397,6 +400,9 @@ export default function DoctorsPage() {
     } catch (err) {
       savedId = "";
       rejectTarget();
+      if (err instanceof ApiRequestError && err.status === 422 && err.errors?.phone?.[0]) {
+        setPhoneError(err.errors.phone[0]);
+      }
       emitToast(
         "error",
         err instanceof ApiRequestError ? err.message : "Failed to save doctor."
@@ -605,11 +611,17 @@ export default function DoctorsPage() {
                       <div key={idx} className={styles.workplaceCard}>
                         <span className={styles.workplaceTitle}>{wp.name}</span>
                         <div className={styles.daysGroup}>
-                          {wp.days.map((day) => (
-                            <span key={day} className={styles.dayPill}>
-                              {day}
+                          {wp.days.length > 0 ? (
+                            wp.days.map((day) => (
+                              <span key={day} className={styles.dayPill}>
+                                {day}
+                              </span>
+                            ))
+                          ) : (
+                            <span style={{ fontSize: 11.5, color: "#94a3b8" }}>
+                              No specific days
                             </span>
-                          ))}
+                          )}
                         </div>
                       </div>
                     ))}
@@ -724,8 +736,16 @@ export default function DoctorsPage() {
                     placeholder="+20 1xx xxx xxxx"
                     className={styles.input}
                     value={formPhone}
-                    onChange={(e) => setFormPhone(e.target.value)}
+                    onChange={(e) => {
+                      setFormPhone(e.target.value);
+                      setPhoneError(null);
+                    }}
                   />
+                  {phoneError && (
+                    <span style={{ fontSize: 12, color: "#e11d48", marginTop: 4 }}>
+                      {phoneError}
+                    </span>
+                  )}
                 </div>
 
                 {/* Governorates */}

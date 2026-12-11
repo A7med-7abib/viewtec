@@ -817,10 +817,6 @@ export default function CalendarPage() {
                   <strong>Daily Plan:</strong>
                   {(viewingConference.days as Array<Record<string, unknown>>).map((day, idx) => {
                     const dayDocs = extractConferenceDayDoctors(day);
-                    const chipNames =
-                      Array.isArray(day.doctor_names) && day.doctor_names.length > 0
-                        ? day.doctor_names.map((n) => String(n ?? "").trim()).filter(Boolean)
-                        : dayDocs.map((d) => d.doctorName).filter(Boolean);
                     return (
                       <div
                         key={String(day.id ?? idx)}
@@ -837,23 +833,49 @@ export default function CalendarPage() {
                         <div style={{ fontSize: 12, fontWeight: 700, color: "#0f172a" }}>
                           Day {idx + 1} · {formatShortDate(day.day_date) || String(day.day_date ?? "")}
                         </div>
-                        {chipNames.length > 0 && (
-                          <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                            {chipNames.map((docName, ci) => (
-                              <span
+                        {dayDocs.length > 0 && (
+                          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                            {dayDocs.map((doc, ci) => (
+                              <div
                                 key={`${idx}-doc-${ci}`}
                                 style={{
-                                  fontSize: 11.5,
-                                  fontWeight: 600,
-                                  padding: "3px 9px",
-                                  borderRadius: 9999,
-                                  backgroundColor: "#ecfdf5",
-                                  color: "#059669",
-                                  border: "1px solid #a7f3d0",
+                                  display: "flex",
+                                  flexWrap: "wrap",
+                                  alignItems: "center",
+                                  justifyContent: "space-between",
+                                  gap: 8,
+                                  padding: "5px 9px",
+                                  borderRadius: 8,
+                                  backgroundColor: "#ffffff",
+                                  border: "1px solid #e2e8f0",
                                 }}
                               >
-                                {docName}
-                              </span>
+                                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                                  <span style={{ fontSize: 12, fontWeight: 600, color: "#0f172a" }}>
+                                    {doc.doctorName}
+                                  </span>
+                                  {doc.doctorPhone && (
+                                    <span style={{ fontSize: 11.5, color: "#64748b" }}>
+                                      {doc.doctorPhone}
+                                    </span>
+                                  )}
+                                </div>
+                                <span
+                                  style={{
+                                    fontSize: 11,
+                                    fontWeight: 700,
+                                    padding: "2px 8px",
+                                    borderRadius: 9999,
+                                    backgroundColor: doc.isInterested ? "#ecfdf5" : "#f1f5f9",
+                                    color: doc.isInterested ? "#059669" : "#64748b",
+                                    border: doc.isInterested
+                                      ? "1px solid #a7f3d0"
+                                      : "1px solid #e2e8f0",
+                                  }}
+                                >
+                                  {doc.isInterested ? "Interested" : "Not Interested"}
+                                </span>
+                              </div>
                             ))}
                           </div>
                         )}

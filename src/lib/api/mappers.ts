@@ -145,13 +145,13 @@ export function mapCenterFromApi(c: Record<string, unknown>) {
   const staffRaw = Array.isArray(c.staff) ? c.staff : [];
   const staff = staffRaw.map((s) => {
     const obj = asObj(s) ?? {};
+    const ccRaw = String(obj.phone_cc ?? obj.country_code ?? "+20");
     return {
       id: String(obj.id ?? ""),
       name: String(obj.name ?? obj.full_name ?? ""),
       phone: String(obj.phone ?? ""),
-      countryCode: String(obj.country_code ?? "+20 (EG)"),
-      position: String(obj.position ?? obj.role ?? ""),
-      department: String(obj.department ?? ""),
+      countryCode: ccRaw.includes("(") ? ccRaw : `${ccRaw} (EG)`,
+      position: String(obj.position_label ?? obj.position ?? obj.role ?? ""),
       email: obj.email ? String(obj.email) : undefined,
     };
   });
@@ -161,6 +161,7 @@ export function mapCenterFromApi(c: Record<string, unknown>) {
     const obj = asObj(doc) ?? {};
     const docName = String(obj.name ?? "");
     return {
+      id: obj.id != null ? Number(obj.id) : undefined,
       name: docName,
       initials: makeInitials(docName, "DR"),
       bg: AVATAR_PALETTE[idx % AVATAR_PALETTE.length],
@@ -168,13 +169,14 @@ export function mapCenterFromApi(c: Record<string, unknown>) {
     };
   });
 
+  const canObj = asObj(c.can);
+
   return {
     id: String(c.id ?? ""),
     name: String(c.name ?? ""),
     type: String(c.type_label ?? extractName(c.type, "")),
     address: String(c.address ?? ""),
     governorate: extractName(c.governorate, ""),
-    phone: String(c.phone ?? ""),
     mapLink: String(c.map_url ?? c.mapLink ?? ""),
     locationSource: c.google_place_id ? "Google Places" : "Manual entry",
     doctorsCount: Number(c.doctors_count ?? (doctors.length || staff.length)),
@@ -185,6 +187,9 @@ export function mapCenterFromApi(c: Record<string, unknown>) {
     notes: String(c.notes ?? ""),
     doctors,
     staff,
+    canUpdate: canObj?.update !== false,
+    canEditStaff: canObj?.edit_staff === true || (canObj?.edit_staff === undefined && canObj?.update !== false),
+    canRecordDemo: canObj?.record_demo !== false,
   };
 }
 
@@ -282,13 +287,21 @@ export function mapVisitFromApi(v: Record<string, unknown>, idx = 0) {
               ? "Presentation Demo"
               : "First Time";
 
+  const productId = v.product_id != null ? Number(v.product_id) : null;
+  const deviceLabel =
+    productId === null && !v.product
+      ? String(v.device_label ?? "None")
+      : extractName(v.product, String(v.device_name ?? v.device_label ?? "None"));
+
   return {
     id: String(v.id ?? ""),
     date: formatShortDate(v.visit_date ?? v.date),
     rawDate: String(v.visit_date ?? v.date ?? "").slice(0, 10),
     monthYear: formatMonthYear(v.visit_date ?? v.date),
     center: extractName(v.center, String(v.center_name ?? "")),
-    device: extractName(v.product, String(v.device_name ?? "")),
+    productId,
+    device: deviceLabel,
+    deviceLabel,
     visitType: mappedType as
       | "First Time"
       | "Check Device"
@@ -437,6 +450,8 @@ export interface ConferenceDayDoctorEntry {
   id?: number | null;
   doctorId: number | null;
   doctorName: string;
+  doctorPhone?: string | null;
+  isInterested?: boolean;
   notes?: string;
 }
 
@@ -455,6 +470,8 @@ export function extractConferenceDayDoctors(
           id: obj.id != null ? Number(obj.id) : null,
           doctorId: obj.doctor_id != null ? Number(obj.doctor_id) : null,
           doctorName: name,
+          doctorPhone: obj.doctor_phone ? String(obj.doctor_phone) : null,
+          isInterested: Boolean(obj.is_interested),
           notes: obj.notes ? String(obj.notes) : undefined,
         };
       })
@@ -466,10 +483,12 @@ export function extractConferenceDayDoctors(
     ? day.doctor_names.map((n) => String(n ?? "").trim()).filter(Boolean)
     : [];
   if (namesRaw.length > 0) {
-    return namesRaw.map((name) => ({
+    return namesRaw.map((name, idx) => ({
       id: null,
       doctorId: null,
       doctorName: name,
+      doctorPhone: idx === 0 && day.doctor_phone ? String(day.doctor_phone) : null,
+      isInterested: idx === 0 ? Boolean(day.is_interested) : false,
     }));
   }
 
@@ -483,6 +502,8 @@ export function extractConferenceDayDoctors(
       id: null,
       doctorId: idx === 0 && day.doctor_id != null ? Number(day.doctor_id) : null,
       doctorName: name,
+      doctorPhone: idx === 0 && day.doctor_phone ? String(day.doctor_phone) : null,
+      isInterested: idx === 0 ? Boolean(day.is_interested) : false,
     }));
 }
 
@@ -620,6 +641,12 @@ export function mapSaleFromApi(s: Record<string, unknown>, idx = 0) {
       amount: Number(obj.amount ?? 0),
       status: (instStatusRaw === "paid" ? "Paid" : "Due") as "Due" | "Paid",
       canMarkPaid: obj.can_mark_paid === true,
+      paidAt: obj.paid_at ? String(obj.paid_at) : null,
+      paidIn: obj.paid_in
+        ? formatShortDate(obj.paid_in)
+        : obj.paid_at
+          ? formatShortDate(obj.paid_at)
+          : null,
     };
   });
   const saleCan = asObj(s.can);

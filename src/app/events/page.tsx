@@ -50,8 +50,14 @@ export interface DailyPlanItem {
   notes: string;
 }
 
+export interface DailyPlanDoctorForm {
+  doctorName: string;
+  doctorPhone: string;
+  isInterested: boolean;
+}
+
 export interface DailyPlanFormState {
-  doctors: string[];
+  doctors: DailyPlanDoctorForm[];
   notes: string;
 }
 
@@ -199,7 +205,7 @@ export default function EventsPage() {
 
   // Dynamic Daily Plans State
   const [dailyPlans, setDailyPlans] = useState<DailyPlanFormState[]>([
-    { doctors: [""], notes: "" },
+    { doctors: [{ doctorName: "", doctorPhone: "", isInterested: false }], notes: "" },
   ]);
 
   // Calculate day difference between start and end date (inclusive)
@@ -242,7 +248,12 @@ export default function EventsPage() {
     setDailyPlans((prev) => {
       const updated: DailyPlanFormState[] = [];
       for (let i = 0; i < newDayCount; i++) {
-        updated.push(prev[i] || { doctors: [""], notes: "" });
+        updated.push(
+          prev[i] || {
+            doctors: [{ doctorName: "", doctorPhone: "", isInterested: false }],
+            notes: "",
+          }
+        );
       }
       return updated;
     });
@@ -260,7 +271,13 @@ export default function EventsPage() {
   const updateDailyPlanNotes = (index: number, val: string) => {
     setDailyPlans((prev) => {
       const copy = [...prev];
-      copy[index] = { ...(copy[index] || { doctors: [""], notes: "" }), notes: val };
+      copy[index] = {
+        ...(copy[index] || {
+          doctors: [{ doctorName: "", doctorPhone: "", isInterested: false }],
+          notes: "",
+        }),
+        notes: val,
+      };
       return copy;
     });
   };
@@ -268,8 +285,14 @@ export default function EventsPage() {
   const addDoctorToDay = (dayIndex: number) => {
     setDailyPlans((prev) => {
       const copy = [...prev];
-      const cur = copy[dayIndex] || { doctors: [""], notes: "" };
-      copy[dayIndex] = { ...cur, doctors: [...cur.doctors, ""] };
+      const cur = copy[dayIndex] || {
+        doctors: [{ doctorName: "", doctorPhone: "", isInterested: false }],
+        notes: "",
+      };
+      copy[dayIndex] = {
+        ...cur,
+        doctors: [...cur.doctors, { doctorName: "", doctorPhone: "", isInterested: false }],
+      };
       return copy;
     });
   };
@@ -277,7 +300,10 @@ export default function EventsPage() {
   const removeDoctorFromDay = (dayIndex: number, doctorIndex: number) => {
     setDailyPlans((prev) => {
       const copy = [...prev];
-      const cur = copy[dayIndex] || { doctors: [""], notes: "" };
+      const cur = copy[dayIndex] || {
+        doctors: [{ doctorName: "", doctorPhone: "", isInterested: false }],
+        notes: "",
+      };
       if (cur.doctors.length <= 1) return prev;
       copy[dayIndex] = {
         ...cur,
@@ -287,12 +313,70 @@ export default function EventsPage() {
     });
   };
 
-  const updateDoctorInDay = (dayIndex: number, doctorIndex: number, val: string) => {
+  const updateDoctorNameInDay = (dayIndex: number, doctorIndex: number, val: string) => {
+    const matchedDoc = doctorRecords.find(
+      (r) => String(r.name ?? "").trim().toLowerCase() === val.trim().toLowerCase()
+    );
+    const matchedPhone = matchedDoc?.phone ? String(matchedDoc.phone) : "";
     setDailyPlans((prev) => {
       const copy = [...prev];
-      const cur = copy[dayIndex] || { doctors: [""], notes: "" };
+      const cur = copy[dayIndex] || {
+        doctors: [{ doctorName: "", doctorPhone: "", isInterested: false }],
+        notes: "",
+      };
       const nextDoctors = [...cur.doctors];
-      nextDoctors[doctorIndex] = val;
+      const prevRow = nextDoctors[doctorIndex] || {
+        doctorName: "",
+        doctorPhone: "",
+        isInterested: false,
+      };
+      nextDoctors[doctorIndex] = {
+        ...prevRow,
+        doctorName: val,
+        doctorPhone: matchedPhone || prevRow.doctorPhone,
+      };
+      copy[dayIndex] = { ...cur, doctors: nextDoctors };
+      return copy;
+    });
+  };
+
+  const updateDoctorPhoneInDay = (dayIndex: number, doctorIndex: number, val: string) => {
+    setDailyPlans((prev) => {
+      const copy = [...prev];
+      const cur = copy[dayIndex] || {
+        doctors: [{ doctorName: "", doctorPhone: "", isInterested: false }],
+        notes: "",
+      };
+      const nextDoctors = [...cur.doctors];
+      const prevRow = nextDoctors[doctorIndex] || {
+        doctorName: "",
+        doctorPhone: "",
+        isInterested: false,
+      };
+      nextDoctors[doctorIndex] = { ...prevRow, doctorPhone: val };
+      copy[dayIndex] = { ...cur, doctors: nextDoctors };
+      return copy;
+    });
+  };
+
+  const updateDoctorInterestedInDay = (
+    dayIndex: number,
+    doctorIndex: number,
+    checked: boolean
+  ) => {
+    setDailyPlans((prev) => {
+      const copy = [...prev];
+      const cur = copy[dayIndex] || {
+        doctors: [{ doctorName: "", doctorPhone: "", isInterested: false }],
+        notes: "",
+      };
+      const nextDoctors = [...cur.doctors];
+      const prevRow = nextDoctors[doctorIndex] || {
+        doctorName: "",
+        doctorPhone: "",
+        isInterested: false,
+      };
+      nextDoctors[doctorIndex] = { ...prevRow, isInterested: checked };
       copy[dayIndex] = { ...cur, doctors: nextDoctors };
       return copy;
     });
@@ -328,7 +412,7 @@ export default function EventsPage() {
     setFormLng(null);
     setMapError(null);
     setFormGeneralNotes("");
-    setDailyPlans([{ doctors: [""], notes: "" }]);
+    setDailyPlans([{ doctors: [{ doctorName: "", doctorPhone: "", isInterested: false }], notes: "" }]);
     setIsAddModalOpen(true);
   };
 
@@ -339,16 +423,29 @@ export default function EventsPage() {
     const prefilled: DailyPlanFormState[] = [];
     for (let i = 0; i < dayCount; i++) {
       const dp = conf.dailyPlans?.[i];
-      const names =
+      const docs: DailyPlanDoctorForm[] =
         dp?.doctors && dp.doctors.length > 0
-          ? dp.doctors.map((d) => d.doctorName).filter(Boolean)
+          ? dp.doctors
+              .filter((d) => Boolean(d.doctorName))
+              .map((d) => ({
+                doctorName: d.doctorName,
+                doctorPhone: d.doctorPhone ?? "",
+                isInterested: Boolean(d.isInterested),
+              }))
           : dp?.doctorNames && dp.doctorNames.length > 0
-            ? dp.doctorNames.filter(Boolean)
+            ? dp.doctorNames.filter(Boolean).map((name) => ({
+                doctorName: name,
+                doctorPhone: "",
+                isInterested: false,
+              }))
             : dp?.doctorName
-              ? [dp.doctorName]
+              ? [{ doctorName: dp.doctorName, doctorPhone: "", isInterested: false }]
               : [];
       prefilled.push({
-        doctors: names.length > 0 ? names : [""],
+        doctors:
+          docs.length > 0
+            ? docs
+            : [{ doctorName: "", doctorPhone: "", isInterested: false }],
         notes: dp?.notes || "",
       });
     }
@@ -388,19 +485,25 @@ export default function EventsPage() {
 
     const plansPayload: DailyPlanItem[] = dateList.map((d, idx) => {
       const filledDoctors = (dailyPlans[idx]?.doctors ?? [])
-        .map((n) => n.trim())
-        .filter(Boolean);
+        .map((doc) => ({
+          ...doc,
+          doctorName: doc.doctorName.trim(),
+          doctorPhone: doc.doctorPhone.trim(),
+        }))
+        .filter((doc) => doc.doctorName.length > 0);
       return {
         dayNumber: d.dayNumber,
         rawDate: d.isoDate,
         dateStr: d.dateStr,
-        doctorName: filledDoctors.join(", "),
-        doctorNames: filledDoctors,
-        doctors: filledDoctors.map((docName) => {
-          const matchedId = resolveLookupId(doctorRecords, docName, 0);
+        doctorName: filledDoctors.map((doc) => doc.doctorName).join(", "),
+        doctorNames: filledDoctors.map((doc) => doc.doctorName),
+        doctors: filledDoctors.map((doc) => {
+          const matchedId = resolveLookupId(doctorRecords, doc.doctorName, 0);
           return {
             doctorId: matchedId > 0 ? matchedId : null,
-            doctorName: docName,
+            doctorName: doc.doctorName,
+            doctorPhone: doc.doctorPhone || null,
+            isInterested: doc.isInterested,
           };
         }),
         notes: dailyPlans[idx]?.notes || "",
@@ -418,13 +521,25 @@ export default function EventsPage() {
 
     const daysApiPayload = dateList.map((d, idx) => {
       const filledDoctors = (dailyPlans[idx]?.doctors ?? [])
-        .map((n) => n.trim())
-        .filter(Boolean);
-      const mappedDoctors = filledDoctors.map((docName) => {
-        const matchedDoctorId = resolveLookupId(doctorRecords, docName, 0);
+        .map((doc) => ({
+          ...doc,
+          doctorName: doc.doctorName.trim(),
+          doctorPhone: doc.doctorPhone.trim(),
+        }))
+        .filter((doc) => doc.doctorName.length > 0);
+      const mappedDoctors = filledDoctors.map((doc) => {
+        const matchedDoctorId = resolveLookupId(doctorRecords, doc.doctorName, 0);
         return matchedDoctorId > 0
-          ? { doctor_id: matchedDoctorId }
-          : { doctor_name: docName };
+          ? {
+              doctor_id: matchedDoctorId,
+              doctor_phone: doc.doctorPhone || null,
+              is_interested: doc.isInterested,
+            }
+          : {
+              doctor_name: doc.doctorName,
+              doctor_phone: doc.doctorPhone || null,
+              is_interested: doc.isInterested,
+            };
       });
       return {
         day_date: d.isoDate,
@@ -937,13 +1052,27 @@ export default function EventsPage() {
             <div className={styles.dailyPlanContainer}>
               {(viewingConference.dailyPlans ?? []).length > 0 ? (
                 (viewingConference.dailyPlans ?? []).map((dp) => {
-                  const dayChips =
-                    dp.doctorNames && dp.doctorNames.length > 0
-                      ? dp.doctorNames
-                      : dp.doctors && dp.doctors.length > 0
-                        ? dp.doctors.map((d) => d.doctorName).filter(Boolean)
+                  const dayDoctors =
+                    dp.doctors && dp.doctors.length > 0
+                      ? dp.doctors.filter((d) => Boolean(d.doctorName))
+                      : dp.doctorNames && dp.doctorNames.length > 0
+                        ? dp.doctorNames.map((name) => ({
+                            doctorId: null,
+                            doctorName: name,
+                            doctorPhone: null,
+                            isInterested: false,
+                          }))
                         : dp.doctorName
-                          ? dp.doctorName.split(",").map((s) => s.trim()).filter(Boolean)
+                          ? dp.doctorName
+                              .split(",")
+                              .map((s) => s.trim())
+                              .filter(Boolean)
+                              .map((name) => ({
+                                doctorId: null,
+                                doctorName: name,
+                                doctorPhone: null,
+                                isInterested: false,
+                              }))
                           : [];
                   return (
                     <div key={dp.dayNumber} className={styles.dailyPlanCard}>
@@ -951,16 +1080,49 @@ export default function EventsPage() {
                         <span className={styles.dayPill}>DAY {dp.dayNumber}</span>
                         <span className={styles.dayDateText}>{dp.dateStr}</span>
                       </div>
-                      {dayChips.length > 0 && (
-                        <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                          {dayChips.map((docName, ci) => (
-                            <span
+                      {dayDoctors.length > 0 && (
+                        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                          {dayDoctors.map((doc, ci) => (
+                            <div
                               key={`${dp.dayNumber}-doc-${ci}`}
-                              className={styles.datePill}
-                              style={{ fontSize: 12, padding: "4px 10px" }}
+                              style={{
+                                display: "flex",
+                                flexWrap: "wrap",
+                                alignItems: "center",
+                                justifyContent: "space-between",
+                                gap: 8,
+                                padding: "6px 10px",
+                                borderRadius: 8,
+                                backgroundColor: "#ffffff",
+                                border: "1px solid #e2e8f0",
+                              }}
                             >
-                              {docName}
-                            </span>
+                              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                                <span style={{ fontSize: 12.5, fontWeight: 600, color: "#0f172a" }}>
+                                  {doc.doctorName}
+                                </span>
+                                {doc.doctorPhone && (
+                                  <span style={{ fontSize: 12, color: "#64748b" }}>
+                                    {doc.doctorPhone}
+                                  </span>
+                                )}
+                              </div>
+                              <span
+                                style={{
+                                  fontSize: 11,
+                                  fontWeight: 700,
+                                  padding: "2px 8px",
+                                  borderRadius: 9999,
+                                  backgroundColor: doc.isInterested ? "#ecfdf5" : "#f1f5f9",
+                                  color: doc.isInterested ? "#059669" : "#64748b",
+                                  border: doc.isInterested
+                                    ? "1px solid #a7f3d0"
+                                    : "1px solid #e2e8f0",
+                                }}
+                              >
+                                {doc.isInterested ? "Interested" : "Not Interested"}
+                              </span>
+                            </div>
                           ))}
                         </div>
                       )}
@@ -1144,7 +1306,9 @@ export default function EventsPage() {
                 </datalist>
 
                 {dateList.map((item, index) => {
-                  const dayDoctors = dailyPlans[index]?.doctors ?? [""];
+                  const dayDoctors = dailyPlans[index]?.doctors ?? [
+                    { doctorName: "", doctorPhone: "", isInterested: false },
+                  ];
                   return (
                     <div key={item.dayNumber} className={styles.dailyPlanCard}>
                       <div className={styles.dailyPlanCardHeader}>
@@ -1154,17 +1318,21 @@ export default function EventsPage() {
                         <span className={styles.dayDateText}>{item.dateStr}</span>
                       </div>
 
-                      <div className={styles.formRow}>
+                      <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
                         <div className={styles.formField}>
                           <label className={styles.formLabel}>
-                            Doctor name{" "}
-                            <span className={styles.requiredStar}>*</span>
+                            Doctors <span className={styles.requiredStar}>*</span>
                           </label>
                           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                            {dayDoctors.map((docValue, docIdx) => (
+                            {dayDoctors.map((docRow, docIdx) => (
                               <div
                                 key={`${item.dayNumber}-doc-input-${docIdx}`}
-                                style={{ display: "flex", alignItems: "center", gap: 6 }}
+                                style={{
+                                  display: "grid",
+                                  gridTemplateColumns: "minmax(0, 1.3fr) minmax(0, 1fr) auto auto",
+                                  alignItems: "center",
+                                  gap: 8,
+                                }}
                               >
                                 <input
                                   type="text"
@@ -1172,11 +1340,46 @@ export default function EventsPage() {
                                   required={docIdx === 0}
                                   className={styles.input}
                                   placeholder="Select or type doctor name"
-                                  value={docValue}
+                                  value={docRow.doctorName}
                                   onChange={(e) =>
-                                    updateDoctorInDay(index, docIdx, e.target.value)
+                                    updateDoctorNameInDay(index, docIdx, e.target.value)
                                   }
                                 />
+                                <input
+                                  type="tel"
+                                  className={styles.input}
+                                  placeholder="Doctor phone"
+                                  value={docRow.doctorPhone}
+                                  onChange={(e) =>
+                                    updateDoctorPhoneInDay(index, docIdx, e.target.value)
+                                  }
+                                />
+                                <label
+                                  style={{
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: 6,
+                                    fontSize: 12.5,
+                                    fontWeight: 600,
+                                    color: "#334155",
+                                    whiteSpace: "nowrap",
+                                    cursor: "pointer",
+                                    margin: 0,
+                                  }}
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={docRow.isInterested}
+                                    onChange={(e) =>
+                                      updateDoctorInterestedInDay(
+                                        index,
+                                        docIdx,
+                                        e.target.checked
+                                      )
+                                    }
+                                  />
+                                  <span>Interested</span>
+                                </label>
                                 {dayDoctors.length > 1 && (
                                   <button
                                     type="button"
