@@ -213,19 +213,29 @@ export default function MapLocationPicker({
           }}
           style={shownError ? { borderColor: "#dc2626" } : undefined}
         />
-        <button
-          type="button"
-          className={buttonClassName}
-          title={
-            value.trim()
-              ? "Resolve or search location from Google Maps"
-              : "Open Google Maps to pick a location"
-          }
-          onClick={handlePinClick}
-          disabled={resolving}
-        >
-          <FontAwesomeIcon icon={resolving ? faSpinner : faMapPin} spin={resolving} />
-        </button>
+        {!value.trim() && !resolving ? (
+          <a
+            href="https://www.google.com/maps"
+            target="_blank"
+            rel="noopener noreferrer"
+            className={buttonClassName}
+            style={{ textDecoration: "none" }}
+            title="Open Google Maps to pick a location"
+            aria-label="Open Google Maps to pick a location"
+          >
+            <FontAwesomeIcon icon={faMapPin} />
+          </a>
+        ) : (
+          <button
+            type="button"
+            className={buttonClassName}
+            title="Resolve or search location from Google Maps"
+            onClick={handlePinClick}
+            disabled={resolving}
+          >
+            <FontAwesomeIcon icon={resolving ? faSpinner : faMapPin} spin={resolving} />
+          </button>
+        )}
       </div>
 
       {dropdownOpen && searchResults.length > 0 && (
