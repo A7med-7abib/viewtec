@@ -10,6 +10,7 @@ import {
 } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import { useAsyncExport } from "@/hooks/useAsyncExport";
+import { downloadCsvFile } from "@/lib/csvExport";
 
 const TRASH_TYPES: TrashResourceType[] = [
   "centers",
@@ -169,7 +170,24 @@ export default function AdminPage() {
               type="button"
               className="btn btn-sm btn-outline-primary"
               disabled={exporting}
-              onClick={() => void startExport(() => adminUsersService.export())}
+              onClick={() =>
+                void startExport(
+                  () => adminUsersService.export(),
+                  () =>
+                    downloadCsvFile(
+                      `ViewTec_Users_Export_${new Date().toISOString().slice(0, 10)}.csv`,
+                      ["ID", "Name", "Email", "Role", "Phone", "Status"],
+                      users.map((u) => [
+                        String(u.id ?? ""),
+                        String(u.name ?? ""),
+                        String(u.email ?? ""),
+                        String(u.role ?? ""),
+                        String(u.phone ?? ""),
+                        u.is_active === false ? "Inactive" : "Active",
+                      ])
+                    )
+                )
+              }
             >
               {exporting ? "Exporting..." : "Export Users"}
             </button>

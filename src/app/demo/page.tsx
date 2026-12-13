@@ -25,12 +25,13 @@ import {
   demosService,
   doctorsService,
   emitToast,
+  extractEnumOptions,
   extractLookupNames,
   mapDemoFromApi,
-  mapDemoStatusToApi,
   resolveLookupId,
   syncVoiceTranscriptToSavedRecord,
 } from "@/lib/api";
+import { getProductDemoAvailability } from "@/lib/demoAvailability";
 import { useAuth } from "@/context/AuthContext";
 import { canEditModule } from "@/lib/permissions";
 import { useVoice } from "@/context/VoiceContext";
@@ -70,9 +71,13 @@ export default function DemoPage() {
   const [demos, setDemos] = useState<DemoItem[]>([]);
   const [centerRecords, setCenterRecords] = useState<Array<Record<string, unknown>>>([]);
   const [doctorRecords, setDoctorRecords] = useState<Array<Record<string, unknown>>>([]);
-  const [listBusyProductIds, setListBusyProductIds] = useState<number[]>([]);
+  const [activeDemoProducts, setActiveDemoProducts] = useState<Record<string, unknown> | null>(null);
   const [editingDemoProductId, setEditingDemoProductId] = useState<number | null>(null);
+  const [editingDemoStatusLabel, setEditingDemoStatusLabel] = useState("Scheduled");
   const [demoProductError, setDemoProductError] = useState<string | null>(null);
+  const [demoStartDateError, setDemoStartDateError] = useState<string | null>(null);
+  const [demoEndDateError, setDemoEndDateError] = useState<string | null>(null);
+  const [demoStatusError, setDemoStatusError] = useState<string | null>(null);
 
   const centerOptions = useMemo(
     () => extractLookupNames(centerRecords),
@@ -90,22 +95,15 @@ export default function DemoPage() {
     () => (lookups?.products ?? []) as Array<Record<string, unknown>>,
     [lookups?.products]
   );
-  const busyProductIdSet = useMemo(() => {
-    const ids = new Set<number>(listBusyProductIds);
-    const globalBusy = (lookups as Record<string, unknown> | null)?.busy_demo_product_ids;
-    if (Array.isArray(globalBusy)) {
-      globalBusy.forEach((id) => {
-        const n = Number(id);
-        if (!isNaN(n) && n > 0) ids.add(n);
-      });
-    }
-    productRecords.forEach((p) => {
-      if (p.has_active_demo === true && p.id != null) {
-        ids.add(Number(p.id));
-      }
-    });
-    return ids;
-  }, [listBusyProductIds, lookups, productRecords]);
+  const userDemoStatuses = useMemo(() => {
+    const enums = (lookups?.enums ?? {}) as Record<string, unknown>;
+    const opts = extractEnumOptions(enums.demo_user_statuses);
+    if (opts.length > 0) return opts;
+    return [
+      { value: "completed", label: "Completed" },
+      { value: "cancelled", label: "Cancelled" },
+    ];
+  }, [lookups?.enums]);
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedStatus, setSelectedStatus] = useState("all");
   const [selectedEngineer, setSelectedEngineer] = useState("all");
@@ -123,11 +121,11 @@ export default function DemoPage() {
         setDemos(rows.map((d) => mapDemoFromApi(d as Record<string, unknown>)));
         const resObj = res as unknown as Record<string, unknown>;
         const metaObj = (res.meta ?? {}) as Record<string, unknown>;
-        const busyRaw = resObj.busy_product_ids ?? metaObj.busy_product_ids;
-        if (Array.isArray(busyRaw)) {
-          setListBusyProductIds(
-            busyRaw.map((id) => Number(id)).filter((n) => !isNaN(n) && n > 0)
-          );
+        const activeMap = (resObj.active_demo_products ?? metaObj.active_demo_products) as
+          | Record<string, unknown>
+          | undefined;
+        if (activeMap && typeof activeMap === "object") {
+          setActiveDemoProducts(activeMap);
         }
         if (Array.isArray(centersRes.data)) {
           setCenterRecords(centersRes.data as Array<Record<string, unknown>>);
@@ -188,26 +186,75 @@ export default function DemoPage() {
   const [formStartDate, setFormStartDate] = useState(() => getTodayIso());
   const [formEndDate, setFormEndDate] = useState(() => getTodayIso());
   const [formTime, setFormTime] = useState("10:30");
-  const [formStatus, setFormStatus] = useState<DemoItem["status"]>("Scheduled");
+  const [formUserStatus, setFormUserStatus] = useState<string>("");
   const [formNotes, setFormNotes] = useState("");
+
+  const selectedProductId = useMemo(
+    () => resolveLookupId(productRecords, formProduct, 0),
+    [productRecords, formProduct]
+  );
+  const selectedProductAvail = useMemo(
+    () =>
+      getProductDemoAvailability(
+        selectedProductId,
+        lookups as Record<string, unknown> | null,
+        activeDemoProducts
+      ),
+    [selectedProductId, lookups, activeDemoProducts]
+  );
+
+  const isClosingDemo =
+    Boolean(editingDemoId) &&
+    (formUserStatus === "completed" || formUserStatus === "cancelled");
+
+  const handleSelectProduct = (productName: string) => {
+    setFormProduct(productName);
+    setDemoProductError(null);
+    setDemoStartDateError(null);
+    const pid = resolveLookupId(productRecords, productName, 0);
+    const avail = getProductDemoAvailability(
+      pid,
+      lookups as Record<string, unknown> | null,
+      activeDemoProducts
+    );
+    if (!editingDemoId && avail.hasActiveDemo && avail.nextAvailableDate) {
+      if (formStartDate < avail.nextAvailableDate) {
+        setFormStartDate(avail.nextAvailableDate);
+        if (formEndDate < avail.nextAvailableDate) {
+          setFormEndDate(avail.nextAvailableDate);
+        }
+      }
+    }
+  };
 
   const handleOpenAddModal = () => {
     const todayIso = getTodayIso();
     setEditingDemoId(null);
     setEditingDemoProductId(null);
+    setEditingDemoStatusLabel("Scheduled");
     setDemoProductError(null);
+    setDemoStartDateError(null);
+    setDemoEndDateError(null);
+    setDemoStatusError(null);
     setFormCenter(centerOptions[0] ?? "");
     setFormDoctor(doctorOptions[0] ?? "— None —");
     setFormEngineer(user?.name || engineerOptions[0] || "");
-    const firstAvailable = productRecords.find((p) => {
-      const pid = Number(p.id ?? 0);
-      return pid > 0 && !busyProductIdSet.has(pid);
-    });
-    setFormProduct(firstAvailable ? String(firstAvailable.name ?? "") : "");
-    setFormStartDate(todayIso);
-    setFormEndDate(todayIso);
+    const firstProdName = productRecords[0] ? String(productRecords[0].name ?? "") : "";
+    const firstProdId = productRecords[0] ? Number(productRecords[0].id ?? 0) : 0;
+    const avail = getProductDemoAvailability(
+      firstProdId,
+      lookups as Record<string, unknown> | null,
+      activeDemoProducts
+    );
+    const initialDate =
+      avail.hasActiveDemo && avail.nextAvailableDate && avail.nextAvailableDate > todayIso
+        ? avail.nextAvailableDate
+        : todayIso;
+    setFormProduct(firstProdName);
+    setFormStartDate(initialDate);
+    setFormEndDate(initialDate);
     setFormTime("10:30");
-    setFormStatus("Scheduled");
+    setFormUserStatus("");
     setFormNotes("");
     setIsModalOpen(true);
   };
@@ -217,7 +264,11 @@ export default function DemoPage() {
     setEditingDemoId(demo.id);
     const matchedProdId = resolveLookupId(productRecords, demo.product, 0);
     setEditingDemoProductId(matchedProdId > 0 ? matchedProdId : null);
+    setEditingDemoStatusLabel(demo.status);
     setDemoProductError(null);
+    setDemoStartDateError(null);
+    setDemoEndDateError(null);
+    setDemoStatusError(null);
     setFormCenter(demo.center);
     setFormDoctor(demo.doctor || "— None —");
     setFormEngineer(demo.engineer);
@@ -225,7 +276,13 @@ export default function DemoPage() {
     setFormStartDate(demo.rawStartDate || todayIso);
     setFormEndDate(demo.rawEndDate || demo.rawStartDate || todayIso);
     setFormTime(demo.startTime || "10:30");
-    setFormStatus(demo.status);
+    setFormUserStatus(
+      demo.status === "Completed"
+        ? "completed"
+        : demo.status === "Cancelled"
+          ? "cancelled"
+          : ""
+    );
     setFormNotes(demo.notes);
     setIsModalOpen(true);
   };
@@ -311,14 +368,14 @@ export default function DemoPage() {
         { targetType: "demo", targetField: "notes" }
       );
 
-    const payload = {
+    const payload: Record<string, unknown> = {
       center_id: centerId,
       doctor_id: doctorId > 0 ? doctorId : null,
       product_id: productId,
       start_date: formStartDate,
       start_time: formTime || null,
-      end_date: formEndDate || null,
-      status: mapDemoStatusToApi(formStatus),
+      ...(!isClosingDemo ? { end_date: formEndDate || formStartDate } : {}),
+      ...(editingDemoId && formUserStatus ? { status: formUserStatus } : {}),
       notes: existingNotes || null,
       ...(transcriptionId
         ? { voice_transcription_id: transcriptionId, voice_transcription_field: "notes" }
@@ -327,6 +384,15 @@ export default function DemoPage() {
 
     const initialDisplayNotes =
       existingNotes || (hasPendingVoice ? "Transcribing voice note..." : "");
+
+    const resolvedDisplayStatus: DemoItem["status"] =
+      formUserStatus === "completed"
+        ? "Completed"
+        : formUserStatus === "cancelled"
+          ? "Cancelled"
+          : selectedProductAvail.hasActiveDemo && !editingDemoId
+            ? "Postponed"
+            : "Scheduled";
 
     try {
       if (editingDemoId) {
@@ -349,7 +415,7 @@ export default function DemoPage() {
                   startTime: formTime,
                   endDate: formatDateStr(formEndDate),
                   rawEndDate: formEndDate,
-                  status: formStatus,
+                  status: resolvedDisplayStatus,
                   notes: initialDisplayNotes,
                 }
               : d
@@ -374,7 +440,7 @@ export default function DemoPage() {
               startTime: formTime,
               endDate: formatDateStr(formEndDate),
               rawEndDate: formEndDate,
-              status: formStatus,
+              status: resolvedDisplayStatus,
               notes: initialDisplayNotes,
             };
         setDemos([newDemo, ...demos]);
@@ -385,8 +451,11 @@ export default function DemoPage() {
     } catch (err) {
       savedId = "";
       rejectTarget();
-      if (err instanceof ApiRequestError && err.status === 422 && err.errors?.product_id?.[0]) {
-        setDemoProductError(err.errors.product_id[0]);
+      if (err instanceof ApiRequestError && err.status === 422 && err.errors) {
+        if (err.errors.product_id?.[0]) setDemoProductError(err.errors.product_id[0]);
+        if (err.errors.start_date?.[0]) setDemoStartDateError(err.errors.start_date[0]);
+        if (err.errors.end_date?.[0]) setDemoEndDateError(err.errors.end_date[0]);
+        if (err.errors.status?.[0]) setDemoStatusError(err.errors.status[0]);
       }
       emitToast(
         "error",
@@ -735,23 +804,23 @@ export default function DemoPage() {
                     required
                     className={styles.input}
                     value={formProduct}
-                    onChange={(e) => {
-                      setFormProduct(e.target.value);
-                      setDemoProductError(null);
-                    }}
+                    onChange={(e) => handleSelectProduct(e.target.value)}
                   >
                     <option value="">Select product...</option>
                     {productRecords.map((prod) => {
                       const pid = Number(prod.id ?? 0);
                       const pName = String(prod.name ?? "");
-                      const isBusy =
-                        pid > 0 &&
-                        busyProductIdSet.has(pid) &&
-                        pid !== editingDemoProductId;
+                      const avail = getProductDemoAvailability(
+                        pid,
+                        lookups as Record<string, unknown> | null,
+                        activeDemoProducts
+                      );
+                      const showBusyHint =
+                        avail.hasActiveDemo && pid !== editingDemoProductId && avail.nextAvailableDate;
                       return (
-                        <option key={pid || pName} value={pName} disabled={isBusy}>
-                          {isBusy
-                            ? `${pName} — Currently scheduled in active demo`
+                        <option key={pid || pName} value={pName}>
+                          {showBusyHint
+                            ? `${pName} (Next available: ${avail.nextAvailableDate})`
                             : pName}
                         </option>
                       );
@@ -772,21 +841,71 @@ export default function DemoPage() {
                   <input
                     type="date"
                     required
+                    min={
+                      !editingDemoId &&
+                      selectedProductAvail.hasActiveDemo &&
+                      selectedProductAvail.nextAvailableDate
+                        ? selectedProductAvail.nextAvailableDate
+                        : undefined
+                    }
                     className={styles.input}
                     value={formStartDate}
-                    onChange={(e) => setFormStartDate(e.target.value)}
+                    onChange={(e) => {
+                      const nextStart = e.target.value;
+                      setFormStartDate(nextStart);
+                      setDemoStartDateError(null);
+                      if (formEndDate < nextStart) {
+                        setFormEndDate(nextStart);
+                      }
+                    }}
                   />
+                  {!editingDemoId &&
+                    selectedProductAvail.hasActiveDemo &&
+                    selectedProductAvail.nextAvailableDate && (
+                      <span style={{ fontSize: 11.5, color: "#b45309", marginTop: 4 }}>
+                        Active demo ends on {selectedProductAvail.nextAvailableDate}. Scheduling on or
+                        after this date will automatically be set to Postponed.
+                      </span>
+                    )}
+                  {demoStartDateError && (
+                    <span style={{ fontSize: 12, color: "#e11d48", marginTop: 4 }}>
+                      {demoStartDateError}
+                    </span>
+                  )}
                 </div>
 
-                {/* End Date */}
+                {/* End Date * */}
                 <div className={styles.formField}>
-                  <label className={styles.formLabel}>End date</label>
+                  <label className={styles.formLabel}>
+                    End date {!isClosingDemo && <span className={styles.requiredStar}>*</span>}
+                  </label>
                   <input
                     type="date"
+                    required={!isClosingDemo}
+                    disabled={isClosingDemo}
+                    min={formStartDate || undefined}
                     className={styles.input}
+                    style={
+                      isClosingDemo
+                        ? { backgroundColor: "#f8fafc", color: "#64748b", cursor: "not-allowed" }
+                        : undefined
+                    }
                     value={formEndDate}
-                    onChange={(e) => setFormEndDate(e.target.value)}
+                    onChange={(e) => {
+                      setFormEndDate(e.target.value);
+                      setDemoEndDateError(null);
+                    }}
                   />
+                  {isClosingDemo && (
+                    <span style={{ fontSize: 11.5, color: "#059669", marginTop: 4 }}>
+                      End date will automatically be set to today.
+                    </span>
+                  )}
+                  {demoEndDateError && (
+                    <span style={{ fontSize: 12, color: "#e11d48", marginTop: 4 }}>
+                      {demoEndDateError}
+                    </span>
+                  )}
                 </div>
 
                 {/* Time */}
@@ -804,19 +923,52 @@ export default function DemoPage() {
               {/* Status */}
               <div className={styles.formField} style={{ marginTop: "16px" }}>
                 <label className={styles.formLabel}>Status</label>
-                <select
-                  className={styles.input}
-                  value={formStatus}
-                  onChange={(e) =>
-                    setFormStatus(e.target.value as DemoItem["status"])
-                  }
-                >
-                  {statusOptions.map((st) => (
-                    <option key={st} value={st}>
-                      {st}
-                    </option>
-                  ))}
-                </select>
+                {!editingDemoId ? (
+                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <span
+                      className={`${styles.statusBadge} ${
+                        selectedProductAvail.hasActiveDemo
+                          ? styles.statusPostponed
+                          : styles.statusScheduled
+                      }`}
+                    >
+                      <span className={styles.statusDot} />
+                      <span>
+                        {selectedProductAvail.hasActiveDemo ? "Postponed" : "Scheduled"}
+                      </span>
+                    </span>
+                    <span style={{ fontSize: 12, color: "#64748b" }}>
+                      Assigned automatically based on product availability
+                    </span>
+                  </div>
+                ) : (
+                  <>
+                    <select
+                      className={styles.input}
+                      value={formUserStatus}
+                      onChange={(e) => {
+                        setFormUserStatus(e.target.value);
+                        setDemoStatusError(null);
+                      }}
+                    >
+                      <option value="">
+                        Keep current ({editingDemoStatusLabel})
+                      </option>
+                      {userDemoStatuses
+                        .filter((opt) => opt.value !== "postponed")
+                        .map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                    </select>
+                    {demoStatusError && (
+                      <span style={{ fontSize: 12, color: "#e11d48", marginTop: 4 }}>
+                        {demoStatusError}
+                      </span>
+                    )}
+                  </>
+                )}
               </div>
 
               {/* Notes */}

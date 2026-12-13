@@ -375,6 +375,13 @@ export function mapTaskFromApi(t: Record<string, unknown>) {
     endHourDecimal: Math.max(startDec + 0.5, endDec),
     priority,
     completed: String(t.status ?? "").toLowerCase() === "completed" || Boolean(t.completed),
+    engineerId:
+      t.engineer_id != null
+        ? Number(t.engineer_id)
+        : asObj(t.engineer)?.id != null
+          ? Number(asObj(t.engineer)?.id)
+          : null,
+    engineerName: extractName(t.engineer, String(t.engineer_name ?? "")),
   };
 }
 
@@ -443,6 +450,13 @@ export function mapCalendarItemFromApi(item: Record<string, unknown>) {
     completed: String(item.status ?? "").toLowerCase() === "completed",
     dayDoctorNames,
     dayDoctorName,
+    engineerId:
+      item.engineer_id != null
+        ? Number(item.engineer_id)
+        : asObj(item.engineer)?.id != null
+          ? Number(asObj(item.engineer)?.id)
+          : null,
+    engineerName: extractName(item.engineer, String(item.engineer_name ?? "")),
   };
 }
 

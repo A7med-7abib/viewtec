@@ -54,6 +54,8 @@ interface CalendarTask {
   completed: boolean;
   dayDoctorNames?: string[];
   dayDoctorName?: string;
+  engineerId?: number | null;
+  engineerName?: string;
 }
 
 function toLocalIsoDate(d: Date): string {
@@ -77,7 +79,8 @@ const timeSlots = [
 ];
 
 export default function CalendarPage() {
-  const { user } = useAuth();
+  const { user, lookups } = useAuth();
+  const isAdmin = user?.role === "admin";
   const canEditTasks = canEditModule(user, "tasks");
   const { consumePendingForSave, resumePendingForTargetType } = useVoice();
   const [tasks, setTasks] = useState<CalendarTask[]>([]);
@@ -88,6 +91,7 @@ export default function CalendarPage() {
   const [calendarRefreshTick, setCalendarRefreshTick] = useState(0);
   const [centerRecords, setCenterRecords] = useState<Array<Record<string, unknown>>>([]);
   const [selectedStatus, setSelectedStatus] = useState("all");
+  const [selectedEngineerId, setSelectedEngineerId] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
   const [weekOffset, setWeekOffset] = useState(0);
 
@@ -141,7 +145,12 @@ export default function CalendarPage() {
   useEffect(() => {
     let active = true;
     calendarService
-      .get({ week: weekStartIso })
+      .get({
+        week: weekStartIso,
+        ...(isAdmin && selectedEngineerId
+          ? { engineer_id: Number(selectedEngineerId) }
+          : {}),
+      })
       .then((calRes) => {
         if (!active) return;
         const items = Array.isArray(calRes.items) ? calRes.items : [];
@@ -178,7 +187,7 @@ export default function CalendarPage() {
     return () => {
       active = false;
     };
-  }, [weekStartIso, calendarRefreshTick]);
+  }, [weekStartIso, calendarRefreshTick, isAdmin, selectedEngineerId]);
 
   useEffect(() => {
     return resumePendingForTargetType(
@@ -564,6 +573,30 @@ export default function CalendarPage() {
           </div>
 
           <div className={styles.toolbarRight}>
+            {isAdmin && (
+              <div className={styles.statusSelectWrapper}>
+                <select
+                  className={styles.statusSelect}
+                  value={selectedEngineerId}
+                  onChange={(e) => setSelectedEngineerId(e.target.value)}
+                  aria-label="Filter by engineer"
+                >
+                  <option value="">All Engineers</option>
+                  {((lookups?.engineers ?? []) as Array<Record<string, unknown>>).map(
+                    (eng) => (
+                      <option key={String(eng.id)} value={String(eng.id)}>
+                        {String(eng.name ?? "")}
+                      </option>
+                    )
+                  )}
+                </select>
+                <FontAwesomeIcon
+                  icon={faChevronDown}
+                  className={styles.selectChevron}
+                />
+              </div>
+            )}
+
             <div className={styles.statusSelectWrapper}>
               <select
                 className={styles.statusSelect}
@@ -708,6 +741,14 @@ export default function CalendarPage() {
                           <div className={styles.taskLocation}>
                             {task.location}
                           </div>
+                          {isAdmin && task.engineerName && (
+                            <div
+                              className={styles.taskLocation}
+                              style={{ fontSize: 10.5, marginTop: 2, fontWeight: 600 }}
+                            >
+                              {task.engineerName}
+                            </div>
+                          )}
                           {itemType === "conference" && confDoctorsLabel && (
                             <div
                               className={styles.taskLocation}

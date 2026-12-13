@@ -26,6 +26,7 @@ import {
 import type { OpportunityTabCounts } from "@/types/api";
 import { useAuth } from "@/context/AuthContext";
 import { canEditModule } from "@/lib/permissions";
+import { getProductDemoAvailability } from "@/lib/demoAvailability";
 import { useVoice } from "@/context/VoiceContext";
 import VoiceRecorderButton from "./../_Components/VoiceRecorderButton/VoiceRecorderButton";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
@@ -500,6 +501,23 @@ export default function SalesFunnelPage({
   const [demoLocation, setDemoLocation] = useState("");
   const [demoPriority, setDemoPriority] = useState("Medium");
   const [demoNotes, setDemoNotes] = useState("");
+  const [demoStartDateError, setDemoStartDateError] = useState<string | null>(null);
+  const [demoEndDateError, setDemoEndDateError] = useState<string | null>(null);
+
+  const schedulingDemoProdAvail = useMemo(() => {
+    if (!schedulingDemoOpp) {
+      return { hasActiveDemo: false, activeStatus: null, nextAvailableDate: null };
+    }
+    const matchedId = resolveLookupId(
+      lookups?.products as Array<Record<string, unknown>> | undefined,
+      schedulingDemoOpp.product,
+      0
+    );
+    return getProductDemoAvailability(
+      matchedId,
+      lookups as Record<string, unknown> | null
+    );
+  }, [schedulingDemoOpp, lookups]);
 
   // Change Stage Modal
   const [changeStageOpp, setChangeStageOpp] = useState<OpportunityItem | null>(
@@ -930,10 +948,26 @@ export default function SalesFunnelPage({
 
   // Open Schedule Demo Modal
   const handleOpenScheduleDemo = (opp: OpportunityItem) => {
+    const todayIso = getTodayIso();
+    const matchedId = resolveLookupId(
+      lookups?.products as Array<Record<string, unknown>> | undefined,
+      opp.product,
+      0
+    );
+    const avail = getProductDemoAvailability(
+      matchedId,
+      lookups as Record<string, unknown> | null
+    );
+    const initialDate =
+      avail.hasActiveDemo && avail.nextAvailableDate && avail.nextAvailableDate > todayIso
+        ? avail.nextAvailableDate
+        : todayIso;
     setSchedulingDemoOpp(opp);
-    setDemoStartDate(getTodayIso());
+    setDemoStartDate(initialDate);
     setDemoStartTime("");
-    setDemoEndDate("");
+    setDemoEndDate(initialDate);
+    setDemoStartDateError(null);
+    setDemoEndDateError(null);
     setDemoDemonstratedBy(user?.name || opp.assignedEngineer || "");
     const parentLead = leads.find((l) => l.id === opp.leadId);
     setDemoLocation(parentLead?.location || "");
@@ -978,7 +1012,7 @@ export default function SalesFunnelPage({
       await opportunitiesService.scheduleDemo(oppId, {
         start_date: demoStartDate,
         start_time: demoStartTime || null,
-        end_date: demoEndDate || null,
+        end_date: demoEndDate || demoStartDate,
         location: demoLocation || null,
         priority: mapTaskPriorityToApi(demoPriority),
         notes: existingDemoNotes || null,
@@ -1004,12 +1038,21 @@ export default function SalesFunnelPage({
       setSchedulingDemoOpp(null);
       await refreshFunnelData(["interest", "consideration"]);
       void refreshLookups();
-      emitToast("success", "Demo scheduled.");
+      emitToast(
+        "success",
+        schedulingDemoProdAvail.hasActiveDemo
+          ? "Demo queued as Postponed."
+          : "Demo scheduled."
+      );
     } catch (err) {
       rejectTarget();
+      if (err instanceof ApiRequestError && err.status === 422 && err.errors) {
+        if (err.errors.start_date?.[0]) setDemoStartDateError(err.errors.start_date[0]);
+        if (err.errors.end_date?.[0]) setDemoEndDateError(err.errors.end_date[0]);
+      }
       const prodErr =
         err instanceof ApiRequestError && err.status === 422
-          ? err.errors?.product_id?.[0]
+          ? err.errors?.start_date?.[0] ?? err.errors?.product_id?.[0]
           : undefined;
       emitToast(
         "error",
@@ -3637,41 +3680,32 @@ export default function SalesFunnelPage({
               onSubmit={handleConfirmScheduleDemo}
               style={{ display: "flex", flexDirection: "column", gap: 14 }}
             >
-              {(() => {
-                const matchedProd = (
-                  (lookups?.products ?? []) as Array<Record<string, unknown>>
-                ).find(
-                  (p) =>
-                    String(p.name ?? "").toLowerCase() ===
-                    schedulingDemoOpp.product.toLowerCase()
-                );
-                const prodId = Number(matchedProd?.id ?? 0);
-                const globalBusy = (
-                  (lookups as Record<string, unknown> | null)
-                    ?.busy_demo_product_ids ?? []
-                ) as unknown[];
-                const isBusy =
-                  matchedProd?.has_active_demo === true ||
-                  (prodId > 0 &&
-                    Array.isArray(globalBusy) &&
-                    globalBusy.some((id) => Number(id) === prodId));
-                if (!isBusy) return null;
-                return (
-                  <div
-                    style={{
-                      padding: "8px 12px",
-                      borderRadius: 8,
-                      backgroundColor: "#fffbeb",
-                      border: "1px solid #fde68a",
-                      color: "#92400e",
-                      fontSize: 12.5,
-                    }}
-                  >
-                    <strong>{schedulingDemoOpp.product}</strong> is currently
-                    scheduled in an active demo.
-                  </div>
-                );
-              })()}
+              {schedulingDemoProdAvail.hasActiveDemo && (
+                <div
+                  style={{
+                    padding: "8px 12px",
+                    borderRadius: 8,
+                    backgroundColor: "#fffbeb",
+                    border: "1px solid #fde68a",
+                    color: "#92400e",
+                    fontSize: 12.5,
+                  }}
+                >
+                  {schedulingDemoProdAvail.nextAvailableDate ? (
+                    <>
+                      Active demo for <strong>{schedulingDemoOpp.product}</strong>{" "}
+                      ends on <strong>{schedulingDemoProdAvail.nextAvailableDate}</strong>.
+                      Scheduling on or after this date will automatically be set
+                      to <strong>Postponed</strong>.
+                    </>
+                  ) : (
+                    <>
+                      <strong>{schedulingDemoOpp.product}</strong> is currently
+                      scheduled in an active demo.
+                    </>
+                  )}
+                </div>
+              )}
               {/* Row 1: Start date & Start time */}
               <div className={styles.formRow}>
                 <div className={styles.formField}>
@@ -3681,10 +3715,28 @@ export default function SalesFunnelPage({
                   <input
                     type="date"
                     required
+                    min={
+                      schedulingDemoProdAvail.hasActiveDemo &&
+                      schedulingDemoProdAvail.nextAvailableDate
+                        ? schedulingDemoProdAvail.nextAvailableDate
+                        : undefined
+                    }
                     className={styles.input}
                     value={demoStartDate}
-                    onChange={(e) => setDemoStartDate(e.target.value)}
+                    onChange={(e) => {
+                      const nextStart = e.target.value;
+                      setDemoStartDate(nextStart);
+                      setDemoStartDateError(null);
+                      if (demoEndDate < nextStart) {
+                        setDemoEndDate(nextStart);
+                      }
+                    }}
                   />
+                  {demoStartDateError && (
+                    <span style={{ fontSize: 12, color: "#e11d48", marginTop: 4 }}>
+                      {demoStartDateError}
+                    </span>
+                  )}
                 </div>
 
                 <div className={styles.formField}>
@@ -3701,13 +3753,25 @@ export default function SalesFunnelPage({
               {/* Row 2: End date & Demonstrated by */}
               <div className={styles.formRow}>
                 <div className={styles.formField}>
-                  <label className={styles.formLabel}>End date</label>
+                  <label className={styles.formLabel}>
+                    End date <span className={styles.requiredStar}>*</span>
+                  </label>
                   <input
                     type="date"
+                    required
+                    min={demoStartDate || undefined}
                     className={styles.input}
                     value={demoEndDate}
-                    onChange={(e) => setDemoEndDate(e.target.value)}
+                    onChange={(e) => {
+                      setDemoEndDate(e.target.value);
+                      setDemoEndDateError(null);
+                    }}
                   />
+                  {demoEndDateError && (
+                    <span style={{ fontSize: 12, color: "#e11d48", marginTop: 4 }}>
+                      {demoEndDateError}
+                    </span>
+                  )}
                 </div>
 
                 <div className={styles.formField}>

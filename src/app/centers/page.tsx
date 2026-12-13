@@ -35,11 +35,13 @@ import {
 import { useAuth } from "@/context/AuthContext";
 import { useVoice } from "@/context/VoiceContext";
 import { useAsyncExport } from "@/hooks/useAsyncExport";
+import { downloadCsvFile } from "@/lib/csvExport";
 import VoiceRecorderButton from "../_Components/VoiceRecorderButton/VoiceRecorderButton";
 import MapLocationPicker, {
   type ResolvedPlace,
 } from "../_Components/MapLocationPicker/MapLocationPicker";
 import { canEditModule } from "@/lib/permissions";
+import { getProductDemoAvailability } from "@/lib/demoAvailability";
 
 interface DoctorAtCenter {
   id?: number;
@@ -199,62 +201,48 @@ export default function CentersPage() {
 
   // Step 3: Staff & Team Members
   const [staffList, setStaffList] = useState<StaffMember[]>([]);
+  const [editingStepStaffId, setEditingStepStaffId] = useState<string | null>(null);
   const [staffFullName, setStaffFullName] = useState("");
   const [staffCountryCode, setStaffCountryCode] = useState("+20 (EG)");
   const [staffPhone, setStaffPhone] = useState("");
   const [staffPosition, setStaffPosition] = useState("");
   const [staffEmail, setStaffEmail] = useState("");
 
-  // Drawer Inline Staff Edit State
-  const [drawerStaffFormOpen, setDrawerStaffFormOpen] = useState(false);
-  const [editingDrawerStaffId, setEditingDrawerStaffId] = useState<string | null>(null);
-  const [drawerStaffName, setDrawerStaffName] = useState("");
-  const [drawerStaffCc, setDrawerStaffCc] = useState("+20 (EG)");
-  const [drawerStaffPhone, setDrawerStaffPhone] = useState("");
-  const [drawerStaffPosition, setDrawerStaffPosition] = useState("");
-  const [drawerStaffEmail, setDrawerStaffEmail] = useState("");
-
   // Record Demo Modal State (from Center View Details Drawer)
   const [recordDemoCenter, setRecordDemoCenter] = useState<Center | null>(null);
   const [demoProductId, setDemoProductId] = useState("");
   const [demoDoctorId, setDemoDoctorId] = useState("");
   const [demoDate, setDemoDate] = useState(() => getTodayIso());
+  const [demoEndDate, setDemoEndDate] = useState(() => getTodayIso());
   const [demoTime, setDemoTime] = useState("10:00");
   const [demoPriority, setDemoPriority] = useState("medium");
   const [demoLocation, setDemoLocation] = useState("");
   const [demoNotes, setDemoNotes] = useState("");
   const [demoProductError, setDemoProductError] = useState<string | null>(null);
-  const [centerBusyProductIds, setCenterBusyProductIds] = useState<number[]>([]);
+  const [demoStartDateError, setDemoStartDateError] = useState<string | null>(null);
+  const [demoEndDateError, setDemoEndDateError] = useState<string | null>(null);
+  const [centerActiveDemoProducts, setCenterActiveDemoProducts] = useState<
+    Record<string, unknown> | null
+  >(null);
 
-  const busyDemoProductIdSet = useMemo(() => {
-    const ids = new Set<number>(centerBusyProductIds);
-    const globalBusy = (lookups as Record<string, unknown> | null)?.busy_demo_product_ids;
-    if (Array.isArray(globalBusy)) {
-      globalBusy.forEach((id) => {
-        const n = Number(id);
-        if (!isNaN(n) && n > 0) ids.add(n);
-      });
-    }
-    productRecords.forEach((p) => {
-      if (p.has_active_demo === true && p.id != null) {
-        ids.add(Number(p.id));
-      }
-    });
-    return ids;
-  }, [centerBusyProductIds, lookups, productRecords]);
+  const selectedCenterDemoAvail = useMemo(
+    () =>
+      getProductDemoAvailability(
+        demoProductId ? Number(demoProductId) : null,
+        lookups as Record<string, unknown> | null,
+        centerActiveDemoProducts
+      ),
+    [demoProductId, lookups, centerActiveDemoProducts]
+  );
 
   // Open Drawer
   const handleOpenDrawer = (center: Center) => {
     setViewingCenter(center);
-    setDrawerStaffFormOpen(false);
-    setEditingDrawerStaffId(null);
   };
 
   // Close Drawer
   const handleCloseDrawer = () => {
     setViewingCenter(null);
-    setDrawerStaffFormOpen(false);
-    setEditingDrawerStaffId(null);
   };
 
   // Auto-fill ONLY (name, address, governorate_id) + map coords from resolved place
@@ -291,6 +279,11 @@ export default function CentersPage() {
     setOurProducts([]);
     setCompetitorProducts([]);
     setStaffList([]);
+    setEditingStepStaffId(null);
+    setStaffFullName("");
+    setStaffPhone("");
+    setStaffPosition("");
+    setStaffEmail("");
     setIsModalOpen(true);
   };
 
@@ -311,6 +304,11 @@ export default function CentersPage() {
     setOurProducts(center.products || []);
     setCompetitorProducts(center.competitorProducts || []);
     setStaffList(center.staff || []);
+    setEditingStepStaffId(null);
+    setStaffFullName("");
+    setStaffPhone("");
+    setStaffPosition("");
+    setStaffEmail("");
     setIsModalOpen(true);
   };
 
@@ -349,9 +347,45 @@ export default function CentersPage() {
   };
 
   // Step 3: Staff Handlers
+  const handleCancelEditStaff = () => {
+    setEditingStepStaffId(null);
+    setStaffFullName("");
+    setStaffPhone("");
+    setStaffPosition("");
+    setStaffEmail("");
+  };
+
+  const handleEditStaffMember = (member: StaffMember) => {
+    setEditingStepStaffId(member.id);
+    setStaffFullName(member.name);
+    setStaffCountryCode(member.countryCode || "+20 (EG)");
+    setStaffPhone(member.phone);
+    setStaffPosition(member.position);
+    setStaffEmail(member.email || "");
+  };
+
   const handleAddStaff = (e: React.FormEvent) => {
     e.preventDefault();
     if (!staffFullName.trim()) return;
+
+    if (editingStepStaffId) {
+      setStaffList((prev) =>
+        prev.map((m) =>
+          m.id === editingStepStaffId
+            ? {
+                ...m,
+                name: staffFullName.trim(),
+                countryCode: staffCountryCode,
+                phone: staffPhone.trim() || "100 000 0000",
+                position: staffPosition || positionOptions[0]?.label || "Owner",
+                email: staffEmail.trim() || undefined,
+              }
+            : m
+        )
+      );
+      handleCancelEditStaff();
+      return;
+    }
 
     const newStaff: StaffMember = {
       id: "staff-" + Date.now(),
@@ -363,140 +397,57 @@ export default function CentersPage() {
     };
 
     setStaffList([...staffList, newStaff]);
-    setStaffFullName("");
-    setStaffPhone("");
-    setStaffPosition("");
-    setStaffEmail("");
+    handleCancelEditStaff();
   };
 
   const handleRemoveStaff = (id: string) => {
     setStaffList(staffList.filter((s) => s.id !== id));
-  };
-
-  // Drawer Inline Staff Handlers
-  const syncCenterStaffState = (centerId: string, nextStaff: StaffMember[]) => {
-    setCenters((prev) =>
-      prev.map((c) => (c.id === centerId ? { ...c, staff: nextStaff } : c))
-    );
-    setViewingCenter((prev) =>
-      prev && prev.id === centerId ? { ...prev, staff: nextStaff } : prev
-    );
-  };
-
-  const handleOpenAddDrawerStaff = () => {
-    setEditingDrawerStaffId(null);
-    setDrawerStaffName("");
-    setDrawerStaffCc("+20 (EG)");
-    setDrawerStaffPhone("");
-    setDrawerStaffPosition(positionOptions[0]?.label || "");
-    setDrawerStaffEmail("");
-    setDrawerStaffFormOpen(true);
-  };
-
-  const handleOpenEditDrawerStaff = (member: StaffMember) => {
-    setEditingDrawerStaffId(member.id);
-    setDrawerStaffName(member.name);
-    setDrawerStaffCc(member.countryCode || "+20 (EG)");
-    setDrawerStaffPhone(member.phone);
-    setDrawerStaffPosition(member.position);
-    setDrawerStaffEmail(member.email || "");
-    setDrawerStaffFormOpen(true);
-  };
-
-  const handleSaveDrawerStaff = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!viewingCenter || !drawerStaffName.trim()) return;
-    const posOpt = positionOptions.find(
-      (p) =>
-        p.label.toLowerCase() === drawerStaffPosition.toLowerCase() ||
-        p.value === drawerStaffPosition
-    );
-    const payload = {
-      name: drawerStaffName.trim(),
-      phone_cc: drawerStaffCc.split(" ")[0] || "+20",
-      phone: drawerStaffPhone.trim(),
-      position: posOpt?.value ?? positionOptions[0]?.value ?? "owner",
-      ...(drawerStaffEmail.trim() ? { email: drawerStaffEmail.trim() } : {}),
-    };
-
-    try {
-      if (editingDrawerStaffId) {
-        const res = await centersService
-          .staff(viewingCenter.id)
-          .update(editingDrawerStaffId, payload);
-        const d = (res.data ?? {}) as Record<string, unknown>;
-        const updatedMember: StaffMember = {
-          id: String(d.id ?? editingDrawerStaffId),
-          name: String(d.name ?? drawerStaffName.trim()),
-          phone: String(d.phone ?? drawerStaffPhone.trim()),
-          countryCode: drawerStaffCc,
-          position: String(d.position_label ?? posOpt?.label ?? drawerStaffPosition),
-          email: d.email ? String(d.email) : drawerStaffEmail.trim() || undefined,
-        };
-        const nextStaff = viewingCenter.staff.map((m) =>
-          m.id === editingDrawerStaffId ? updatedMember : m
-        );
-        syncCenterStaffState(viewingCenter.id, nextStaff);
-        emitToast("success", "Staff member updated.");
-      } else {
-        const res = await centersService.staff(viewingCenter.id).create(payload);
-        const d = (res.data ?? {}) as Record<string, unknown>;
-        const newMember: StaffMember = {
-          id: String(d.id ?? "staff-" + Date.now()),
-          name: String(d.name ?? drawerStaffName.trim()),
-          phone: String(d.phone ?? drawerStaffPhone.trim()),
-          countryCode: drawerStaffCc,
-          position: String(d.position_label ?? posOpt?.label ?? drawerStaffPosition),
-          email: d.email ? String(d.email) : drawerStaffEmail.trim() || undefined,
-        };
-        syncCenterStaffState(viewingCenter.id, [...viewingCenter.staff, newMember]);
-        emitToast("success", "Staff member added.");
-      }
-      setDrawerStaffFormOpen(false);
-      setEditingDrawerStaffId(null);
-    } catch (err) {
-      emitToast(
-        "error",
-        err instanceof ApiRequestError ? err.message : "Failed to save staff member."
-      );
-    }
-  };
-
-  const handleDeleteDrawerStaff = async (memberId: string) => {
-    if (!viewingCenter) return;
-    if (!confirm("Remove this staff member?")) return;
-    try {
-      await centersService.staff(viewingCenter.id).remove(memberId);
-      const nextStaff = viewingCenter.staff.filter((m) => m.id !== memberId);
-      syncCenterStaffState(viewingCenter.id, nextStaff);
-      emitToast("success", "Staff member removed.");
-    } catch (err) {
-      emitToast(
-        "error",
-        err instanceof ApiRequestError ? err.message : "Failed to remove staff member."
-      );
+    if (editingStepStaffId === id) {
+      handleCancelEditStaff();
     }
   };
 
   // Record Demo Modal Handlers (from Center View Details Drawer)
+  const handleSelectCenterDemoProduct = (nextProdId: string) => {
+    setDemoProductId(nextProdId);
+    setDemoProductError(null);
+    setDemoStartDateError(null);
+    const avail = getProductDemoAvailability(
+      nextProdId ? Number(nextProdId) : null,
+      lookups as Record<string, unknown> | null,
+      centerActiveDemoProducts
+    );
+    if (avail.hasActiveDemo && avail.nextAvailableDate) {
+      if (demoDate < avail.nextAvailableDate) {
+        setDemoDate(avail.nextAvailableDate);
+        if (demoEndDate < avail.nextAvailableDate) {
+          setDemoEndDate(avail.nextAvailableDate);
+        }
+      }
+    }
+  };
+
   const handleOpenRecordDemo = (center: Center) => {
+    const todayIso = getTodayIso();
     setRecordDemoCenter(center);
     setDemoProductId("");
     setDemoDoctorId("");
-    setDemoDate(getTodayIso());
+    setDemoDate(todayIso);
+    setDemoEndDate(todayIso);
     setDemoTime("10:00");
     setDemoPriority("medium");
     setDemoLocation(center.address || "");
     setDemoNotes("");
     setDemoProductError(null);
+    setDemoStartDateError(null);
+    setDemoEndDateError(null);
     centersService
       .summary(center.id)
       .then((res) => {
-        const busy = (res.data as Record<string, unknown> | undefined)?.busy_demo_product_ids;
-        if (Array.isArray(busy)) {
-          setCenterBusyProductIds(
-            busy.map((id) => Number(id)).filter((n) => !isNaN(n) && n > 0)
-          );
+        const activeMap = (res.data as Record<string, unknown> | undefined)
+          ?.active_demo_products as Record<string, unknown> | undefined;
+        if (activeMap && typeof activeMap === "object") {
+          setCenterActiveDemoProducts(activeMap);
         }
       })
       .catch(() => {});
@@ -506,26 +457,36 @@ export default function CentersPage() {
     e.preventDefault();
     if (!recordDemoCenter) return;
     if (!demoProductId) {
-      setDemoProductError("Please select an available product.");
+      setDemoProductError("Please select a product.");
       return;
     }
     setDemoProductError(null);
+    setDemoStartDateError(null);
+    setDemoEndDateError(null);
     try {
       await centersService.createDemo(recordDemoCenter.id, {
         product_id: Number(demoProductId),
         ...(demoDoctorId ? { doctor_id: Number(demoDoctorId) } : {}),
         start_date: demoDate,
+        end_date: demoEndDate || demoDate,
         start_time: demoTime || null,
         priority: demoPriority,
         location: demoLocation.trim() || null,
         notes: demoNotes.trim() || null,
       });
-      emitToast("success", "Demo scheduled.");
+      emitToast(
+        "success",
+        selectedCenterDemoAvail.hasActiveDemo
+          ? "Demo queued as Postponed."
+          : "Demo scheduled."
+      );
       setRecordDemoCenter(null);
       void refreshLookups();
     } catch (err) {
-      if (err instanceof ApiRequestError && err.status === 422 && err.errors?.product_id?.[0]) {
-        setDemoProductError(err.errors.product_id[0]);
+      if (err instanceof ApiRequestError && err.status === 422 && err.errors) {
+        if (err.errors.product_id?.[0]) setDemoProductError(err.errors.product_id[0]);
+        if (err.errors.start_date?.[0]) setDemoStartDateError(err.errors.start_date[0]);
+        if (err.errors.end_date?.[0]) setDemoEndDateError(err.errors.end_date[0]);
       }
       emitToast(
         "error",
@@ -608,7 +569,9 @@ export default function CentersPage() {
       const posOpt = positionOptions.find(
         (p) => p.label.toLowerCase() === s.position.toLowerCase() || p.value === s.position
       );
+      const numericId = Number(s.id);
       return {
+        ...(Number.isInteger(numericId) && numericId > 0 ? { id: numericId } : {}),
         name: s.name,
         phone_cc: s.countryCode.split(" ")[0] || "+20",
         phone: s.phone,
@@ -629,7 +592,7 @@ export default function CentersPage() {
       notes: existingNotes || null,
       ...(installedProductsPayload.length > 0 ? { installed_products: installedProductsPayload } : {}),
       ...(competitorsPayload.length > 0 ? { competitors: competitorsPayload } : {}),
-      ...(staffPayload.length > 0 ? { staff: staffPayload } : {}),
+      ...(staffPayload.length > 0 || editingCenterId ? { staff: staffPayload } : {}),
       ...(transcriptionId
         ? { voice_transcription_id: transcriptionId, voice_transcription_field: "notes" }
         : {}),
@@ -742,12 +705,6 @@ export default function CentersPage() {
     }
   };
 
-  const handleExport = () => {
-    if (!exporting) {
-      void startExport(() => centersService.export());
-    }
-  };
-
   // Filtered Centers
   const filteredCenters = useMemo(() => {
     return centers.filter((center) => {
@@ -770,6 +727,29 @@ export default function CentersPage() {
     });
   }, [centers, searchTerm, selectedType, selectedGov]);
 
+  const handleExport = () => {
+    if (!exporting) {
+      void startExport(
+        () => centersService.export(),
+        () =>
+          downloadCsvFile(
+            `ViewTec_Centers_Export_${new Date().toISOString().slice(0, 10)}.csv`,
+            ["Name", "Type", "Governorate", "Address", "Map Link", "Our Devices", "Competitors", "Notes"],
+            filteredCenters.map((c) => [
+              c.name,
+              c.type,
+              c.governorate,
+              c.address,
+              c.mapLink,
+              c.products.join(" | "),
+              c.competitorProducts.join(" | "),
+              c.notes,
+            ])
+          )
+      );
+    }
+  };
+
   return (
     <div className={styles.container}>
       {/* Page Header */}
@@ -784,9 +764,10 @@ export default function CentersPage() {
             type="button"
             className={styles.exportBtn}
             onClick={handleExport}
+            disabled={exporting}
           >
             <FontAwesomeIcon icon={faFileExport} />
-            <span>Export</span>
+            <span>{exporting ? "Exporting..." : "Export"}</span>
           </button>
           {canEditCenters && (
             <button
@@ -1053,95 +1034,9 @@ export default function CentersPage() {
 
               {/* STAFF & TEAM MEMBERS */}
               <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                  <span className={styles.drawerSectionHeading}>
-                    STAFF & TEAM MEMBERS
-                  </span>
-                  {(viewingCenter.canEditStaff || canEditCenters) && (
-                    <button
-                      type="button"
-                      className={styles.reviewEditBtn}
-                      onClick={handleOpenAddDrawerStaff}
-                    >
-                      <FontAwesomeIcon icon={faPlus} style={{ marginRight: 4 }} />
-                      Add Staff
-                    </button>
-                  )}
-                </div>
-
-                {drawerStaffFormOpen && (
-                  <form
-                    onSubmit={handleSaveDrawerStaff}
-                    style={{
-                      padding: 12,
-                      borderRadius: 10,
-                      border: "1px solid #e2e8f0",
-                      backgroundColor: "#f8fafc",
-                      display: "flex",
-                      flexDirection: "column",
-                      gap: 10,
-                    }}
-                  >
-                    <input
-                      type="text"
-                      required
-                      placeholder="Full name *"
-                      className={styles.input}
-                      value={drawerStaffName}
-                      onChange={(e) => setDrawerStaffName(e.target.value)}
-                    />
-                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-                      <input
-                        type="text"
-                        required
-                        placeholder="Phone (e.g. 1001112233) *"
-                        className={styles.input}
-                        value={drawerStaffPhone}
-                        onChange={(e) => setDrawerStaffPhone(e.target.value)}
-                      />
-                      <select
-                        required
-                        className={styles.input}
-                        value={drawerStaffPosition}
-                        onChange={(e) => setDrawerStaffPosition(e.target.value)}
-                      >
-                        <option value="">Select position...</option>
-                        {positionOptions.map((pos) => (
-                          <option key={pos.value} value={pos.label}>
-                            {pos.label}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <input
-                      type="email"
-                      placeholder="Email (optional)"
-                      className={styles.input}
-                      value={drawerStaffEmail}
-                      onChange={(e) => setDrawerStaffEmail(e.target.value)}
-                    />
-                    <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-                      <button
-                        type="button"
-                        className={styles.cancelBtn}
-                        style={{ padding: "6px 12px", fontSize: 12 }}
-                        onClick={() => {
-                          setDrawerStaffFormOpen(false);
-                          setEditingDrawerStaffId(null);
-                        }}
-                      >
-                        Cancel
-                      </button>
-                      <button
-                        type="submit"
-                        className={styles.saveChangesBtn}
-                        style={{ padding: "6px 14px", fontSize: 12 }}
-                      >
-                        {editingDrawerStaffId ? "Update" : "Save"}
-                      </button>
-                    </div>
-                  </form>
-                )}
+                <span className={styles.drawerSectionHeading}>
+                  STAFF & TEAM MEMBERS
+                </span>
 
                 {viewingCenter.staff.length === 0 ? (
                   <div className={styles.drawerEmptyBox}>
@@ -1160,27 +1055,6 @@ export default function CentersPage() {
                             {member.phone ? ` · ${member.countryCode} ${member.phone}` : ""}
                           </span>
                         </div>
-                        {(viewingCenter.canEditStaff || canEditCenters) && (
-                          <div style={{ display: "flex", gap: 6 }}>
-                            <button
-                              type="button"
-                              className={styles.cardActionBtn}
-                              title="Edit staff member"
-                              onClick={() => handleOpenEditDrawerStaff(member)}
-                            >
-                              <FontAwesomeIcon icon={faPen} />
-                            </button>
-                            <button
-                              type="button"
-                              className={styles.cardActionBtn}
-                              style={{ color: "#ef4444" }}
-                              title="Delete staff member"
-                              onClick={() => void handleDeleteDrawerStaff(member.id)}
-                            >
-                              <FontAwesomeIcon icon={faTrashCan} />
-                            </button>
-                          </div>
-                        )}
                       </div>
                     ))}
                   </div>
@@ -1676,10 +1550,23 @@ export default function CentersPage() {
                       </div>
                     </div>
 
-                    <button type="submit" className={styles.addStaffBtn}>
-                      <FontAwesomeIcon icon={faPlus} />
-                      <span>Add to staff list</span>
-                    </button>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      <button type="submit" className={styles.addStaffBtn}>
+                        <FontAwesomeIcon icon={editingStepStaffId ? faCheck : faPlus} />
+                        <span>
+                          {editingStepStaffId ? "Update staff member" : "Add to staff list"}
+                        </span>
+                      </button>
+                      {editingStepStaffId && (
+                        <button
+                          type="button"
+                          className={styles.cancelBtn}
+                          onClick={handleCancelEditStaff}
+                        >
+                          Cancel
+                        </button>
+                      )}
+                    </div>
                   </form>
                 </div>
 
@@ -1709,15 +1596,25 @@ export default function CentersPage() {
                               {member.email ? ` · ${member.email}` : ""}
                             </span>
                           </div>
-                          <button
-                            type="button"
-                            className={styles.cardActionBtn}
-                            style={{ color: "#ef4444" }}
-                            onClick={() => handleRemoveStaff(member.id)}
-                            title="Remove staff member"
-                          >
-                            <FontAwesomeIcon icon={faTrashCan} />
-                          </button>
+                          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                            <button
+                              type="button"
+                              className={styles.cardActionBtn}
+                              onClick={() => handleEditStaffMember(member)}
+                              title="Edit staff member"
+                            >
+                              <FontAwesomeIcon icon={faPen} />
+                            </button>
+                            <button
+                              type="button"
+                              className={styles.cardActionBtn}
+                              style={{ color: "#ef4444" }}
+                              onClick={() => handleRemoveStaff(member.id)}
+                              title="Remove staff member"
+                            >
+                              <FontAwesomeIcon icon={faTrashCan} />
+                            </button>
+                          </div>
                         </div>
                       ))}
                     </div>
@@ -2018,24 +1915,21 @@ export default function CentersPage() {
                   required
                   className={styles.input}
                   value={demoProductId}
-                  onChange={(e) => {
-                    setDemoProductId(e.target.value);
-                    setDemoProductError(null);
-                  }}
+                  onChange={(e) => handleSelectCenterDemoProduct(e.target.value)}
                 >
                   <option value="">Select product...</option>
                   {productRecords.map((prod) => {
                     const pid = Number(prod.id ?? 0);
                     const pName = String(prod.name ?? "");
-                    const isBusy = pid > 0 && busyDemoProductIdSet.has(pid);
+                    const avail = getProductDemoAvailability(
+                      pid,
+                      lookups as Record<string, unknown> | null,
+                      centerActiveDemoProducts
+                    );
                     return (
-                      <option
-                        key={pid || pName}
-                        value={String(pid)}
-                        disabled={isBusy}
-                      >
-                        {isBusy
-                          ? `${pName} — Currently scheduled in active demo`
+                      <option key={pid || pName} value={String(pid)}>
+                        {avail.hasActiveDemo && avail.nextAvailableDate
+                          ? `${pName} (Next available: ${avail.nextAvailableDate})`
                           : pName}
                       </option>
                     );
@@ -2071,16 +1965,65 @@ export default function CentersPage() {
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
                 <div className={styles.formField}>
                   <label className={styles.formLabel}>
-                    Demo date <span className={styles.requiredStar}>*</span>
+                    Start date <span className={styles.requiredStar}>*</span>
                   </label>
                   <input
                     type="date"
                     required
+                    min={
+                      selectedCenterDemoAvail.hasActiveDemo &&
+                      selectedCenterDemoAvail.nextAvailableDate
+                        ? selectedCenterDemoAvail.nextAvailableDate
+                        : undefined
+                    }
                     className={styles.input}
                     value={demoDate}
-                    onChange={(e) => setDemoDate(e.target.value)}
+                    onChange={(e) => {
+                      const nextStart = e.target.value;
+                      setDemoDate(nextStart);
+                      setDemoStartDateError(null);
+                      if (demoEndDate < nextStart) {
+                        setDemoEndDate(nextStart);
+                      }
+                    }}
                   />
+                  {selectedCenterDemoAvail.hasActiveDemo &&
+                    selectedCenterDemoAvail.nextAvailableDate && (
+                      <span style={{ fontSize: 11.5, color: "#b45309", marginTop: 4 }}>
+                        Active demo ends on {selectedCenterDemoAvail.nextAvailableDate}. Scheduling
+                        on or after this date will automatically be set to Postponed.
+                      </span>
+                    )}
+                  {demoStartDateError && (
+                    <span style={{ fontSize: 12, color: "#e11d48" }}>
+                      {demoStartDateError}
+                    </span>
+                  )}
                 </div>
+                <div className={styles.formField}>
+                  <label className={styles.formLabel}>
+                    End date <span className={styles.requiredStar}>*</span>
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    min={demoDate || undefined}
+                    className={styles.input}
+                    value={demoEndDate}
+                    onChange={(e) => {
+                      setDemoEndDate(e.target.value);
+                      setDemoEndDateError(null);
+                    }}
+                  />
+                  {demoEndDateError && (
+                    <span style={{ fontSize: 12, color: "#e11d48" }}>
+                      {demoEndDateError}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
                 <div className={styles.formField}>
                   <label className={styles.formLabel}>Time</label>
                   <input
@@ -2088,6 +2031,20 @@ export default function CentersPage() {
                     className={styles.input}
                     value={demoTime}
                     onChange={(e) => setDemoTime(e.target.value)}
+                  />
+                </div>
+                <div className={styles.formField}>
+                  <label className={styles.formLabel}>Status</label>
+                  <input
+                    type="text"
+                    readOnly
+                    className={styles.input}
+                    style={{ backgroundColor: "#f8fafc", color: "#475569" }}
+                    value={
+                      selectedCenterDemoAvail.hasActiveDemo
+                        ? "Postponed (auto)"
+                        : "Scheduled (auto)"
+                    }
                   />
                 </div>
               </div>

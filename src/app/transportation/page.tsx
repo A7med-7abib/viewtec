@@ -29,6 +29,7 @@ import {
   tripsService,
 } from "@/lib/api";
 import { useAsyncExport } from "@/hooks/useAsyncExport";
+import { downloadCsvFile } from "@/lib/csvExport";
 import { useAuth } from "@/context/AuthContext";
 import { canEditModule } from "@/lib/permissions";
 import { useVoice } from "@/context/VoiceContext";
@@ -204,12 +205,6 @@ export default function TransportationPage() {
     }
   };
 
-  const handleExportMonthly = () => {
-    if (!exporting) {
-      void startExport(() => tripsService.export({ format: "xlsx" }));
-    }
-  };
-
   const handleSaveTrip = async (e: React.FormEvent) => {
     e.preventDefault();
 
@@ -354,6 +349,28 @@ export default function TransportationPage() {
     });
   }, [trips, searchTerm, selectedMonth]);
 
+  const handleExportMonthly = () => {
+    if (!exporting) {
+      void startExport(
+        () => tripsService.export({ format: "xlsx" }),
+        () =>
+          downloadCsvFile(
+            `ViewTec_Trips_Export_${new Date().toISOString().slice(0, 10)}.csv`,
+            ["Date", "Month", "Route", "Stops Cost (EGP)", "Other Expenses (EGP)", "Total Cost (EGP)", "Notes"],
+            filteredTrips.map((tr) => [
+              tr.date,
+              tr.monthYear,
+              tr.stops.map((s) => s.location).join(" -> "),
+              tr.stops.reduce((sum, s) => sum + s.costFromPrev, 0),
+              tr.otherExpenses,
+              tr.totalCost,
+              tr.notes,
+            ])
+          )
+      );
+    }
+  };
+
   return (
     <div className={styles.container}>
       {/* Page Header */}
@@ -368,9 +385,10 @@ export default function TransportationPage() {
             type="button"
             className={styles.exportBtn}
             onClick={handleExportMonthly}
+            disabled={exporting}
           >
             <FontAwesomeIcon icon={faFileExport} />
-            <span>Export monthly</span>
+            <span>{exporting ? "Exporting..." : "Export monthly"}</span>
           </button>
           {canEditTrips && (
             <button

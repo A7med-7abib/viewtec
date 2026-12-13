@@ -11,14 +11,13 @@ import {
   adminUsersService,
   ApiRequestError,
   emitToast,
-  extractLookupNames,
   mapEngineerFromApi,
-  resolveLookupId,
   syncVoiceTranscriptToSavedRecord,
 } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import { useVoice } from "@/context/VoiceContext";
 import { useAsyncExport } from "@/hooks/useAsyncExport";
+import { downloadCsvFile } from "@/lib/csvExport";
 import { WORKSPACE_MODULES } from "@/lib/permissions";
 import type { ModulePermissionLevel } from "@/types/api";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
@@ -68,10 +67,21 @@ export default function TeamPage() {
   const { lookups } = useAuth();
   const { consumePendingForSave, resumePendingForTargetType } = useVoice();
 
-  const REGIONS = useMemo(
-    () => extractLookupNames(lookups?.regions),
-    [lookups?.regions]
-  );
+  const [apiRegions, setApiRegions] = useState<Array<Record<string, unknown>>>([]);
+
+  const regionOptions = useMemo(() => {
+    const raw = (
+      Array.isArray(lookups?.regions) && lookups.regions.length > 0
+        ? lookups.regions
+        : apiRegions
+    ) as Array<Record<string, unknown>>;
+    return raw
+      .map((r) => ({
+        id: String(r.id ?? ""),
+        name: String(r.name ?? r.name_en ?? r.name_ar ?? ""),
+      }))
+      .filter((r) => r.id && r.name);
+  }, [lookups?.regions, apiRegions]);
 
   const [engineers, setEngineers] = useState<Engineer[]>([]);
 
@@ -96,6 +106,10 @@ export default function TeamPage() {
         setEngineers(
           rows.map((u, idx) => mapEngineerFromApi(u as Record<string, unknown>, idx))
         );
+        const resRegions = (res as unknown as Record<string, unknown>).regions;
+        if (Array.isArray(resRegions)) {
+          setApiRegions(resRegions as Array<Record<string, unknown>>);
+        }
       })
       .catch((err) => {
         if (!active) return;
@@ -146,7 +160,7 @@ export default function TeamPage() {
   const [formEmail, setFormEmail] = useState("");
   const [formPhone, setFormPhone] = useState("");
   const [formJobTitle, setFormJobTitle] = useState("");
-  const [formRegion, setFormRegion] = useState("");
+  const [formRegionId, setFormRegionId] = useState("");
   const [formStatus, setFormStatus] = useState<Engineer["status"]>("Active");
   const [formPassword, setFormPassword] = useState("");
   const [formNotes, setFormNotes] = useState("");
@@ -238,7 +252,7 @@ export default function TeamPage() {
     setFormEmail("");
     setFormPhone("");
     setFormJobTitle(JOB_TITLES[0] ?? "");
-    setFormRegion(REGIONS[0] ?? "");
+    setFormRegionId(regionOptions[0]?.id ?? "");
     setFormStatus("Active");
     setFormPassword("");
     setFormNotes("");
@@ -253,7 +267,10 @@ export default function TeamPage() {
     setFormEmail(eng.email);
     setFormPhone(eng.phone);
     setFormJobTitle(eng.jobTitle);
-    setFormRegion(eng.region);
+    const matchedReg = regionOptions.find(
+      (r) => r.name.toLowerCase() === eng.region.toLowerCase()
+    );
+    setFormRegionId(matchedReg?.id ?? regionOptions[0]?.id ?? "");
     setFormStatus(eng.status);
     setFormPassword(eng.password || "");
     setFormNotes(eng.notes || "");
@@ -314,11 +331,9 @@ export default function TeamPage() {
         ? (parts[0][0] + parts[1][0]).toUpperCase()
         : formName.trim().slice(0, 2).toUpperCase();
 
-    const regionId = resolveLookupId(
-      lookups?.regions as Array<Record<string, unknown>> | undefined,
-      formRegion,
-      1
-    );
+    const regionId = formRegionId ? Number(formRegionId) : null;
+    const regionLabel =
+      regionOptions.find((r) => r.id === formRegionId)?.name ?? "";
 
     const existingNotes = formNotes.trim();
     let savedId = editingId || "";
@@ -396,7 +411,7 @@ export default function TeamPage() {
                   email: formEmail.trim(),
                   phone: formPhone.trim(),
                   jobTitle: formJobTitle,
-                  region: formRegion,
+                  region: regionLabel,
                   status: formStatus,
                   notes: initialDisplayNotes,
                 }
@@ -413,7 +428,7 @@ export default function TeamPage() {
           name: formName.trim(),
           initials: inits,
           avatarBg: AVATAR_COLORS[engineers.length % AVATAR_COLORS.length],
-          region: formRegion,
+          region: regionLabel,
           email: formEmail.trim(),
           phone: formPhone.trim(),
           jobTitle: formJobTitle,
@@ -439,7 +454,24 @@ export default function TeamPage() {
   // Export
   const handleExport = () => {
     if (!exporting) {
-      void startExport(() => adminUsersService.export());
+      void startExport(
+        () => adminUsersService.export(),
+        () =>
+          downloadCsvFile(
+            `ViewTec_Team_Export_${new Date().toISOString().slice(0, 10)}.csv`,
+            ["Name", "Email", "Phone", "Region", "Job Title", "Status", "Performance", "Notes"],
+            filteredEngineers.map((eng) => [
+              eng.name,
+              eng.email,
+              eng.phone,
+              eng.region,
+              eng.jobTitle,
+              eng.status,
+              eng.performance,
+              eng.notes ?? "",
+            ])
+          )
+      );
     }
   };
 
@@ -453,9 +485,9 @@ export default function TeamPage() {
         </div>
 
         <div className={styles.headerActions}>
-          <button type="button" className={styles.exportBtn} onClick={handleExport}>
+          <button type="button" className={styles.exportBtn} onClick={handleExport} disabled={exporting}>
             <FontAwesomeIcon icon={faFileExport} />
-            <span>Export report</span>
+            <span>{exporting ? "Exporting..." : "Export report"}</span>
           </button>
           <button type="button" className={styles.addBtn} onClick={handleOpenAdd}>
             <FontAwesomeIcon icon={faPlus} />
@@ -725,12 +757,13 @@ export default function TeamPage() {
                     <select
                       className={styles.input}
                       style={{ width: "100%", paddingRight: "32px" }}
-                      value={formRegion}
-                      onChange={(e) => setFormRegion(e.target.value)}
+                      value={formRegionId}
+                      onChange={(e) => setFormRegionId(e.target.value)}
                     >
-                      {REGIONS.map((r) => (
-                        <option key={r} value={r}>
-                          {r}
+                      <option value="">Select region...</option>
+                      {regionOptions.map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.name}
                         </option>
                       ))}
                     </select> 

@@ -122,6 +122,8 @@ export interface DataResponse<T> {
 export interface AsyncJobCreated {
   id: string;
   status: "queued" | "pending" | "processing" | "completed" | "failed";
+  download_url?: string | null;
+  download_path?: string | null;
 }
 
 export type VoiceTargetType =
@@ -151,5 +153,6 @@ export interface ExportJobResult {
   id: string;
   status: "pending" | "processing" | "completed" | "failed";
   download_url?: string | null;
+  download_path?: string | null;
   error?: string | null;
 }

@@ -32,6 +32,7 @@ import { useAuth } from "@/context/AuthContext";
 import { canEditModule } from "@/lib/permissions";
 import { useVoice } from "@/context/VoiceContext";
 import { useAsyncExport } from "@/hooks/useAsyncExport";
+import { downloadCsvFile } from "@/lib/csvExport";
 import VoiceRecorderButton from "../_Components/VoiceRecorderButton/VoiceRecorderButton";
 
 interface WorkplaceEntry {
@@ -427,7 +428,24 @@ export default function DoctorsPage() {
 
   const handleExport = () => {
     if (!exporting) {
-      void startExport(() => doctorsService.export());
+      void startExport(
+        () => doctorsService.export(),
+        () =>
+          downloadCsvFile(
+            `ViewTec_Doctors_Export_${new Date().toISOString().slice(0, 10)}.csv`,
+            ["Name", "Specialization", "Governorate", "Phone", "Workplaces", "Notes"],
+            filteredDoctors.map((doc) => [
+              doc.name,
+              doc.specialization,
+              doc.governorate,
+              doc.phone,
+              doc.workplaces
+                .map((w) => (w.days.length > 0 ? `${w.name} (${w.days.join(", ")})` : w.name))
+                .join(" | "),
+              doc.notes,
+            ])
+          )
+      );
     }
   };
 
@@ -444,9 +462,10 @@ export default function DoctorsPage() {
             type="button"
             className={styles.exportBtn}
             onClick={handleExport}
+            disabled={exporting}
           >
             <FontAwesomeIcon icon={faFileExport} />
-            <span>Export</span>
+            <span>{exporting ? "Exporting..." : "Export"}</span>
           </button>
           {canEditDoctors && (
             <button
