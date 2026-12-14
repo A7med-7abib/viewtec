@@ -18,6 +18,9 @@ export interface UserNavigation {
   show_team_page?: boolean;
   show_products_page?: boolean;
   show_admin_dashboard?: boolean;
+  show_calendar_page?: boolean;
+  show_visits_page?: boolean;
+  show_transportation_page?: boolean;
   [key: string]: unknown;
 }
 

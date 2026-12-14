@@ -14,7 +14,9 @@ import {
   extractLookupNames,
   formatShortDate,
   funnelService,
+  type FunnelProductLostReason,
   mapFunnelProductFromApi,
+  mapFunnelProductLostReason,
   mapLeadFromApi,
   mapLostReasonToApi,
   mapOpportunityFromApi,
@@ -159,6 +161,7 @@ export interface FunnelProductItem {
   lostCount: number;
   purchasedCount: number;
   lastStageChangedByName?: string;
+  lostReasons?: FunnelProductLostReason[];
 }
 
 function getTodayIso(): string {
@@ -568,6 +571,32 @@ export default function SalesFunnelPage({
   // View Invoice Modal (Purchase Stage)
   const [viewingInvoiceOpp, setViewingInvoiceOpp] =
     useState<OpportunityItem | null>(null);
+  const [viewingProductLost, setViewingProductLost] = useState<{
+    product: FunnelProductItem;
+    items: FunnelProductLostReason[];
+    loading: boolean;
+  } | null>(null);
+
+  const handleOpenProductLostReasons = async (prod: FunnelProductItem) => {
+    const initial = prod.lostReasons ?? [];
+    setViewingProductLost({ product: prod, items: initial, loading: true });
+    try {
+      const res = await funnelService.productLost(prod.id);
+      const rows = Array.isArray(res.data) ? res.data : [];
+      const mapped = rows.map((r) =>
+        mapFunnelProductLostReason(r as Record<string, unknown>)
+      );
+      setViewingProductLost((cur) =>
+        cur && cur.product.id === prod.id
+          ? { product: prod, items: mapped, loading: false }
+          : cur
+      );
+    } catch {
+      setViewingProductLost((cur) =>
+        cur && cur.product.id === prod.id ? { ...cur, loading: false } : cur
+      );
+    }
+  };
 
   // Open Lead History (fetched from backend API)
   const handleOpenLeadHistory = async (lead: LeadItem) => {
@@ -2802,9 +2831,15 @@ export default function SalesFunnelPage({
                       <span className={styles.pipelinePillGreen}>
                         {prod.intentCount} in Intent
                       </span>
-                      <span className={styles.pipelinePillRed}>
+                      <button
+                        type="button"
+                        className={styles.pipelinePillRed}
+                        style={{ border: "none", cursor: "pointer" }}
+                        title="View lost reasons"
+                        onClick={() => void handleOpenProductLostReasons(prod)}
+                      >
                         {prod.lostCount} lost
-                      </span>
+                      </button>
                       <span className={styles.pipelinePillGreen}>
                         {prod.purchasedCount} purchased
                       </span>
@@ -4191,6 +4226,101 @@ export default function SalesFunnelPage({
                 <span>Open in Sales Module</span>
                 <FontAwesomeIcon icon={faArrowRight} />
               </a>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================= PRODUCT LOST REASONS MODAL ================= */}
+      {viewingProductLost && (
+        <div
+          className={styles.modalOverlay}
+          onClick={() => setViewingProductLost(null)}
+        >
+          <div
+            className={styles.modalContent}
+            style={{ maxWidth: 580 }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className={styles.modalHeader}>
+              <div>
+                <h2 className={styles.modalTitle}>
+                  Lost Reasons — {viewingProductLost.product.name}
+                </h2>
+                <p className={styles.modalSubtitle}>
+                  {viewingProductLost.product.brandModel} ·{" "}
+                  {viewingProductLost.product.lostCount} lost opportunities
+                </p>
+              </div>
+              <button
+                type="button"
+                className={styles.closeIconBtn}
+                onClick={() => setViewingProductLost(null)}
+              >
+                <FontAwesomeIcon icon={faXmark} />
+              </button>
+            </div>
+
+            {viewingProductLost.loading && viewingProductLost.items.length === 0 ? (
+              <div style={{ padding: "20px 0", textAlign: "center", color: "#64748b" }}>
+                Loading lost reasons...
+              </div>
+            ) : viewingProductLost.items.length === 0 ? (
+              <div style={{ padding: "20px 0", textAlign: "center", color: "#64748b", fontSize: 13.5 }}>
+                No lost reason entries recorded for this product yet.
+              </div>
+            ) : (
+              <div style={{ display: "flex", flexDirection: "column", gap: 10, maxHeight: "55vh", overflowY: "auto" }}>
+                {viewingProductLost.items.map((item, idx) => (
+                  <div
+                    key={`${item.opportunityId || idx}`}
+                    style={{
+                      padding: "12px 14px",
+                      borderRadius: 10,
+                      border: "1px solid #fecdd3",
+                      backgroundColor: "#fff1f2",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: 6,
+                    }}
+                  >
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                      <strong style={{ fontSize: 13.5, color: "#9f1239" }}>
+                        {item.lostReasonLabel}
+                      </strong>
+                      {item.lostDate && (
+                        <span style={{ fontSize: 11.5, color: "#64748b" }}>
+                          {item.lostDate}
+                        </span>
+                      )}
+                    </div>
+                    <div style={{ fontSize: 12.5, color: "#334155", fontWeight: 600 }}>
+                      {item.leadName}
+                      {item.code ? ` (${item.code})` : ""}
+                    </div>
+                    {item.lostNotes && (
+                      <div style={{ fontSize: 12.5, color: "#475569", lineHeight: 1.45 }}>
+                        {item.lostNotes}
+                      </div>
+                    )}
+                    {item.writtenByName && (
+                      <div style={{ fontSize: 11.5, color: "#64748b" }}>
+                        Written by <strong>{item.writtenByName}</strong>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className={styles.modalFooter} style={{ marginTop: 18 }}>
+              <button
+                type="button"
+                className={styles.cancelBtn}
+                onClick={() => setViewingProductLost(null)}
+              >
+                Close
+              </button>
             </div>
           </div>
         </div>

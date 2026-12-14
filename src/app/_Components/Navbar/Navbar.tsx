@@ -28,9 +28,12 @@ import {
 } from "@fortawesome/free-solid-svg-icons";
 import { useAuth } from "@/context/AuthContext";
 import {
+  canShowCalendarPage,
   canShowDashboardPage,
   canShowProductsPage,
   canShowTeamPage,
+  canShowTransportationPage,
+  canShowVisitsPage,
 } from "@/lib/permissions";
 import { t } from "@/i18n/translations";
 
@@ -122,6 +125,9 @@ export default function Navbar() {
               if (item.path === "/") return canShowDashboardPage(user);
               if (item.path === "/team") return canShowTeamPage(user);
               if (item.path === "/products") return canShowProductsPage(user);
+              if (item.path === "/calendar") return canShowCalendarPage(user);
+              if (item.path === "/visits") return canShowVisitsPage(user);
+              if (item.path === "/transportation") return canShowTransportationPage(user);
               return true;
             })
             .map((item) => {

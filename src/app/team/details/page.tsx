@@ -135,7 +135,7 @@ function EngineerDetailsContent() {
     }
     let active = true;
     adminUsersService
-      .profile(engineerIdParam)
+      .profile(engineerIdParam, { week: weekDays[0]?.iso })
       .then((res) => {
         if (!active) return;
         const raw = (res?.data ?? res ?? {}) as Record<string, unknown>;
@@ -156,7 +156,12 @@ function EngineerDetailsContent() {
         setProfileJobTitle(mappedEng.jobTitle);
         setProfileNotes(mappedEng.notes || "");
 
-        const rawTasks = Array.isArray(raw.tasks) ? raw.tasks : [];
+        const weeklyPlanObj = (raw.weekly_plan ?? null) as Record<string, unknown> | null;
+        const rawTasks = Array.isArray(weeklyPlanObj?.tasks)
+          ? (weeklyPlanObj?.tasks as unknown[])
+          : Array.isArray(raw.tasks)
+            ? raw.tasks
+            : [];
         setTasks(
           rawTasks.map((t) => {
             const obj = t as Record<string, unknown>;
@@ -254,7 +259,7 @@ function EngineerDetailsContent() {
     return () => {
       active = false;
     };
-  }, [engineerIdParam]);
+  }, [engineerIdParam, weekDays]);
 
   // Toggle engineer active/inactive status
   const handleToggleStatus = async () => {

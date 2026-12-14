@@ -33,6 +33,15 @@ export const funnelService = {
     return res.data;
   },
 
+  async productLost(
+    productId: string | number
+  ): Promise<DataResponse<Array<Record<string, unknown>>>> {
+    const res = await apiClient.get<DataResponse<Array<Record<string, unknown>>>>(
+      `/api/v1/funnel/products/${productId}/lost`
+    );
+    return res.data;
+  },
+
   async leadHistory(
     type: "doctor" | "center",
     id: string | number

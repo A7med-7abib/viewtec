@@ -225,10 +225,42 @@ export function mapProductFromApi(p: Record<string, unknown>, idx = 0) {
   };
 }
 
+export interface FunnelProductLostReason {
+  opportunityId: string;
+  code: string;
+  leadType: string;
+  leadId: string;
+  leadName: string;
+  lostReason: string;
+  lostReasonLabel: string;
+  lostNotes: string;
+  lostDate: string;
+  writtenByName: string;
+  writtenAt: string;
+}
+
+export function mapFunnelProductLostReason(r: Record<string, unknown>): FunnelProductLostReason {
+  const writtenByObj = asObj(r.written_by);
+  return {
+    opportunityId: String(r.opportunity_id ?? ""),
+    code: String(r.code ?? ""),
+    leadType: String(r.lead_type ?? ""),
+    leadId: String(r.lead_id ?? ""),
+    leadName: String(r.lead_name ?? ""),
+    lostReason: String(r.lost_reason ?? ""),
+    lostReasonLabel: String(r.lost_reason_label ?? r.lost_reason ?? "Lost"),
+    lostNotes: String(r.lost_notes ?? ""),
+    lostDate: r.lost_date ? formatShortDate(r.lost_date) : "",
+    writtenByName: String(r.written_by_name ?? writtenByObj?.name ?? ""),
+    writtenAt: r.written_at ? formatShortDate(r.written_at) : "",
+  };
+}
+
 export function mapFunnelProductFromApi(p: Record<string, unknown>, idx = 0) {
   const base = mapProductFromApi(p, idx);
   const countsObj = asObj(p.counts);
   const lastByObj = asObj(p.last_stage_changed_by);
+  const lostReasonsRaw = Array.isArray(p.lost_reasons) ? p.lost_reasons : [];
   return {
     id: base.id,
     name: base.name,
@@ -243,6 +275,9 @@ export function mapFunnelProductFromApi(p: Record<string, unknown>, idx = 0) {
     lostCount: Number(p.lost_count ?? countsObj?.lost ?? 0),
     purchasedCount: Number(p.purchased_count ?? countsObj?.purchased ?? 0),
     lastStageChangedByName: lastByObj?.name ? String(lastByObj.name) : undefined,
+    lostReasons: lostReasonsRaw.map((lr) =>
+      mapFunnelProductLostReason((asObj(lr) ?? {}) as Record<string, unknown>)
+    ),
   };
 }
 

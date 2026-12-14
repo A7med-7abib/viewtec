@@ -18,9 +18,13 @@ export type TrashResourceType =
 export const adminUsersService = {
   ...createCrudService("/api/v1/admin/users"),
 
-  async profile(userId: string | number): Promise<DataResponse<Record<string, unknown>>> {
+  async profile(
+    userId: string | number,
+    params?: { week?: string; from?: string; to?: string; month?: string }
+  ): Promise<DataResponse<Record<string, unknown>>> {
     const res = await apiClient.get<DataResponse<Record<string, unknown>>>(
-      `/api/v1/admin/users/${userId}/profile`
+      `/api/v1/admin/users/${userId}/profile`,
+      { params }
     );
     return res.data;
   },

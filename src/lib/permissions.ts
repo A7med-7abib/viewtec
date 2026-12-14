@@ -36,6 +36,30 @@ export function canShowProductsPage(user: AuthUser | null | undefined): boolean 
   return user.role === "admin";
 }
 
+export function canShowCalendarPage(user: AuthUser | null | undefined): boolean {
+  if (!user) return false;
+  if (user.navigation && typeof user.navigation.show_calendar_page === "boolean") {
+    return user.navigation.show_calendar_page;
+  }
+  return user.role !== "admin";
+}
+
+export function canShowVisitsPage(user: AuthUser | null | undefined): boolean {
+  if (!user) return false;
+  if (user.navigation && typeof user.navigation.show_visits_page === "boolean") {
+    return user.navigation.show_visits_page;
+  }
+  return user.role !== "admin";
+}
+
+export function canShowTransportationPage(user: AuthUser | null | undefined): boolean {
+  if (!user) return false;
+  if (user.navigation && typeof user.navigation.show_transportation_page === "boolean") {
+    return user.navigation.show_transportation_page;
+  }
+  return user.role !== "admin";
+}
+
 export function getDefaultLandingRoute(user: AuthUser | null | undefined): string {
   return canShowDashboardPage(user) ? "/" : "/funnel";
 }
