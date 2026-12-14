@@ -3,6 +3,7 @@
 import React from "react";
 import { usePathname } from "next/navigation";
 import Navbar from "../Navbar/Navbar";
+import TopBar from "../TopBar/TopBar";
 import DomTranslator from "../DomTranslator/DomTranslator";
 import { useAuth } from "@/context/AuthContext";
 
@@ -26,6 +27,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     <>
       <DomTranslator />
       <Navbar />
+      <TopBar />
       <main key={locale} className="mainContent">
         {children}
       </main>

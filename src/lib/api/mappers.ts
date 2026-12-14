@@ -629,6 +629,7 @@ export function mapConferenceFromApi(c: Record<string, unknown>) {
     notes: c.notes ? String(c.notes) : undefined,
     dailyPlans,
     canUpdate: canObj?.update !== false,
+    canDelete: canObj?.delete === true,
   };
 }
 

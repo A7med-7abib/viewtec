@@ -825,6 +825,52 @@ export default function SalesPage() {
         </div>
       </div>
 
+      {/* Needs Attention Strip (Overdue Installments) */}
+      {(() => {
+        const overdueDeals = deals.filter((d) => d.status === "Overdue" || d.isOverdue);
+        if (overdueDeals.length === 0) return null;
+        return (
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 12,
+              padding: "10px 14px",
+              marginBottom: 14,
+              borderRadius: 10,
+              backgroundColor: "#fff1f2",
+              border: "1px solid #fecdd3",
+              color: "#9f1239",
+              fontSize: 13,
+            }}
+          >
+            <div>
+              <strong>Needs Attention:</strong> {overdueDeals.length} deal
+              {overdueDeals.length === 1 ? "" : "s"} with overdue installments.
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                setSelectedStatus((prev) => (prev === "Overdue" ? "All statuses" : "Overdue"))
+              }
+              style={{
+                border: "1px solid #fda4af",
+                backgroundColor: "#ffffff",
+                color: "#9f1239",
+                borderRadius: 7,
+                padding: "4px 10px",
+                fontSize: 12,
+                fontWeight: 600,
+                cursor: "pointer",
+              }}
+            >
+              {selectedStatus === "Overdue" ? "Show all" : "View overdue"}
+            </button>
+          </div>
+        );
+      })()}
+
       {/* Filters Bar */}
       <div className={styles.filterBar}>
         <div className={styles.filterControls}>

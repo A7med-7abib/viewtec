@@ -1,0 +1,252 @@
+"use client";
+
+import React, { useEffect, useMemo, useState } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import {
+  faBell,
+  faMagnifyingGlass,
+  faRightFromBracket,
+  faArrowRight,
+} from "@fortawesome/free-solid-svg-icons";
+import styles from "./TopBar.module.css";
+import { useAuth } from "@/context/AuthContext";
+import {
+  canShowCalendarPage,
+  canShowDashboardPage,
+  canShowProductsPage,
+  canShowTeamPage,
+  canShowTransportationPage,
+  canShowVisitsPage,
+} from "@/lib/permissions";
+import { t } from "@/i18n/translations";
+
+const AUTH_ROUTES = ["/login", "/forgot-password", "/reset-password", "/change-password"];
+
+const ALL_PAGES = [
+  { title: "Dashboard", path: "/" },
+  { title: "Sales Funnel", path: "/funnel" },
+  { title: "Centers", path: "/centers" },
+  { title: "Doctors", path: "/doctors" },
+  { title: "Demos", path: "/demo" },
+  { title: "Sales", path: "/sales" },
+  { title: "Events", path: "/events" },
+  { title: "Calendar", path: "/calendar" },
+  { title: "Visits", path: "/visits" },
+  { title: "Transportation", path: "/transportation" },
+  { title: "Team", path: "/team" },
+  { title: "Products", path: "/products" },
+  { title: "Admin Panel", path: "/admin" },
+];
+
+export default function TopBar() {
+  const pathname = usePathname();
+  const router = useRouter();
+  const { user, backendOffline, locale, changeLocale, unreadCount, notifications, logout } =
+    useAuth();
+
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [notifOpen, setNotifOpen] = useState(false);
+
+  const isAuthPage = AUTH_ROUTES.some((route) => pathname?.startsWith(route));
+
+  const visiblePages = useMemo(() => {
+    return ALL_PAGES.filter((item) => {
+      if (item.path === "/") return canShowDashboardPage(user);
+      if (item.path === "/team") return canShowTeamPage(user);
+      if (item.path === "/products") return canShowProductsPage(user);
+      if (item.path === "/calendar") return canShowCalendarPage(user);
+      if (item.path === "/visits") return canShowVisitsPage(user);
+      if (item.path === "/transportation") return canShowTransportationPage(user);
+      if (item.path === "/admin") return user?.role === "admin";
+      return true;
+    });
+  }, [user]);
+
+  const filteredPages = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return visiblePages;
+    return visiblePages.filter(
+      (p) =>
+        p.title.toLowerCase().includes(q) ||
+        t(p.title, locale).toLowerCase().includes(q) ||
+        p.path.toLowerCase().includes(q)
+    );
+  }, [visiblePages, query, locale]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setPaletteOpen((prev) => !prev);
+      } else if (e.key === "Escape") {
+        setPaletteOpen(false);
+        setNotifOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  if (isAuthPage) return null;
+
+  const initials = user?.name
+    ? user.name
+        .split(/\s+/)
+        .slice(0, 2)
+        .map((w) => w[0]?.toUpperCase() ?? "")
+        .join("")
+    : "VT";
+
+  return (
+    <>
+      <header className={styles.topBar}>
+        <button
+          type="button"
+          className={styles.searchTrigger}
+          onClick={() => {
+            setQuery("");
+            setPaletteOpen(true);
+          }}
+        >
+          <FontAwesomeIcon icon={faMagnifyingGlass} />
+          <span>{t("Search...", locale)}</span>
+          <span className={styles.kbdHint}>Ctrl K</span>
+        </button>
+
+        <div className={styles.rightGroup}>
+          <span
+            className={`${styles.syncPill} ${backendOffline ? styles.syncPillOffline : ""}`}
+          >
+            <span
+              className={`${styles.syncDot} ${backendOffline ? styles.syncDotOffline : ""}`}
+            />
+            <span>{backendOffline ? t("Backend Offline", locale) : "Live"}</span>
+          </span>
+
+          <div className={styles.langSwitch} role="group" aria-label="Language switch">
+            <span
+              aria-hidden="true"
+              className={`${styles.langSlider} ${locale === "ar" ? styles.langSliderAr : ""}`}
+            />
+            <button
+              type="button"
+              aria-pressed={locale === "en"}
+              className={`${styles.langBtn} ${locale === "en" ? styles.langBtnActive : ""}`}
+              onClick={() => {
+                if (locale !== "en") void changeLocale("en");
+              }}
+            >
+              EN
+            </button>
+            <button
+              type="button"
+              aria-pressed={locale === "ar"}
+              className={`${styles.langBtn} ${locale === "ar" ? styles.langBtnActive : ""}`}
+              onClick={() => {
+                if (locale !== "ar") void changeLocale("ar");
+              }}
+            >
+              AR
+            </button>
+          </div>
+
+          <div className={styles.notifWrapper}>
+            <button
+              type="button"
+              className={styles.iconBtn}
+              aria-label="Notifications"
+              onClick={() => setNotifOpen((prev) => !prev)}
+            >
+              <FontAwesomeIcon icon={faBell} />
+              {unreadCount > 0 && <span className={styles.notifBadge}>{unreadCount}</span>}
+            </button>
+
+            {notifOpen && (
+              <div className={styles.notifPopover}>
+                <div className={styles.notifHeader}>Notifications</div>
+                <div className={styles.notifList}>
+                  {Array.isArray(notifications) && notifications.length > 0 ? (
+                    notifications.slice(0, 6).map((n, idx) => (
+                      <div key={String(n.id ?? idx)} className={styles.notifItem}>
+                        <div style={{ fontWeight: 600 }}>{String(n.title ?? n.type ?? "Update")}</div>
+                        {Boolean(n.body) && (
+                          <div style={{ color: "#64748b", fontSize: 12 }}>{String(n.body)}</div>
+                        )}
+                      </div>
+                    ))
+                  ) : (
+                    <div className={styles.notifEmpty}>All caught up — no new notifications.</div>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {user && (
+            <div className={styles.userChip}>
+              <div className={styles.userAvatar}>{initials}</div>
+              <div className={styles.userMeta}>
+                <span className={styles.userName}>{user.name}</span>
+                <span className={styles.userRole}>{t(user.role, locale)}</span>
+              </div>
+              <button
+                type="button"
+                className={styles.logoutBtn}
+                onClick={() => void logout()}
+                title={t("Sign Out", locale)}
+                aria-label={t("Sign Out", locale)}
+              >
+                <FontAwesomeIcon icon={faRightFromBracket} />
+              </button>
+            </div>
+          )}
+        </div>
+      </header>
+
+      {paletteOpen && (
+        <div className={styles.paletteOverlay} onClick={() => setPaletteOpen(false)}>
+          <div className={styles.paletteCard} onClick={(e) => e.stopPropagation()}>
+            <div className={styles.paletteInputRow}>
+              <FontAwesomeIcon icon={faMagnifyingGlass} style={{ color: "#64748b" }} />
+              <input
+                type="text"
+                autoFocus
+                className={styles.paletteInput}
+                placeholder="Jump to page (Funnel, Centers, Doctors, Sales...)"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && filteredPages[0]) {
+                    router.push(filteredPages[0].path);
+                    setPaletteOpen(false);
+                  }
+                }}
+              />
+            </div>
+            <div className={styles.paletteResults}>
+              {filteredPages.map((page) => (
+                <button
+                  key={page.path}
+                  type="button"
+                  className={styles.paletteItem}
+                  onClick={() => {
+                    router.push(page.path);
+                    setPaletteOpen(false);
+                  }}
+                >
+                  <span>{t(page.title, locale)}</span>
+                  <FontAwesomeIcon icon={faArrowRight} style={{ fontSize: 12, opacity: 0.6 }} />
+                </button>
+              ))}
+              {filteredPages.length === 0 && (
+                <div className={styles.notifEmpty}>No matching pages found.</div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}

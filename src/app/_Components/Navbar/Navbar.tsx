@@ -21,10 +21,6 @@ import {
   faXmark,
   faUsers,
   faShieldHalved,
-  faRightFromBracket,
-  faRightToBracket,
-  faBell,
-  faGlobe,
 } from "@fortawesome/free-solid-svg-icons";
 import { useAuth } from "@/context/AuthContext";
 import {
@@ -57,7 +53,7 @@ const menuItems = [
 export default function Navbar() {
   const pathname = usePathname();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const { user, backendOffline, locale, changeLocale, unreadCount, logout } = useAuth();
+  const { user, locale } = useAuth();
 
   if (AUTH_ROUTES.some((route) => pathname?.startsWith(route))) {
     return null;
@@ -159,93 +155,6 @@ export default function Navbar() {
             </Link>
           )}
         </nav>
-
-        <div className="mt-auto pt-3 border-top px-2 d-flex flex-column gap-2">
-          {backendOffline && (
-            <div className="badge bg-warning text-dark text-wrap py-2">
-              {t("Backend Offline", locale)}
-            </div>
-          )}
-
-          <div className={styles.sidebarControlsRow}>
-            <div className={styles.langGroup}>
-              <span className={styles.langGlobeBadge} aria-hidden="true">
-                <FontAwesomeIcon icon={faGlobe} />
-              </span>
-              <div
-                className={styles.langSwitch}
-                role="group"
-                aria-label="Language switch"
-              >
-                <span
-                  aria-hidden="true"
-                  className={`${styles.langSlider} ${
-                    locale === "ar" ? styles.langSliderAr : ""
-                  }`}
-                />
-                <button
-                  type="button"
-                  aria-pressed={locale === "en"}
-                  className={`${styles.langBtn} ${
-                    locale === "en" ? styles.langBtnActive : ""
-                  }`}
-                  onClick={() => {
-                    if (locale !== "en") void changeLocale("en");
-                  }}
-                >
-                  EN
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={locale === "ar"}
-                  className={`${styles.langBtn} ${
-                    locale === "ar" ? styles.langBtnActive : ""
-                  }`}
-                  onClick={() => {
-                    if (locale !== "ar") void changeLocale("ar");
-                  }}
-                >
-                  AR
-                </button>
-              </div>
-            </div>
-
-            {unreadCount > 0 && (
-              <span className="badge bg-danger rounded-pill d-flex align-items-center gap-1">
-                <FontAwesomeIcon icon={faBell} />
-                {unreadCount}
-              </span>
-            )}
-          </div>
-
-          {user ? (
-            <div className="d-flex align-items-center justify-content-between gap-2 pt-1">
-              <div className="text-truncate small">
-                <div className="fw-semibold text-truncate">{user.name}</div>
-                <div className="text-muted text-capitalize" style={{ fontSize: "0.75rem" }}>
-                  {t(user.role, locale)}
-                </div>
-              </div>
-              <button
-                type="button"
-                className="btn btn-sm btn-outline-danger"
-                onClick={() => void logout()}
-                title={t("Sign Out", locale)}
-              >
-                <FontAwesomeIcon icon={faRightFromBracket} />
-              </button>
-            </div>
-          ) : (
-            <Link
-              href="/login"
-              className="btn btn-sm btn-success w-100 d-flex align-items-center justify-content-center gap-2"
-              onClick={closeMobileMenu}
-            >
-              <FontAwesomeIcon icon={faRightToBracket} />
-              <span>{t("Sign In", locale)}</span>
-            </Link>
-          )}
-        </div>
       </aside>
     </>
   );

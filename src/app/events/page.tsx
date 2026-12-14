@@ -30,6 +30,7 @@ import {
   faCalendarWeek,
   faTableCellsLarge,
   faPen,
+  faTrashCan,
 } from "@fortawesome/free-solid-svg-icons";
 import VoiceRecorderButton from "../_Components/VoiceRecorderButton/VoiceRecorderButton";
 import MapLocationPicker, {
@@ -85,6 +86,7 @@ export interface ConferenceItem {
   notes?: string;
   dailyPlans?: DailyPlanItem[];
   canUpdate?: boolean;
+  canDelete?: boolean;
 }
 
 function getTodayIso(): string {
@@ -467,6 +469,21 @@ export default function EventsPage() {
     setDailyPlans(prefilled);
     setViewingConference(null);
     setIsAddModalOpen(true);
+  };
+
+  const handleDeleteConference = async (conf: ConferenceItem) => {
+    if (!confirm(`Delete conference "${conf.name}"?`)) return;
+    try {
+      await conferencesService.remove(conf.id);
+      setConferences((prev) => prev.filter((c) => c.id !== conf.id));
+      setViewingConference((cur) => (cur && cur.id === conf.id ? null : cur));
+      emitToast("success", "Conference deleted.");
+    } catch (err) {
+      emitToast(
+        "error",
+        err instanceof ApiRequestError ? err.message : "Failed to delete conference."
+      );
+    }
   };
 
   const handleSaveConference = async (e: React.FormEvent) => {
@@ -898,20 +915,42 @@ export default function EventsPage() {
                     <span>Assigned engineers</span>
                   </div>
 
-                  {canEditConferences && conf.canUpdate !== false && (
-                    <button
-                      type="button"
-                      className={styles.cancelBtn}
-                      style={{ padding: "4px 10px", fontSize: 11.5 }}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleOpenEditModal(conf);
-                      }}
-                    >
-                      <FontAwesomeIcon icon={faPen} style={{ marginRight: 5 }} />
-                      <span>Edit</span>
-                    </button>
-                  )}
+                  <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                    {canEditConferences && conf.canUpdate !== false && (
+                      <button
+                        type="button"
+                        className={styles.cancelBtn}
+                        style={{ padding: "4px 10px", fontSize: 11.5 }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleOpenEditModal(conf);
+                        }}
+                      >
+                        <FontAwesomeIcon icon={faPen} style={{ marginRight: 5 }} />
+                        <span>Edit</span>
+                      </button>
+                    )}
+                    {conf.canDelete === true && (
+                      <button
+                        type="button"
+                        className={styles.cancelBtn}
+                        style={{
+                          padding: "4px 9px",
+                          fontSize: 11.5,
+                          color: "#dc2626",
+                          borderColor: "#fecaca",
+                        }}
+                        title="Delete conference"
+                        aria-label="Delete conference"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void handleDeleteConference(conf);
+                        }}
+                      >
+                        <FontAwesomeIcon icon={faTrashCan} />
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
             );
@@ -1149,6 +1188,17 @@ export default function EventsPage() {
               >
                 Close
               </button>
+              {viewingConference.canDelete === true && (
+                <button
+                  type="button"
+                  className={styles.cancelBtn}
+                  style={{ color: "#dc2626", borderColor: "#fecaca" }}
+                  onClick={() => void handleDeleteConference(viewingConference)}
+                >
+                  <FontAwesomeIcon icon={faTrashCan} style={{ marginRight: 6 }} />
+                  <span>Delete</span>
+                </button>
+              )}
               {canEditConferences && viewingConference.canUpdate !== false && (
                 <button
                   type="button"
