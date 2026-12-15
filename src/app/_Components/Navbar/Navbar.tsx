@@ -2,6 +2,7 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
+import logoImg from "@/assets/Logo.png";
 import { usePathname } from "next/navigation";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import styles from "./Navbar.module.css";
@@ -71,15 +72,17 @@ export default function Navbar() {
     <>
       {/* Mobile Top Bar */}
       <header className={styles.mobileTopbar}>
-        <div className={styles.mobileLogo}>
+        <Link href="/" className={styles.mobileLogo} onClick={closeMobileMenu}>
           <Image
-            src="/Logo.png"
-            alt="Logo"
-            width={40}
-            height={32}
+            src={logoImg}
+            alt="ViewTec Logo"
+            width={52}
+            height={52}
             priority
+            className={styles.mobileLogoImg}
           />
-        </div>
+          <span className={styles.mobileBrandName}>VIEW TEC</span>
+        </Link>
         <button
           className={styles.hamburgerBtn}
           onClick={toggleMobileMenu}
@@ -97,13 +100,19 @@ export default function Navbar() {
       {/* Sidebar Navigation */}
       <aside className={`${styles.sidebar} ${mobileMenuOpen ? styles.sidebarOpen : ""}`}>
         <div className={styles.logoContainer}>
-          <Image
-            src="/Logo.png"
-            alt="Logo"
-            width={140}
-            height={112}
-            priority
-          />
+          <Link href="/" className={styles.brandLink} onClick={closeMobileMenu}>
+            <Image
+              src={logoImg}
+              alt="ViewTec Logo"
+              width={68}
+              height={68}
+              priority
+              className={styles.logoImg}
+            />
+            <div className={styles.brandText}>
+              <span className={styles.brandName}>VIEW TEC</span>
+            </div>
+          </Link>
           <button
             className={styles.mobileCloseBtn}
             onClick={closeMobileMenu}

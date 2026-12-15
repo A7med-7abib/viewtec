@@ -579,7 +579,8 @@
     display: flex;
   }
 
-  .logBtn {
+  .logBtn,
+  .addBtn {
     width: 100%;
     justify-content: center;
     padding: 10px 14px;
@@ -591,6 +592,7 @@
   }
 
   .searchBox,
+  .searchInput,
   .filterSelectWrapper,
   .filterSelect {
     width: 100%;

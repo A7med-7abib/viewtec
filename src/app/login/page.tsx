@@ -3,15 +3,20 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
+import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { faEye, faEyeSlash } from "@fortawesome/free-solid-svg-icons";
 import { ApiRequestError } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import type { UserRole } from "@/types/api";
+import formImg from "@/assets/form.png";
+import styles from "./login.module.css";
 
 export default function LoginPage() {
-  const { login, backendOffline, locale, changeLocale } = useAuth();
+  const { login, backendOffline } = useAuth();
   const [role, setRole] = useState<UserRole>("engineer");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
@@ -47,148 +52,121 @@ export default function LoginPage() {
   };
 
   return (
-    <div
-      className="min-vh-100 d-flex align-items-center justify-content-center p-3"
-      style={{ background: "linear-gradient(135deg, #f8fafc 0%, #ecfdf5 100%)" }}
-    >
-      <div className="card shadow-sm border-0" style={{ maxWidth: 460, width: "100%" }}>
-        <div className="card-body p-4 p-md-5">
-          <div className="d-flex justify-content-end mb-2">
-            <div className="btn-group btn-group-sm" role="group">
-              <button
-                type="button"
-                className={`btn ${locale === "en" ? "btn-success" : "btn-outline-secondary"}`}
-                onClick={() => void changeLocale("en")}
-              >
-                EN
-              </button>
-              <button
-                type="button"
-                className={`btn ${locale === "ar" ? "btn-success" : "btn-outline-secondary"}`}
-                onClick={() => void changeLocale("ar")}
-              >
-                AR
-              </button>
-            </div>
-          </div>
-          <div className="text-center mb-4">
+    <div className={styles.pageWrapper}>
+      <div className={styles.loginCard}>
+        <div className={styles.brandHeader}>
+          <div className={styles.brandLockup}>
             <Image
-              src="/Logo.png"
+              src={formImg}
               alt="ViewTec Logo"
-              width={140}
-              height={112}
+              width={58}
+              height={58}
               priority
+              className={styles.brandLogo}
             />
-            <h1 className="h4 fw-bold mt-3 mb-1">ViewTec Company</h1>
-           
+            <h1 className={styles.brandTitle}>ViewTec Company</h1>
+          </div>
+         
+        </div>
+
+        {backendOffline && (
+          <div className="alert alert-warning small py-2 mb-3">
+            Backend server is currently unreachable. Ensure the API tunnel is running.
+          </div>
+        )}
+
+        {error && (
+          <div className="alert alert-danger small py-2 mb-3" role="alert">
+            {error}
+          </div>
+        )}
+
+        <form onSubmit={handleSubmit}>
+          <div className={styles.formGroup}>
+            <label htmlFor="email" className={styles.label}>
+              Email Address
+            </label>
+            <input
+              id="email"
+              type="email"
+              required
+              autoComplete="email"
+              className={`${styles.input} ${fieldErrors.email ? styles.inputInvalid : ""}`}
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="name@viewtec.com.eg"
+            />
+            {fieldErrors.email && (
+              <span className={styles.errorText}>{fieldErrors.email[0]}</span>
+            )}
           </div>
 
-          {backendOffline && (
-            <div className="alert alert-warning small py-2">
-              Backend server is currently unreachable. Ensure the API tunnel is running.
-            </div>
-          )}
-
-          {error && (
-            <div className="alert alert-danger small py-2" role="alert">
-              {error}
-            </div>
-          )}
-
-          <form onSubmit={handleSubmit}>
-            <div className="mb-3">
-              <label className="form-label small fw-semibold">Select Role</label>
-              <div className="row g-2">
-                {(["engineer", "admin"] as UserRole[]).map((r) => (
-                  <div className="col-6" key={r}>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setRole(r);
-                        setError(null);
-                      }}
-                      className={`btn w-100 py-2 text-capitalize ${
-                        role === r ? "btn-success" : "btn-outline-secondary"
-                      }`}
-                    >
-                      {r}
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            <div className="mb-3">
-              <label htmlFor="email" className="form-label small fw-semibold">
-                Email Address
+          <div className={styles.formGroup}>
+            <div className={styles.labelRow}>
+              <label htmlFor="password" className={styles.label}>
+                Password
               </label>
-              <input
-                id="email"
-                type="email"
-                required
-                className={`form-control ${fieldErrors.email ? "is-invalid" : ""}`}
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="name@viewtec.com.eg"
-              />
-              {fieldErrors.email && (
-                <div className="invalid-feedback">{fieldErrors.email[0]}</div>
-              )}
+              <Link href="/forgot-password" className={styles.forgotLink}>
+                Forgot password?
+              </Link>
             </div>
-
-            <div className="mb-3">
-              <div className="d-flex justify-content-between align-items-center mb-1">
-                <label htmlFor="password" className="form-label small fw-semibold mb-0">
-                  Password
-                </label>
-                
-              </div>
+            <div className={styles.inputWrapper}>
               <input
                 id="password"
-                type="password"
+                type={showPassword ? "text" : "password"}
                 required
-                className={`form-control ${fieldErrors.password ? "is-invalid" : ""}`}
+                autoComplete="current-password"
+                className={`${styles.input} ${styles.inputWithToggle} ${
+                  fieldErrors.password ? styles.inputInvalid : ""
+                }`}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
               />
-              <Link href="/forgot-password" className="small text-decoration-none text-black">
-                  Forgot password?
-                </Link>
-              {fieldErrors.password && (
-                <div className="invalid-feedback">{fieldErrors.password[0]}</div>
-              )}
-            </div>
-
-            <button
-              type="submit"
-              className="btn btn-success w-100 py-2 fw-semibold"
-              disabled={submitting}
-            >
-              {submitting ? "Signing in..." : "Sign In"}
-            </button>
-          </form>
-
-          <hr className="my-4" />
-          <div className="text-center">
-            <p className="text-muted small mb-2">Seeded Demo Accounts</p>
-            <div className="d-flex gap-2 justify-content-center">
               <button
                 type="button"
-                className="btn btn-sm btn-outline-success"
-                onClick={() => fillDemo("engineer")}
+                className={styles.togglePasswordBtn}
+                onClick={() => setShowPassword((prev) => !prev)}
+                aria-label={showPassword ? "Hide password" : "Show password"}
               >
-                Fill Engineer
-              </button>
-              <button
-                type="button"
-                className="btn btn-sm btn-outline-dark"
-                onClick={() => fillDemo("admin")}
-              >
-                Fill Admin
+                <FontAwesomeIcon icon={showPassword ?  faEye:faEyeSlash } />
               </button>
             </div>
+            {fieldErrors.password && (
+              <span className={styles.errorText}>{fieldErrors.password[0]}</span>
+            )}
           </div>
+
+          <button
+            type="submit"
+            className={styles.submitBtn}
+            disabled={submitting}
+          >
+            {submitting ? "Signing in..." : "Sign In"}
+          </button>
+        </form>
+
+        <div className={styles.dividerRow}>
+          <span className={styles.dividerLine} />
+          <span className={styles.dividerLabel}>Seeded Demo Accounts</span>
+          <span className={styles.dividerLine} />
+        </div>
+
+        <div className={styles.demoGrid}>
+          <button
+            type="button"
+            className={`${styles.demoBtn} ${styles.demoBtnEngineer}`}
+            onClick={() => fillDemo("engineer")}
+          >
+            Fill Engineer
+          </button>
+          <button
+            type="button"
+            className={`${styles.demoBtn} ${styles.demoBtnAdmin}`}
+            onClick={() => fillDemo("admin")}
+          >
+            Fill Admin
+          </button>
         </div>
       </div>
     </div>

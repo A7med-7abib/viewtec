@@ -916,3 +916,81 @@
 .btnSubmit:hover {
   background-color: #047857;
 }
+
+/* ================= MEDIA QUERIES ================= */
+@media (max-width: 768px) {
+  .header {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .headerActions {
+    width: 100%;
+  }
+
+  .btnBack,
+  .btnDeactivate,
+  .btnActivate,
+  .btnEdit {
+    flex: 1;
+    justify-content: center;
+  }
+
+  .profileCard {
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 16px;
+  }
+
+  .tabsContainer {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: 4px;
+  }
+
+  .tabBtn {
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .calendarToolbar {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 12px 14px;
+  }
+
+  .navControls {
+    justify-content: space-between;
+    flex-wrap: wrap;
+  }
+
+  .viewControls {
+    justify-content: space-between;
+    flex-wrap: wrap;
+  }
+
+  .tabContentCard {
+    padding: 14px;
+  }
+
+  .dataTable {
+    min-width: 640px;
+  }
+
+  .modalContent {
+    max-width: 95%;
+    max-height: 90vh;
+    overflow-y: auto;
+  }
+
+  .modalFooter {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+
+  .btnCancel,
+  .btnSubmit {
+    width: 100%;
+    text-align: center;
+  }
+}

@@ -1531,10 +1531,11 @@
 
 /* ================= MEDIA QUERIES ================= */
 @media (max-width: 1024px) {
-  .stagesNavBar {
+  .stageTabsBar {
     overflow-x: auto;
+    flex-wrap: nowrap;
     -webkit-overflow-scrolling: touch;
-    padding-bottom: 6px;
+    padding-bottom: 10px;
   }
 
   .stageTabBtn {
@@ -1552,6 +1553,10 @@
     flex-direction: column;
     align-items: stretch;
     gap: 14px;
+  }
+
+  .autoGenBanner {
+    white-space: normal;
   }
 
   .cardGrid {
@@ -1587,7 +1592,7 @@
     gap: 12px !important;
   }
 
-  .outcomeCardsGrid {
+  .outcomeCardsRow {
     grid-template-columns: 1fr !important;
   }
 }
