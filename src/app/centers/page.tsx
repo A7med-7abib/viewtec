@@ -679,6 +679,14 @@ export default function CentersPage() {
           );
           setCurrentStep(1);
         }
+        const staffPhoneEntry = Object.entries(err.errors).find(
+          ([k, v]) => /^staff\.\d+\.phone$/.test(k) && Array.isArray(v) && v[0]
+        );
+        if (staffPhoneEntry?.[1]?.[0]) {
+          setCurrentStep(3);
+          emitToast("error", staffPhoneEntry[1][0]);
+          return;
+        }
       }
       emitToast(
         "error",

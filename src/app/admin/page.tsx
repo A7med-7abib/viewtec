@@ -128,6 +128,7 @@ export default function AdminPage() {
   const [formName, setFormName] = useState("");
   const [formEmail, setFormEmail] = useState("");
   const [formPhone, setFormPhone] = useState("");
+  const [phoneError, setPhoneError] = useState<string | null>(null);
   const [formJobTitle, setFormJobTitle] = useState("");
   const [formRegionId, setFormRegionId] = useState("");
   const [formRole, setFormRole] = useState<"engineer" | "admin">("engineer");
@@ -307,6 +308,7 @@ export default function AdminPage() {
     setFormName("");
     setFormEmail("");
     setFormPhone("");
+    setPhoneError(null);
     setFormJobTitle("");
     setFormRegionId(regionOptions[0]?.id ?? "");
     setFormRole("engineer");
@@ -326,6 +328,7 @@ export default function AdminPage() {
     setFormName(String(u.name ?? ""));
     setFormEmail(String(u.email ?? ""));
     setFormPhone(String(u.phone ?? ""));
+    setPhoneError(null);
     setFormJobTitle(String(u.job_title ?? ""));
     setFormRegionId(rawRegionId ? String(rawRegionId) : regionOptions[0]?.id ?? "");
     setFormRole(String(u.role ?? "engineer") === "admin" ? "admin" : "engineer");
@@ -405,6 +408,9 @@ export default function AdminPage() {
       await loadUsers();
     } catch (err) {
       rejectTarget();
+      if (err instanceof ApiRequestError && err.status === 422 && err.errors?.phone?.[0]) {
+        setPhoneError(err.errors.phone[0]);
+      }
       emitToast("error", err instanceof ApiRequestError ? err.message : "Failed to save account.");
     } finally {
       setSavingUser(false);
@@ -1022,10 +1028,19 @@ export default function AdminPage() {
                   <input
                     type="text"
                     className={styles.input}
+                    style={phoneError ? { borderColor: "#dc2626" } : undefined}
                     placeholder="+20 100 000 0000"
                     value={formPhone}
-                    onChange={(e) => setFormPhone(e.target.value)}
+                    onChange={(e) => {
+                      setFormPhone(e.target.value);
+                      setPhoneError(null);
+                    }}
                   />
+                  {phoneError && (
+                    <span style={{ color: "#dc2626", fontSize: "12px", marginTop: "4px", display: "block" }}>
+                      {phoneError}
+                    </span>
+                  )}
                 </div>
 
                 <div className={styles.formField}>

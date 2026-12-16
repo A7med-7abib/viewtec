@@ -644,3 +644,21 @@ In **Add / Edit Conference** (`POST /api/v1/conferences` and `PUT /api/v1/confer
    - Add a **"Forgot password?"** link on `/login` that submits `{ email }` to `POST /api/v1/auth/forgot-password` and displays a confirmation banner.
 2. **Reset Password Page (`/reset-password`):**
    - Read `token` and `email` from the URL query string (`?token=...&email=...`), render `password` + `password_confirmation` inputs, submit to `POST /api/v1/auth/reset-password`, and redirect to `/login` on success.
+
+---
+
+## 25. System-Wide Unique Phone Numbers & Dashboard React Key Fix
+
+### What Changed on the Backend
+- Phone numbers are now normalized (`+2010...` / E.164 via `PhoneNormalizer`) and enforced as **strictly unique across the entire system** (`users`, `doctors`, and `center_staff`):
+  - `POST / PUT /api/v1/admin/users` (`errors.phone`)
+  - `POST / PUT /api/v1/doctors` (`errors.phone`)
+  - `POST / PUT /api/v1/centers/{center}/staff` (`errors.phone`)
+  - `POST / PUT /api/v1/centers` and `PUT /api/v1/centers/{center}/staff` (`errors["staff.{index}.phone"]`)
+  - Rejects duplicates across formats (e.g. `01001112233`, `+20 100 111 2233`, and `1001112233` with `phone_cc: "+20"`).
+
+### Frontend Action Items
+1. **Inline Phone Validation Errors:**
+   - Surface backend `422` `errors.phone` (and `errors["staff.{i}.phone"]`) inline on User, Doctor, and Center Staff forms.
+2. **Fix React Duplicate Key Warning on `DashboardPage`:**
+   - In `DashboardPage` (`visits_by_engineer.map(...)` and `transportation_expenses.by_engineer.map(...)`), use **`key={eng.engineer_id}`** instead of `key={eng.name}` so React never crashes if two users share the same display name.

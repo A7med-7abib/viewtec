@@ -61,6 +61,7 @@ interface VisitTypeDatum {
 }
 
 interface EngineerVisitDatum {
+  engineerId: string | number;
   name: string;
   visits: number;
   dealsK: number;
@@ -386,6 +387,7 @@ export default function DashboardPage() {
             d.visits_by_engineer.map((item, idx) => {
               const obj = item as Record<string, unknown>;
               return {
+                engineerId: obj.engineer_id != null ? String(obj.engineer_id) : `eng-${idx}`,
                 name: String(obj.engineer_name ?? obj.name ?? ""),
                 visits: Number(obj.visits_count ?? obj.visits ?? 0),
                 dealsK: Math.round(Number(obj.revenue ?? 0) / 1000),
@@ -396,6 +398,7 @@ export default function DashboardPage() {
         } else if (engCompRows.length > 0) {
           setEngineerVisits(
             (engCompRows as Array<Record<string, unknown>>).map((obj, idx) => ({
+              engineerId: obj.engineer_id != null ? String(obj.engineer_id) : `eng-${idx}`,
               name: String(obj.engineer_name ?? obj.name ?? ""),
               visits: Number(obj.visits_count ?? obj.value ?? obj.count ?? 0),
               dealsK: Math.round(Number(obj.revenue ?? 0) / 1000),
@@ -418,6 +421,7 @@ export default function DashboardPage() {
           });
           setEngineerVisits(
             Array.from(engMap.entries()).map(([name, val], idx) => ({
+              engineerId: `eng-${idx}`,
               name,
               visits: val.visits,
               dealsK: Math.round(val.revenue / 1000),
@@ -1346,7 +1350,7 @@ export default function DashboardPage() {
                 const maxV = Math.max(...ENGINEER_VISITS.map((e) => e.visits), 1);
                 const widthPct = Math.round((eng.visits / maxV) * 100);
                 return (
-                  <div key={eng.name} className={styles.progressItem}>
+                  <div key={eng.engineerId} className={styles.progressItem}>
                     <div className={styles.progressHeader}>
                       <span className={styles.progressName}>{eng.name}</span>
                       <span className={styles.progressValue}>
