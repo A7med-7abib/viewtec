@@ -29,20 +29,21 @@
   flex-direction: column;
   align-items: center;
   text-align: center;
-  margin-bottom: 26px;
+  margin-bottom: 24px;
 }
 
 .brandLockup {
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 10px;
+  gap: 4px;
   margin-bottom: 6px;
 }
 
 .brandLogo {
-  width: 58px;
-  height: 58px;
+  width: 128px;
+  height: 128px;
   object-fit: contain;
   display: block;
   flex-shrink: 0;
@@ -279,8 +280,8 @@
   }
 
   .brandLogo {
-    width: 48px;
-    height: 48px;
+    width: 104px;
+    height: 104px;
   }
 
   .brandTitle {

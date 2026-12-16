@@ -2,9 +2,9 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-
+import Image from "next/image";
 import { ApiRequestError, authService } from "@/lib/api";
-
+import formImg from "@/assets/Logo.png";
 import styles from "../login/login.module.css";
 
 export default function ForgotPasswordPage() {
@@ -40,8 +40,15 @@ export default function ForgotPasswordPage() {
       <div className={styles.loginCard}>
         <div className={styles.brandHeader}>
           <div className={styles.brandLockup}>
-           
-            <h1 className={styles.brandTitle}>ViewTec Company</h1>
+            <Image
+              src={formImg}
+              alt="ViewTec Logo"
+              width={128}
+              height={128}
+              priority
+              className={styles.brandLogo}
+            />
+            {/* <h1 className={styles.brandTitle}>ViewTec Company</h1> */}
           </div>
           <p className={styles.brandSubtitle}>
             Enter your email address to receive a password reset link

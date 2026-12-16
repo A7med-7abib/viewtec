@@ -64,8 +64,8 @@ function ResetPasswordForm() {
           <Image
             src={formImg}
             alt="ViewTec Logo"
-            width={58}
-            height={58}
+            width={128}
+            height={128}
             priority
             className={styles.brandLogo}
           />

@@ -1307,9 +1307,7 @@ export default function SalesFunnelPage({
           <h1 className={styles.pageTitle}>Sales Funnel</h1>
           
         </div>
-        <div className={styles.autoGenBanner}>
-          Leads auto-generated from the CRM database
-        </div>
+       
       </div>
 
       {/* Stage Navigation Tabs Bar */}

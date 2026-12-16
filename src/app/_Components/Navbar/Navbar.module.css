@@ -17,25 +17,28 @@
 
 .logoContainer {
   display: flex;
-  justify-content: space-between;
+  justify-content: center;
   align-items: center;
   gap: 10px;
-  padding: 4px 6px 16px;
-  margin-bottom: 14px;
+  width: 100%;
+  padding: 4px 6px 14px;
+  margin: 0 0 14px 0;
   border-bottom: 1px solid #f1f5f9;
 }
 
 .brandLink {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 10px;
+  justify-content: center;
+  gap: 2px;
   text-decoration: none;
   min-width: 0;
 }
 
 .logoImg {
-  width: 68px;
-  height: 68px;
+  width: 136px;
+  height: 136px;
   object-fit: contain;
   flex-shrink: 0;
   display: block;
@@ -263,8 +266,8 @@
   }
 
   .mobileLogoImg {
-    width: 52px;
-    height: 52px;
+    width: 54px;
+    height: 54px;
     object-fit: contain;
     display: block;
     flex-shrink: 0;
@@ -321,6 +324,20 @@
 
   .sidebarOpen {
     transform: translateX(0);
+  }
+
+  .logoContainer {
+    justify-content: space-between;
+  }
+
+  .brandLink {
+    flex-direction: row;
+    gap: 10px;
+  }
+
+  .logoImg {
+    width: 64px;
+    height: 64px;
   }
 
   /* Mobile Header inside drawer */
@@ -383,8 +400,9 @@
   }
 
   .mobileLogoImg {
-    width: 46px;
-    height: 46px;
+    width: 80px;
+    height: 80px;
+ 
   }
 
   .mobileBrandName {

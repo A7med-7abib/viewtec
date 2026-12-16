@@ -8,7 +8,7 @@ import { faEye, faEyeSlash } from "@fortawesome/free-solid-svg-icons";
 import { ApiRequestError } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import type { UserRole } from "@/types/api";
-import formImg from "@/assets/form.png";
+import formImg from "@/assets/Logo.png";
 import styles from "./login.module.css";
 
 export default function LoginPage() {
@@ -59,14 +59,14 @@ export default function LoginPage() {
             <Image
               src={formImg}
               alt="ViewTec Logo"
-              width={58}
-              height={58}
+              width={128}
+              height={128}
               priority
               className={styles.brandLogo}
             />
             <h1 className={styles.brandTitle}>ViewTec Company</h1>
           </div>
-         
+          <p className={styles.brandSubtitle}>Sign in to access your workspace</p>
         </div>
 
         {backendOffline && (

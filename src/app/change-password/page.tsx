@@ -1,9 +1,14 @@
 "use client";
 
 import React, { useState } from "react";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
+import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { faEye, faEyeSlash } from "@fortawesome/free-solid-svg-icons";
 import { ApiRequestError, authService, emitToast } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
+import formImg from "@/assets/form.png";
+import styles from "../login/login.module.css";
 
 export default function ChangePasswordPage() {
   const router = useRouter();
@@ -11,12 +16,23 @@ export default function ChangePasswordPage() {
   const [currentPassword, setCurrentPassword] = useState("");
   const [password, setPassword] = useState("");
   const [passwordConfirmation, setPasswordConfirmation] = useState("");
+  const [showCurrentPassword, setShowCurrentPassword] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setFieldErrors({});
+
+    if (password !== passwordConfirmation) {
+      setFieldErrors({ password_confirmation: ["Passwords do not match."] });
+      return;
+    }
+
     setSubmitting(true);
     try {
       await authService.updatePassword({
@@ -30,6 +46,7 @@ export default function ChangePasswordPage() {
     } catch (err) {
       if (err instanceof ApiRequestError) {
         setError(err.message);
+        if (err.errors) setFieldErrors(err.errors);
       } else {
         setError("Failed to update password.");
       }
@@ -39,55 +56,134 @@ export default function ChangePasswordPage() {
   };
 
   return (
-    <div className="min-vh-100 d-flex align-items-center justify-content-center p-3 bg-light">
-      <div className="card shadow-sm border-0" style={{ maxWidth: 440, width: "100%" }}>
-        <div className="card-body p-4">
-          <h1 className="h5 fw-bold mb-1">Change Password</h1>
-          <p className="text-muted small mb-4">
-            You must update your password before accessing the workspace.
+    <div className={styles.pageWrapper}>
+      <div className={styles.loginCard}>
+        <div className={styles.brandHeader}>
+          <div className={styles.brandLockup}>
+            <Image
+              src={formImg}
+              alt="ViewTec Logo"
+              width={128}
+              height={128}
+              priority
+              className={styles.brandLogo}
+            />
+            <h1 className={styles.brandTitle}>ViewTec Company</h1>
+          </div>
+          <p className={styles.brandSubtitle}>
+            You must update your password before accessing the workspace
           </p>
+        </div>
 
-          {error && <div className="alert alert-danger small py-2">{error}</div>}
+        {error && (
+          <div className="alert alert-danger small py-2 mb-3" role="alert">
+            {error}
+          </div>
+        )}
 
-          <form onSubmit={handleSubmit}>
-            <div className="mb-3">
-              <label className="form-label small fw-semibold">Current Password</label>
+        <form onSubmit={handleSubmit}>
+          <div className={styles.formGroup}>
+            <label htmlFor="current-password" className={styles.label}>
+              Current Password
+            </label>
+            <div className={styles.inputWrapper}>
               <input
-                type="password"
-                className="form-control"
+                id="current-password"
+                type={showCurrentPassword ? "text" : "password"}
+                autoComplete="current-password"
+                className={`${styles.input} ${styles.inputWithToggle} ${
+                  fieldErrors.current_password ? styles.inputInvalid : ""
+                }`}
                 value={currentPassword}
                 onChange={(e) => setCurrentPassword(e.target.value)}
+                placeholder="••••••••"
               />
+              <button
+                type="button"
+                className={styles.togglePasswordBtn}
+                onClick={() => setShowCurrentPassword((prev) => !prev)}
+                aria-label={showCurrentPassword ? "Hide current password" : "Show current password"}
+              >
+                <FontAwesomeIcon icon={showCurrentPassword ? faEyeSlash : faEye} />
+              </button>
             </div>
-            <div className="mb-3">
-              <label className="form-label small fw-semibold">New Password</label>
+            {fieldErrors.current_password && (
+              <span className={styles.errorText}>{fieldErrors.current_password[0]}</span>
+            )}
+          </div>
+
+          <div className={styles.formGroup}>
+            <label htmlFor="new-password" className={styles.label}>
+              New Password
+            </label>
+            <div className={styles.inputWrapper}>
               <input
-                type="password"
+                id="new-password"
+                type={showPassword ? "text" : "password"}
                 required
-                className="form-control"
+                autoComplete="new-password"
+                className={`${styles.input} ${styles.inputWithToggle} ${
+                  fieldErrors.password ? styles.inputInvalid : ""
+                }`}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
+                placeholder="••••••••"
               />
+              <button
+                type="button"
+                className={styles.togglePasswordBtn}
+                onClick={() => setShowPassword((prev) => !prev)}
+                aria-label={showPassword ? "Hide new password" : "Show new password"}
+              >
+                <FontAwesomeIcon icon={showPassword ? faEyeSlash : faEye} />
+              </button>
             </div>
-            <div className="mb-3">
-              <label className="form-label small fw-semibold">Confirm New Password</label>
+            {fieldErrors.password && (
+              <span className={styles.errorText}>{fieldErrors.password[0]}</span>
+            )}
+          </div>
+
+          <div className={styles.formGroup}>
+            <label htmlFor="confirm-new-password" className={styles.label}>
+              Confirm New Password
+            </label>
+            <div className={styles.inputWrapper}>
               <input
-                type="password"
+                id="confirm-new-password"
+                type={showConfirmPassword ? "text" : "password"}
                 required
-                className="form-control"
+                autoComplete="new-password"
+                className={`${styles.input} ${styles.inputWithToggle} ${
+                  fieldErrors.password_confirmation ? styles.inputInvalid : ""
+                }`}
                 value={passwordConfirmation}
                 onChange={(e) => setPasswordConfirmation(e.target.value)}
+                placeholder="••••••••"
               />
+              <button
+                type="button"
+                className={styles.togglePasswordBtn}
+                onClick={() => setShowConfirmPassword((prev) => !prev)}
+                aria-label={
+                  showConfirmPassword ? "Hide confirm password" : "Show confirm password"
+                }
+              >
+                <FontAwesomeIcon icon={showConfirmPassword ? faEyeSlash : faEye} />
+              </button>
             </div>
-            <button
-              type="submit"
-              className="btn btn-success w-100"
-              disabled={submitting}
-            >
-              {submitting ? "Updating..." : "Update Password"}
-            </button>
-          </form>
-        </div>
+            {fieldErrors.password_confirmation && (
+              <span className={styles.errorText}>{fieldErrors.password_confirmation[0]}</span>
+            )}
+          </div>
+
+          <button
+            type="submit"
+            className={styles.submitBtn}
+            disabled={submitting}
+          >
+            {submitting ? "Updating..." : "Update Password"}
+          </button>
+        </form>
       </div>
     </div>
   );
