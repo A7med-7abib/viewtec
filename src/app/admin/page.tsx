@@ -1,11 +1,42 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { config } from "@fortawesome/fontawesome-svg-core";
+import "@fortawesome/fontawesome-svg-core/styles.css";
+config.autoAddCss = false;
+
+import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import {
+  faCheck,
+  faChevronDown,
+  faEnvelope,
+  faEye,
+  faEyeSlash,
+  faFileExport,
+  faLock,
+  faMagnifyingGlass,
+  faPenToSquare,
+  faPlus,
+  faRotateLeft,
+  faShieldHalved,
+  faTrash,
+  faTrashArrowUp,
+  faTriangleExclamation,
+  faUserCheck,
+  faUserShield,
+  faUserSlash,
+  faUsers,
+  faXmark,
+} from "@fortawesome/free-solid-svg-icons";
+
+import styles from "./admin.module.css";
 import {
   adminTrashService,
   adminUsersService,
   ApiRequestError,
   emitToast,
+  formatShortDate,
+  makeInitials,
   syncVoiceTranscriptToSavedRecord,
   TrashResourceType,
 } from "@/lib/api";
@@ -17,18 +48,27 @@ import { WORKSPACE_MODULES } from "@/lib/permissions";
 import type { ModulePermissionLevel } from "@/types/api";
 import VoiceRecorderButton from "../_Components/VoiceRecorderButton/VoiceRecorderButton";
 
-const TRASH_TYPES: TrashResourceType[] = [
-  "centers",
-  "doctors",
-  "products",
-  "demos",
-  "sales",
-  "conferences",
-  "users",
-  "visits",
-  "trips",
-  "tasks",
-  "opportunities",
+const TRASH_TYPES: Array<{ value: TrashResourceType; label: string }> = [
+  { value: "doctors", label: "Doctors" },
+  { value: "centers", label: "Centers" },
+  { value: "products", label: "Products" },
+  { value: "demos", label: "Demos" },
+  { value: "sales", label: "Sales" },
+  { value: "conferences", label: "Conferences & Events" },
+  { value: "users", label: "Users" },
+  { value: "visits", label: "Visits" },
+  { value: "trips", label: "Transportation / Trips" },
+  { value: "tasks", label: "Weekly Plan Tasks" },
+  { value: "opportunities", label: "Sales Funnel" },
+];
+
+const AVATAR_PALETTE = [
+  "#059669",
+  "#475569",
+  "#be123c",
+  "#7c3aed",
+  "#d97706",
+  "#0284c7",
 ];
 
 function createDefaultModulePermissions(): Record<string, ModulePermissionLevel> {
@@ -39,16 +79,38 @@ function createDefaultModulePermissions(): Record<string, ModulePermissionLevel>
   return map;
 }
 
+function isUserActive(u: Record<string, unknown>): boolean {
+  return u.status !== undefined
+    ? String(u.status).toLowerCase() === "active"
+    : u.is_active !== false;
+}
+
+function getUserRegionName(u: Record<string, unknown>): string {
+  const regionObj = (u.region ?? null) as Record<string, unknown> | null;
+  return String(u.region_name ?? regionObj?.name ?? regionObj?.name_en ?? "—");
+}
+
+function formatTrashLabel(type: TrashResourceType): string {
+  return TRASH_TYPES.find((t) => t.value === type)?.label ?? type;
+}
+
 export default function AdminPage() {
   const { user, lookups, backendOffline } = useAuth();
   const { consumePendingForSave } = useVoice();
   const { exporting, startExport } = useAsyncExport();
+
   const [activeTab, setActiveTab] = useState<"users" | "trash">("users");
   const [users, setUsers] = useState<Array<Record<string, unknown>>>([]);
   const [apiRegions, setApiRegions] = useState<Array<Record<string, unknown>>>([]);
   const [trashType, setTrashType] = useState<TrashResourceType>("doctors");
   const [trashItems, setTrashItems] = useState<Array<Record<string, unknown>>>([]);
   const [loading, setLoading] = useState(false);
+
+  // Filter / Search State
+  const [userSearch, setUserSearch] = useState("");
+  const [roleFilter, setRoleFilter] = useState<"all" | "admin" | "engineer">("all");
+  const [statusFilter, setStatusFilter] = useState<"all" | "active" | "disabled">("all");
+  const [trashSearch, setTrashSearch] = useState("");
 
   // Add / Edit User Modal State
   const [isUserModalOpen, setIsUserModalOpen] = useState(false);
@@ -61,7 +123,9 @@ export default function AdminPage() {
   const [formRole, setFormRole] = useState<"engineer" | "admin">("engineer");
   const [formStatus, setFormStatus] = useState<"active" | "disabled">("active");
   const [formPassword, setFormPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [formNotes, setFormNotes] = useState("");
+  const [savingUser, setSavingUser] = useState(false);
 
   // Permissions Modal State
   const [permUser, setPermUser] = useState<Record<string, unknown> | null>(null);
@@ -84,6 +148,58 @@ export default function AdminPage() {
       }))
       .filter((r) => r.id && r.name);
   }, [lookups?.regions, apiRegions]);
+
+  const userStats = useMemo(() => {
+    let activeCount = 0;
+    let disabledCount = 0;
+    for (const u of users) {
+      if (isUserActive(u)) activeCount += 1;
+      else disabledCount += 1;
+    }
+    return {
+      total: users.length,
+      active: activeCount,
+      disabled: disabledCount,
+    };
+  }, [users]);
+
+  const filteredUsers = useMemo(() => {
+    const q = userSearch.trim().toLowerCase();
+    return users.filter((u) => {
+      const active = isUserActive(u);
+      const role = String(u.role ?? "engineer").toLowerCase();
+      const regionName = getUserRegionName(u).toLowerCase();
+      const name = String(u.name ?? "").toLowerCase();
+      const email = String(u.email ?? "").toLowerCase();
+      const phone = String(u.phone ?? "").toLowerCase();
+      const jobTitle = String(u.job_title ?? "").toLowerCase();
+
+      const matchesSearch =
+        !q ||
+        name.includes(q) ||
+        email.includes(q) ||
+        phone.includes(q) ||
+        jobTitle.includes(q) ||
+        regionName.includes(q);
+      const matchesRole = roleFilter === "all" || role === roleFilter;
+      const matchesStatus =
+        statusFilter === "all" ||
+        (statusFilter === "active" && active) ||
+        (statusFilter === "disabled" && !active);
+
+      return matchesSearch && matchesRole && matchesStatus;
+    });
+  }, [users, userSearch, roleFilter, statusFilter]);
+
+  const filteredTrashItems = useMemo(() => {
+    const q = trashSearch.trim().toLowerCase();
+    if (!q) return trashItems;
+    return trashItems.filter((item) => {
+      const id = String(item.id ?? "").toLowerCase();
+      const label = String(item.name ?? item.title ?? item.email ?? "").toLowerCase();
+      return id.includes(q) || label.includes(q);
+    });
+  }, [trashItems, trashSearch]);
 
   const loadUsers = useCallback(async () => {
     setLoading(true);
@@ -161,9 +277,16 @@ export default function AdminPage() {
 
   if (user && user.role !== "admin") {
     return (
-      <div className="container py-5">
-        <div className="alert alert-danger">
-          Admin access required. You do not have permission to view this page.
+      <div className={styles.container}>
+        <div className={styles.accessDeniedCard}>
+          <div className={styles.accessDeniedIcon}>
+            <FontAwesomeIcon icon={faLock} />
+          </div>
+          <h2 className={styles.accessDeniedTitle}>Admin Access Required</h2>
+          <p className={styles.accessDeniedText}>
+            You do not have permission to view this page. Contact an administrator if you need
+            elevated workspace privileges.
+          </p>
         </div>
       </div>
     );
@@ -179,6 +302,7 @@ export default function AdminPage() {
     setFormRole("engineer");
     setFormStatus("active");
     setFormPassword("");
+    setShowPassword(false);
     setFormNotes("");
     setIsUserModalOpen(true);
   };
@@ -187,10 +311,7 @@ export default function AdminPage() {
     const id = String(u.id ?? "");
     const regionObj = (u.region ?? null) as Record<string, unknown> | null;
     const rawRegionId = u.region_id ?? regionObj?.id ?? "";
-    const isActive =
-      u.status !== undefined
-        ? String(u.status).toLowerCase() === "active"
-        : u.is_active !== false;
+    const active = isUserActive(u);
     setEditingUserId(id);
     setFormName(String(u.name ?? ""));
     setFormEmail(String(u.email ?? ""));
@@ -198,15 +319,17 @@ export default function AdminPage() {
     setFormJobTitle(String(u.job_title ?? ""));
     setFormRegionId(rawRegionId ? String(rawRegionId) : regionOptions[0]?.id ?? "");
     setFormRole(String(u.role ?? "engineer") === "admin" ? "admin" : "engineer");
-    setFormStatus(isActive ? "active" : "disabled");
+    setFormStatus(active ? "active" : "disabled");
     setFormPassword("");
+    setShowPassword(false);
     setFormNotes(String(u.notes ?? ""));
     setIsUserModalOpen(true);
   };
 
   const handleSaveUser = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formName.trim() || !formEmail.trim()) return;
+    if (!formName.trim() || !formEmail.trim() || savingUser) return;
+    setSavingUser(true);
 
     const existingNotes = formNotes.trim();
     let savedId = editingUserId || "";
@@ -273,6 +396,8 @@ export default function AdminPage() {
     } catch (err) {
       rejectTarget();
       emitToast("error", err instanceof ApiRequestError ? err.message : "Failed to save account.");
+    } finally {
+      setSavingUser(false);
     }
   };
 
@@ -374,308 +499,517 @@ export default function AdminPage() {
     }
   };
 
+  const handleExportUsers = () => {
+    if (exporting) return;
+    void startExport(
+      () => adminUsersService.export(),
+      () =>
+        downloadCsvFile(
+          `ViewTec_Users_Export_${new Date().toISOString().slice(0, 10)}.csv`,
+          ["ID", "Name", "Email", "Role", "Phone", "Region", "Status"],
+          filteredUsers.map((u) => [
+            String(u.id ?? ""),
+            String(u.name ?? ""),
+            String(u.email ?? ""),
+            String(u.role ?? ""),
+            String(u.phone ?? ""),
+            getUserRegionName(u),
+            isUserActive(u) ? "Active" : "Disabled",
+          ])
+        )
+    );
+  };
+
   return (
-    <div className="container-fluid py-4 px-4">
-      <div className="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
-        <div>
-          <h1 className="h4 fw-bold mb-1">Admin Panel</h1>
-          <p className="text-muted small mb-0">
-            Manage team accounts, permissions, and restore deleted records
-          </p>
+    <div className={styles.container}>
+      {/* ================= PAGE HEADER ================= */}
+      <div className={styles.pageHeader}>
+        <div className={styles.headerLeft}>
+          <h1 className={styles.pageTitle}>Admin Panel</h1>
+          
         </div>
-        <div className="d-flex flex-wrap gap-2">
-          <button
-            type="button"
-            className={`btn btn-sm ${activeTab === "users" ? "btn-success" : "btn-outline-secondary"}`}
-            onClick={() => setActiveTab("users")}
-          >
-            Users
-          </button>
-          <button
-            type="button"
-            className={`btn btn-sm ${activeTab === "trash" ? "btn-success" : "btn-outline-secondary"}`}
-            onClick={() => setActiveTab("trash")}
-          >
-            Trash & Restore
-          </button>
-          {activeTab === "users" && (
-            <>
-              <button
-                type="button"
-                className="btn btn-sm btn-outline-primary"
-                disabled={exporting}
-                onClick={() =>
-                  void startExport(
-                    () => adminUsersService.export(),
-                    () =>
-                      downloadCsvFile(
-                        `ViewTec_Users_Export_${new Date().toISOString().slice(0, 10)}.csv`,
-                        ["ID", "Name", "Email", "Role", "Phone", "Status"],
-                        users.map((u) => [
-                          String(u.id ?? ""),
-                          String(u.name ?? ""),
-                          String(u.email ?? ""),
-                          String(u.role ?? ""),
-                          String(u.phone ?? ""),
-                          u.is_active === false ? "Inactive" : "Active",
-                        ])
-                      )
-                  )
-                }
-              >
-                {exporting ? "Exporting..." : "Export Users"}
-              </button>
-              <button
-                type="button"
-                className="btn btn-sm btn-success"
-                onClick={handleOpenAddUser}
-              >
-                + Add Engineer
-              </button>
-            </>
-          )}
-        </div>
+
+        {activeTab === "users" && (
+          <div className={styles.headerActions}>
+            <button
+              type="button"
+              className={styles.exportBtn}
+              disabled={exporting}
+              onClick={handleExportUsers}
+            >
+              <FontAwesomeIcon icon={faFileExport} />
+              <span>{exporting ? "Exporting..." : "Export Users"}</span>
+            </button>
+            <button type="button" className={styles.addBtn} onClick={handleOpenAddUser}>
+              <FontAwesomeIcon icon={faPlus} />
+              <span>Add Engineer</span>
+            </button>
+          </div>
+        )}
       </div>
 
+      {/* ================= OFFLINE BANNER ================= */}
       {backendOffline && (
-        <div className="alert alert-warning small">
-          Backend is offline. Connect the API server to load live admin data.
+        <div className={styles.offlineBanner}>
+          <FontAwesomeIcon icon={faTriangleExclamation} />
+          <span>Backend is offline. Connect the API server to load live admin data.</span>
         </div>
       )}
+
+      {/* ================= TABS & SUMMARY BAR ================= */}
+      <div className={styles.tabsBar}>
+        <div className={styles.tabsGroup}>
+          <button
+            type="button"
+            className={`${styles.tabBtn} ${activeTab === "users" ? styles.tabActive : ""}`}
+            onClick={() => setActiveTab("users")}
+          >
+            <FontAwesomeIcon icon={faUsers} />
+            <span>Users</span>
+            <span
+              className={`${styles.tabCountBadge} ${
+                activeTab !== "users" ? styles.tabCountBadgeInactive : ""
+              }`}
+            >
+              {users.length}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            className={`${styles.tabBtn} ${activeTab === "trash" ? styles.tabActive : ""}`}
+            onClick={() => setActiveTab("trash")}
+          >
+            <FontAwesomeIcon icon={faTrashArrowUp} />
+            <span>Trash &amp; Restore</span>
+            {activeTab === "trash" && (
+              <span className={styles.tabCountBadge}>{trashItems.length}</span>
+            )}
+          </button>
+        </div>
+
+        {activeTab === "users" && (
+          <div className={styles.summaryPills}>
+            <span className={styles.summaryPill}>
+              <span className={styles.summaryDotGreen} />
+              {userStats.active} Active
+            </span>
+            <span className={styles.summaryPill}>
+              <span className={styles.summaryDotRed} />
+              {userStats.disabled} Disabled
+            </span>
+          </div>
+        )}
+      </div>
 
       {activeTab === "users" ? (
-        <div className="card border-0 shadow-sm">
-          <div className="table-responsive">
-            <table className="table table-hover align-middle mb-0">
-              <thead className="table-light">
-                <tr>
-                  <th>Name</th>
-                  <th>Email</th>
-                  <th>Region</th>
-                  <th>Role</th>
-                  <th>Status</th>
-                  <th className="text-end">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {loading ? (
-                  <tr>
-                    <td colSpan={6} className="text-center py-4 text-muted">
-                      Loading users...
-                    </td>
-                  </tr>
-                ) : users.length === 0 ? (
-                  <tr>
-                    <td colSpan={6} className="text-center py-4 text-muted">
-                      No users found.
-                    </td>
-                  </tr>
-                ) : (
-                  users.map((u) => {
-                    const id = String(u.id);
-                    const active =
-                      u.status !== undefined
-                        ? String(u.status).toLowerCase() === "active"
-                        : u.is_active !== false;
-                    const regionObj = (u.region ?? null) as Record<string, unknown> | null;
-                    const regionName = String(
-                      u.region_name ?? regionObj?.name ?? regionObj?.name_en ?? "—"
-                    );
-                    return (
-                      <tr key={id}>
-                        <td className="fw-semibold">{String(u.name ?? "")}</td>
-                        <td>{String(u.email ?? "")}</td>
-                        <td>{regionName}</td>
-                        <td className="text-capitalize">{String(u.role ?? "")}</td>
-                        <td>
-                          <span className={`badge ${active ? "bg-success" : "bg-secondary"}`}>
-                            {active ? "Active" : "Disabled"}
-                          </span>
-                        </td>
-                        <td className="text-end">
-                          <div className="d-inline-flex flex-wrap justify-content-end gap-1">
-                            <button
-                              type="button"
-                              className="btn btn-sm btn-outline-primary"
-                              onClick={() => void handleOpenPermissions(u)}
-                            >
-                              Permissions
-                            </button>
-                            <button
-                              type="button"
-                              className="btn btn-sm btn-outline-secondary"
-                              onClick={() => handleOpenEditUser(u)}
-                            >
-                              Edit Account
-                            </button>
-                            <button
-                              type="button"
-                              className="btn btn-sm btn-outline-secondary"
-                              onClick={() => void handleResendVerification(id)}
-                            >
-                              Resend Verification
-                            </button>
-                            <button
-                              type="button"
-                              className={`btn btn-sm ${active ? "btn-outline-warning" : "btn-outline-success"}`}
-                              onClick={() => void handleToggleActive(id, active)}
-                            >
-                              {active ? "Disable" : "Activate"}
-                            </button>
-                            <button
-                              type="button"
-                              className="btn btn-sm btn-outline-danger"
-                              onClick={() => void handleDeleteUser(u)}
-                            >
-                              Remove
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      ) : (
-        <div className="card border-0 shadow-sm p-3">
-          <div className="d-flex align-items-center gap-2 mb-3">
-            <label className="small fw-semibold mb-0">Resource Type:</label>
-            <select
-              className="form-select form-select-sm"
-              style={{ maxWidth: 220 }}
-              value={trashType}
-              onChange={(e) => setTrashType(e.target.value as TrashResourceType)}
-            >
-              {TRASH_TYPES.map((t) => (
-                <option key={t} value={t}>
-                  {t}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="table-responsive">
-            <table className="table table-hover align-middle mb-0">
-              <thead className="table-light">
-                <tr>
-                  <th>ID</th>
-                  <th>Label / Name</th>
-                  <th>Deleted At</th>
-                  <th className="text-end">Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {loading ? (
-                  <tr>
-                    <td colSpan={4} className="text-center py-4 text-muted">
-                      Loading trash...
-                    </td>
-                  </tr>
-                ) : trashItems.length === 0 ? (
-                  <tr>
-                    <td colSpan={4} className="text-center py-4 text-muted">
-                      No deleted {trashType} found.
-                    </td>
-                  </tr>
-                ) : (
-                  trashItems.map((item) => {
-                    const id = String(item.id);
-                    const label = String(
-                      item.name ?? item.title ?? item.email ?? `${trashType} #${id}`
-                    );
-                    return (
-                      <tr key={id}>
-                        <td>{id}</td>
-                        <td className="fw-semibold">{label}</td>
-                        <td className="text-muted small">{String(item.deleted_at ?? "-")}</td>
-                        <td className="text-end">
-                          <button
-                            type="button"
-                            className="btn btn-sm btn-outline-success"
-                            onClick={() => void handleRestore(id)}
-                          >
-                            Restore
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {/* ADD / EDIT ACCOUNT MODAL */}
-      {isUserModalOpen && (
-        <div
-          className="modal d-block"
-          style={{ backgroundColor: "rgba(15, 23, 42, 0.55)", zIndex: 1200 }}
-          onClick={() => setIsUserModalOpen(false)}
-        >
-          <div
-            className="modal-dialog modal-dialog-centered modal-lg"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="modal-content border-0 shadow-lg">
-              <div className="modal-header">
-                <h5 className="modal-title fw-bold">
-                  {editingUserId ? "Edit Account" : "Add Engineer"}
-                </h5>
-                <button
-                  type="button"
-                  className="btn-close"
-                  onClick={() => setIsUserModalOpen(false)}
+        <>
+          {/* ================= USERS FILTER BAR ================= */}
+          <div className={styles.filterBar}>
+            <div className={styles.filterControls}>
+              <div className={styles.searchBox}>
+                <FontAwesomeIcon icon={faMagnifyingGlass} className={styles.searchIcon} />
+                <input
+                  type="text"
+                  placeholder="Search name, email, region..."
+                  className={styles.searchInput}
+                  value={userSearch}
+                  onChange={(e) => setUserSearch(e.target.value)}
                 />
               </div>
-              <form onSubmit={handleSaveUser}>
-                <div className="modal-body d-flex flex-column gap-3">
-                  <div className="row g-3">
-                    <div className="col-md-6">
-                      <label className="form-label small fw-semibold">Full Name *</label>
-                      <input
-                        type="text"
-                        required
-                        className="form-control"
-                        value={formName}
-                        onChange={(e) => setFormName(e.target.value)}
-                      />
-                    </div>
-                    <div className="col-md-6">
-                      <label className="form-label small fw-semibold">Email *</label>
-                      <input
-                        type="email"
-                        required
-                        className="form-control"
-                        value={formEmail}
-                        onChange={(e) => setFormEmail(e.target.value)}
-                      />
-                    </div>
-                    <div className="col-md-6">
-                      <label className="form-label small fw-semibold">Phone</label>
-                      <input
-                        type="text"
-                        className="form-control"
-                        value={formPhone}
-                        onChange={(e) => setFormPhone(e.target.value)}
-                      />
-                    </div>
-                    <div className="col-md-6">
-                      <label className="form-label small fw-semibold">Job Title</label>
-                      <input
-                        type="text"
-                        className="form-control"
-                        value={formJobTitle}
-                        onChange={(e) => setFormJobTitle(e.target.value)}
-                      />
-                    </div>
-                    <div className="col-md-4">
-                      <label className="form-label small fw-semibold">Region</label>
+            </div>
+
+            <div className={styles.filterRight}>
+              <div className={styles.filterSelectWrapper}>
+                <select
+                  className={styles.filterSelect}
+                  value={roleFilter}
+                  onChange={(e) =>
+                    setRoleFilter(e.target.value as "all" | "admin" | "engineer")
+                  }
+                >
+                  <option value="all">All roles</option>
+                  <option value="engineer">Engineer</option>
+                  <option value="admin">Admin</option>
+                </select>
+                <FontAwesomeIcon icon={faChevronDown} className={styles.selectChevron} />
+              </div>
+
+              <div className={styles.filterSelectWrapper}>
+                <select
+                  className={styles.filterSelect}
+                  value={statusFilter}
+                  onChange={(e) =>
+                    setStatusFilter(e.target.value as "all" | "active" | "disabled")
+                  }
+                >
+                  <option value="all">All statuses</option>
+                  <option value="active">Active</option>
+                  <option value="disabled">Disabled</option>
+                </select>
+                <FontAwesomeIcon icon={faChevronDown} className={styles.selectChevron} />
+              </div>
+            </div>
+          </div>
+
+          {/* ================= USERS TABLE CARD ================= */}
+          <div className={styles.tableCard}>
+            <div className={styles.tableWrapper}>
+              <table className={styles.table}>
+                <thead className={styles.thead}>
+                  <tr>
+                    <th className={styles.th}>User</th>
+                    <th className={styles.th}>Email</th>
+                    <th className={styles.th}>Region</th>
+                    <th className={styles.th}>Role</th>
+                    <th className={styles.th}>Status</th>
+                    <th className={`${styles.th} ${styles.thActions}`}>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {loading ? (
+                    <tr>
+                      <td colSpan={6} className={styles.emptyCell}>
+                        Loading users...
+                      </td>
+                    </tr>
+                  ) : filteredUsers.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className={styles.emptyCell}>
+                        <div className={styles.emptyInner}>
+                          <FontAwesomeIcon icon={faUsers} className={styles.emptyIcon} />
+                          <span>No matching users found.</span>
+                        </div>
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredUsers.map((u, idx) => {
+                      const id = String(u.id);
+                      const name = String(u.name ?? "User");
+                      const email = String(u.email ?? "");
+                      const jobTitle = String(u.job_title ?? "").trim();
+                      const phone = String(u.phone ?? "").trim();
+                      const subMeta = jobTitle || phone || "";
+                      const active = isUserActive(u);
+                      const role = String(u.role ?? "engineer").toLowerCase();
+                      const regionName = getUserRegionName(u);
+                      const avatarBg = AVATAR_PALETTE[idx % AVATAR_PALETTE.length];
+
+                      return (
+                        <tr key={id} className={styles.tr}>
+                          <td className={styles.td}>
+                            <div className={styles.userCell}>
+                              <div
+                                className={styles.avatarCircle}
+                                style={{ backgroundColor: avatarBg }}
+                              >
+                                {makeInitials(name)}
+                              </div>
+                              <div className={styles.userMeta}>
+                                <span className={styles.userName}>{name}</span>
+                                {subMeta && <span className={styles.userSub}>{subMeta}</span>}
+                              </div>
+                            </div>
+                          </td>
+                          <td className={styles.td}>
+                            <span className={styles.emailText}>{email}</span>
+                          </td>
+                          <td className={styles.td}>
+                            <span className={styles.regionText}>{regionName}</span>
+                          </td>
+                          <td className={styles.td}>
+                            <span
+                              className={`${styles.roleBadge} ${
+                                role === "admin" ? styles.roleAdmin : styles.roleEngineer
+                              }`}
+                            >
+                              {role === "admin" && <FontAwesomeIcon icon={faUserShield} />}
+                              {role}
+                            </span>
+                          </td>
+                          <td className={styles.td}>
+                            <span
+                              className={`${styles.statusBadge} ${
+                                active ? styles.statusActive : styles.statusDisabled
+                              }`}
+                            >
+                              <span className={styles.statusDot} />
+                              {active ? "Active" : "Disabled"}
+                            </span>
+                          </td>
+                          <td className={styles.td}>
+                            <div className={styles.actionsCell}>
+                              <button
+                                type="button"
+                                className={`${styles.actionBtn} ${styles.actionBtnPerms}`}
+                                title="Permissions"
+                                aria-label={`Permissions for ${name}`}
+                                onClick={() => void handleOpenPermissions(u)}
+                              >
+                                <FontAwesomeIcon icon={faShieldHalved} />
+                              </button>
+                              <button
+                                type="button"
+                                className={`${styles.actionBtn} ${styles.actionBtnEdit}`}
+                                title="Edit Account"
+                                aria-label={`Edit account for ${name}`}
+                                onClick={() => handleOpenEditUser(u)}
+                              >
+                                <FontAwesomeIcon icon={faPenToSquare} />
+                              </button>
+                              <button
+                                type="button"
+                                className={`${styles.actionBtn} ${styles.actionBtnVerify}`}
+                                title="Resend Verification"
+                                aria-label={`Resend verification email for ${name}`}
+                                onClick={() => void handleResendVerification(id)}
+                              >
+                                <FontAwesomeIcon icon={faEnvelope} />
+                              </button>
+                              <button
+                                type="button"
+                                className={`${styles.actionBtn} ${
+                                  active ? styles.actionBtnDisable : styles.actionBtnActivate
+                                }`}
+                                title={active ? "Disable Account" : "Activate Account"}
+                                aria-label={`${active ? "Disable" : "Activate"} account for ${name}`}
+                                onClick={() => void handleToggleActive(id, active)}
+                              >
+                                <FontAwesomeIcon icon={active ? faUserSlash : faUserCheck} />
+                              </button>
+                              <button
+                                type="button"
+                                className={`${styles.actionBtn} ${styles.actionBtnDelete}`}
+                                title="Remove Account"
+                                aria-label={`Remove account for ${name}`}
+                                onClick={() => void handleDeleteUser(u)}
+                              >
+                                <FontAwesomeIcon icon={faTrash} />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+            <div className={styles.tableFooter}>
+              <span>
+                Showing {filteredUsers.length} of {users.length} accounts
+              </span>
+              <span>
+                {userStats.active} active &middot; {userStats.disabled} disabled
+              </span>
+            </div>
+          </div>
+        </>
+      ) : (
+        <>
+          {/* ================= TRASH FILTER BAR ================= */}
+          <div className={styles.filterBar}>
+            <div className={styles.filterControls}>
+              <div className={styles.searchBox}>
+                <FontAwesomeIcon icon={faMagnifyingGlass} className={styles.searchIcon} />
+                <input
+                  type="text"
+                  placeholder={`Search deleted ${formatTrashLabel(trashType).toLowerCase()}...`}
+                  className={styles.searchInput}
+                  value={trashSearch}
+                  onChange={(e) => setTrashSearch(e.target.value)}
+                />
+              </div>
+            </div>
+
+            <div className={styles.filterRight}>
+              <span className={styles.filterLabel}>Resource Type:</span>
+              <div className={styles.filterSelectWrapper}>
+                <select
+                  className={styles.filterSelect}
+                  value={trashType}
+                  onChange={(e) => {
+                    setTrashSearch("");
+                    setTrashType(e.target.value as TrashResourceType);
+                  }}
+                >
+                  {TRASH_TYPES.map((t) => (
+                    <option key={t.value} value={t.value}>
+                      {t.label}
+                    </option>
+                  ))}
+                </select>
+                <FontAwesomeIcon icon={faChevronDown} className={styles.selectChevron} />
+              </div>
+            </div>
+          </div>
+
+          {/* ================= TRASH TABLE CARD ================= */}
+          <div className={styles.tableCard}>
+            <div className={styles.tableWrapper}>
+              <table className={styles.table}>
+                <thead className={styles.thead}>
+                  <tr>
+                    <th className={styles.th}>ID</th>
+                    <th className={styles.th}>Record</th>
+                    <th className={styles.th}>Deleted At</th>
+                    <th className={`${styles.th} ${styles.thActions}`}>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {loading ? (
+                    <tr>
+                      <td colSpan={4} className={styles.emptyCell}>
+                        Loading deleted records...
+                      </td>
+                    </tr>
+                  ) : filteredTrashItems.length === 0 ? (
+                    <tr>
+                      <td colSpan={4} className={styles.emptyCell}>
+                        <div className={styles.emptyInner}>
+                          <FontAwesomeIcon icon={faTrashArrowUp} className={styles.emptyIcon} />
+                          <span>
+                            No deleted {formatTrashLabel(trashType).toLowerCase()} found.
+                          </span>
+                        </div>
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredTrashItems.map((item) => {
+                      const id = String(item.id);
+                      const label = String(
+                        item.name ?? item.title ?? item.email ?? `${trashType} #${id}`
+                      );
+                      const rawDeleted = item.deleted_at;
+                      const formattedDeleted =
+                        typeof rawDeleted === "string" && rawDeleted
+                          ? formatShortDate(rawDeleted) || rawDeleted
+                          : "—";
+
+                      return (
+                        <tr key={id} className={styles.tr}>
+                          <td className={styles.td}>
+                            <span className={styles.idPill}>#{id}</span>
+                          </td>
+                          <td className={styles.td}>
+                            <span className={styles.trashLabel}>{label}</span>
+                          </td>
+                          <td className={styles.td}>
+                            <span className={styles.dateText}>{formattedDeleted}</span>
+                          </td>
+                          <td className={styles.td}>
+                            <div className={styles.actionsCell}>
+                              <button
+                                type="button"
+                                className={styles.restoreBtn}
+                                onClick={() => void handleRestore(id)}
+                              >
+                                <FontAwesomeIcon icon={faRotateLeft} />
+                                <span>Restore</span>
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+            <div className={styles.tableFooter}>
+              <span>
+                Showing {filteredTrashItems.length} deleted{" "}
+                {formatTrashLabel(trashType).toLowerCase()}
+              </span>
+              <span>Items can be restored back to active workspace data</span>
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* ================= ADD / EDIT ACCOUNT MODAL ================= */}
+      {isUserModalOpen && (
+        <div className={styles.modalOverlay} onClick={() => setIsUserModalOpen(false)}>
+          <div className={styles.modalContent} onClick={(e) => e.stopPropagation()}>
+            <div className={styles.modalHeader}>
+              <div>
+                <h2 className={styles.modalTitle}>
+                  {editingUserId ? "Edit Account" : "Add Engineer"}
+                </h2>
+                <p className={styles.modalSubtitle}>
+                  {editingUserId
+                    ? "Update account profile, assigned region, role, and access status."
+                    : "Create a new team member account with assigned role and region."}
+                </p>
+              </div>
+              <button
+                type="button"
+                className={styles.closeBtn}
+                onClick={() => setIsUserModalOpen(false)}
+                aria-label="Close modal"
+              >
+                <FontAwesomeIcon icon={faXmark} />
+              </button>
+            </div>
+
+            <form className={styles.modalForm} onSubmit={handleSaveUser}>
+              <div className={styles.formGrid}>
+                <div className={styles.formField}>
+                  <label className={styles.formLabel}>
+                    Full Name <span className={styles.requiredStar}>*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    className={styles.input}
+                    placeholder="e.g. Omar Hassan"
+                    value={formName}
+                    onChange={(e) => setFormName(e.target.value)}
+                  />
+                </div>
+
+                <div className={styles.formField}>
+                  <label className={styles.formLabel}>
+                    Email <span className={styles.requiredStar}>*</span>
+                  </label>
+                  <input
+                    type="email"
+                    required
+                    className={styles.input}
+                    placeholder="name@viewtec.com"
+                    value={formEmail}
+                    onChange={(e) => setFormEmail(e.target.value)}
+                  />
+                </div>
+
+                <div className={styles.formField}>
+                  <label className={styles.formLabel}>Phone</label>
+                  <input
+                    type="text"
+                    className={styles.input}
+                    placeholder="+20 100 000 0000"
+                    value={formPhone}
+                    onChange={(e) => setFormPhone(e.target.value)}
+                  />
+                </div>
+
+                <div className={styles.formField}>
+                  <label className={styles.formLabel}>Job Title</label>
+                  <input
+                    type="text"
+                    className={styles.input}
+                    placeholder="Field Application Engineer"
+                    value={formJobTitle}
+                    onChange={(e) => setFormJobTitle(e.target.value)}
+                  />
+                </div>
+
+                <div className={styles.formGridThree}>
+                  <div className={styles.formField}>
+                    <label className={styles.formLabel}>Region</label>
+                    <div className={styles.filterSelectWrapper}>
                       <select
-                        className="form-select"
+                        className={styles.select}
                         value={formRegionId}
                         onChange={(e) => setFormRegionId(e.target.value)}
                       >
@@ -686,11 +1020,15 @@ export default function AdminPage() {
                           </option>
                         ))}
                       </select>
+                      <FontAwesomeIcon icon={faChevronDown} className={styles.selectChevron} />
                     </div>
-                    <div className="col-md-4">
-                      <label className="form-label small fw-semibold">Role</label>
+                  </div>
+
+                  <div className={styles.formField}>
+                    <label className={styles.formLabel}>Role</label>
+                    <div className={styles.filterSelectWrapper}>
                       <select
-                        className="form-select"
+                        className={styles.select}
                         value={formRole}
                         onChange={(e) =>
                           setFormRole(e.target.value === "admin" ? "admin" : "engineer")
@@ -699,11 +1037,15 @@ export default function AdminPage() {
                         <option value="engineer">Engineer</option>
                         <option value="admin">Admin</option>
                       </select>
+                      <FontAwesomeIcon icon={faChevronDown} className={styles.selectChevron} />
                     </div>
-                    <div className="col-md-4">
-                      <label className="form-label small fw-semibold">Account Status</label>
+                  </div>
+
+                  <div className={styles.formField}>
+                    <label className={styles.formLabel}>Account Status</label>
+                    <div className={styles.filterSelectWrapper}>
                       <select
-                        className="form-select"
+                        className={styles.select}
                         value={formStatus}
                         onChange={(e) =>
                           setFormStatus(e.target.value === "disabled" ? "disabled" : "active")
@@ -712,152 +1054,178 @@ export default function AdminPage() {
                         <option value="active">Active</option>
                         <option value="disabled">Disabled</option>
                       </select>
-                    </div>
-                    {!editingUserId && (
-                      <div className="col-12">
-                        <label className="form-label small fw-semibold">
-                          Temporary Password
-                        </label>
-                        <input
-                          type="password"
-                          className="form-control"
-                          placeholder="Leave blank for Password123!"
-                          value={formPassword}
-                          onChange={(e) => setFormPassword(e.target.value)}
-                        />
-                      </div>
-                    )}
-                    <div className="col-12">
-                      <label className="form-label small fw-semibold">Notes</label>
-                      <div className="position-relative">
-                        <textarea
-                          rows={2}
-                          className="form-control"
-                          value={formNotes}
-                          onChange={(e) => setFormNotes(e.target.value)}
-                        />
-                        <VoiceRecorderButton
-                          context="users.notes"
-                          onTranscript={(t) =>
-                            setFormNotes((prev) => (prev ? `${prev}\n${t}` : t))
-                          }
-                        />
-                      </div>
+                      <FontAwesomeIcon icon={faChevronDown} className={styles.selectChevron} />
                     </div>
                   </div>
                 </div>
-                <div className="modal-footer">
-                  <button
-                    type="button"
-                    className="btn btn-outline-secondary"
-                    onClick={() => setIsUserModalOpen(false)}
-                  >
-                    Cancel
-                  </button>
-                  <button type="submit" className="btn btn-success">
-                    {editingUserId ? "Update Account" : "Create Account"}
-                  </button>
+
+                {!editingUserId && (
+                  <div className={styles.formFieldFull}>
+                    <label className={styles.formLabel}>Temporary Password</label>
+                    <div className={styles.passwordWrapper}>
+                      <input
+                        type={showPassword ? "text" : "password"}
+                        className={styles.passwordInput}
+                        placeholder="Leave blank for Password123!"
+                        value={formPassword}
+                        onChange={(e) => setFormPassword(e.target.value)}
+                      />
+                      <button
+                        type="button"
+                        className={styles.passwordToggle}
+                        onClick={() => setShowPassword((prev) => !prev)}
+                        aria-label={showPassword ? "Hide password" : "Show password"}
+                      >
+                        <FontAwesomeIcon icon={showPassword ? faEyeSlash : faEye} />
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                <div className={styles.formFieldFull}>
+                  <label className={styles.formLabel}>Notes</label>
+                  <div className={styles.notesWrapper}>
+                    <textarea
+                      rows={3}
+                      className={styles.textarea}
+                      placeholder="Optional account notes or territory coverage details..."
+                      value={formNotes}
+                      onChange={(e) => setFormNotes(e.target.value)}
+                    />
+                    <VoiceRecorderButton
+                      context="users.notes"
+                      className={styles.micBtn}
+                      onTranscript={(t) =>
+                        setFormNotes((prev) => (prev ? `${prev}\n${t}` : t))
+                      }
+                    />
+                  </div>
                 </div>
-              </form>
-            </div>
+              </div>
+
+              <div className={styles.modalFooter}>
+                <button
+                  type="button"
+                  className={styles.cancelBtn}
+                  onClick={() => setIsUserModalOpen(false)}
+                >
+                  Cancel
+                </button>
+                <button type="submit" className={styles.saveBtn} disabled={savingUser}>
+                  <FontAwesomeIcon icon={faCheck} />
+                  <span>
+                    {savingUser
+                      ? "Saving..."
+                      : editingUserId
+                        ? "Update Account"
+                        : "Create Account"}
+                  </span>
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
 
-      {/* PERMISSIONS MODAL */}
+      {/* ================= PERMISSIONS MODAL ================= */}
       {permUser && (
-        <div
-          className="modal d-block"
-          style={{ backgroundColor: "rgba(15, 23, 42, 0.55)", zIndex: 1200 }}
-          onClick={() => setPermUser(null)}
-        >
-          <div
-            className="modal-dialog modal-dialog-centered modal-lg"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="modal-content border-0 shadow-lg">
-              <div className="modal-header">
-                <div>
-                  <h5 className="modal-title fw-bold">
-                    Permissions — {String(permUser.name ?? "")}
-                  </h5>
-                  <div className="text-muted small">{String(permUser.email ?? "")}</div>
-                </div>
-                <button
-                  type="button"
-                  className="btn-close"
-                  onClick={() => setPermUser(null)}
-                />
+        <div className={styles.modalOverlay} onClick={() => setPermUser(null)}>
+          <div className={styles.modalContent} onClick={(e) => e.stopPropagation()}>
+            <div className={styles.modalHeader}>
+              <div>
+                <h2 className={styles.modalTitle}>
+                  Permissions — {String(permUser.name ?? "")}
+                </h2>
+                <p className={styles.modalSubtitle}>{String(permUser.email ?? "")}</p>
               </div>
-              <div className="modal-body d-flex flex-column gap-2">
-                {WORKSPACE_MODULES.map((mod) => {
-                  const val = permModules[mod.key] ?? "view_and_edit";
-                  return (
-                    <div
-                      key={mod.key}
-                      className="d-flex justify-content-between align-items-center p-2 border rounded"
-                    >
-                      <span className="fw-semibold small">{mod.label}</span>
-                      <div className="btn-group btn-group-sm" role="group">
-                        <button
-                          type="button"
-                          className={`btn ${
-                            val === "view_only" ? "btn-warning" : "btn-outline-secondary"
-                          }`}
-                          onClick={() =>
-                            setPermModules((prev) => ({ ...prev, [mod.key]: "view_only" }))
-                          }
-                        >
-                          View Only
-                        </button>
-                        <button
-                          type="button"
-                          className={`btn ${
-                            val === "view_and_edit" ? "btn-success" : "btn-outline-secondary"
-                          }`}
-                          onClick={() =>
-                            setPermModules((prev) => ({
-                              ...prev,
-                              [mod.key]: "view_and_edit",
-                            }))
-                          }
-                        >
-                          View & Edit
-                        </button>
-                      </div>
+              <button
+                type="button"
+                className={styles.closeBtn}
+                onClick={() => setPermUser(null)}
+                aria-label="Close modal"
+              >
+                <FontAwesomeIcon icon={faXmark} />
+              </button>
+            </div>
+
+            <div className={styles.permList}>
+              {WORKSPACE_MODULES.map((mod) => {
+                const val = permModules[mod.key] ?? "view_and_edit";
+                return (
+                  <div key={mod.key} className={styles.permRow}>
+                    <span className={styles.permModuleName}>{mod.label}</span>
+                    <div className={styles.permSegmentGroup} role="group">
+                      <button
+                        type="button"
+                        className={`${styles.permSegmentBtn} ${
+                          val === "view_only" ? styles.permSegmentViewOnly : ""
+                        }`}
+                        onClick={() =>
+                          setPermModules((prev) => ({ ...prev, [mod.key]: "view_only" }))
+                        }
+                      >
+                        View Only
+                      </button>
+                      <button
+                        type="button"
+                        className={`${styles.permSegmentBtn} ${
+                          val === "view_and_edit" ? styles.permSegmentEdit : ""
+                        }`}
+                        onClick={() =>
+                          setPermModules((prev) => ({
+                            ...prev,
+                            [mod.key]: "view_and_edit",
+                          }))
+                        }
+                      >
+                        View &amp; Edit
+                      </button>
                     </div>
-                  );
-                })}
-                <div className="form-check form-switch mt-2">
+                  </div>
+                );
+              })}
+
+              <label className={styles.permSwitchCard} htmlFor="perm-can-mark-paid">
+                <div className={styles.permSwitchLabel}>
+                  <span className={styles.permSwitchTitle}>
+                    Allow marking sales installments as paid
+                  </span>
+                  <span className={styles.permSwitchHint}>
+                    Grants permission to confirm installment payments on sales contracts
+                  </span>
+                </div>
+                <span className={styles.toggleSwitch}>
                   <input
                     id="perm-can-mark-paid"
                     type="checkbox"
-                    className="form-check-input"
+                    className={styles.toggleInput}
                     checked={permCanMarkPaid}
                     onChange={(e) => setPermCanMarkPaid(e.target.checked)}
                   />
-                  <label className="form-check-label small fw-semibold" htmlFor="perm-can-mark-paid">
-                    Allow marking sales installments as paid
-                  </label>
-                </div>
-              </div>
-              <div className="modal-footer">
-                <button
-                  type="button"
-                  className="btn btn-outline-secondary"
-                  onClick={() => setPermUser(null)}
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-success"
-                  disabled={savingPerms}
-                  onClick={() => void handleSavePermissions()}
-                >
-                  {savingPerms ? "Saving..." : "Save permissions"}
-                </button>
-              </div>
+                  <span className={styles.toggleTrack}>
+                    <span className={styles.toggleThumb} />
+                  </span>
+                </span>
+              </label>
+            </div>
+
+            <div className={styles.modalFooter}>
+              <button
+                type="button"
+                className={styles.cancelBtn}
+                onClick={() => setPermUser(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className={styles.saveBtn}
+                disabled={savingPerms}
+                onClick={() => void handleSavePermissions()}
+              >
+                <FontAwesomeIcon icon={faCheck} />
+                <span>{savingPerms ? "Saving..." : "Save permissions"}</span>
+              </button>
             </div>
           </div>
         </div>

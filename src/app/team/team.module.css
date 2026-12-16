@@ -152,6 +152,7 @@
   background-color: #ffffff;
   cursor: pointer;
   appearance: none;
+  -webkit-appearance: none;
   font-weight: 500;
   transition: border-color 0.15s ease;
 }
@@ -159,6 +160,14 @@
 .filterSelect:focus {
   outline: none;
   border-color: #059669;
+}
+
+.selectChevron {
+  position: absolute;
+  right: 12px;
+  color: #94a3b8;
+  font-size: 11px;
+  pointer-events: none;
 }
 
 
