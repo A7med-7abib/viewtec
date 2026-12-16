@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import { usePathname } from "next/navigation";
 import Navbar from "../Navbar/Navbar";
 import TopBar from "../TopBar/TopBar";
@@ -12,6 +12,7 @@ const AUTH_ROUTES = ["/login", "/forgot-password", "/reset-password", "/change-p
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { locale } = useAuth();
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const isAuthPage = AUTH_ROUTES.some((route) => pathname?.startsWith(route));
 
   if (isAuthPage) {
@@ -26,8 +27,14 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <>
       <DomTranslator />
-      <Navbar />
-      <TopBar />
+      <TopBar
+        mobileMenuOpen={mobileMenuOpen}
+        onToggleMobileMenu={() => setMobileMenuOpen((prev) => !prev)}
+      />
+      <Navbar
+        mobileMenuOpen={mobileMenuOpen}
+        onCloseMobileMenu={() => setMobileMenuOpen(false)}
+      />
       <main key={locale} className="mainContent">
         {children}
       </main>

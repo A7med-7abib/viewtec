@@ -1,8 +1,6 @@
 "use client";
-import React, { useState } from "react";
+import React from "react";
 import Link from "next/link";
-import Image from "next/image";
-import logoImg from "@/assets/Logo.png";
 import { usePathname } from "next/navigation";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import styles from "./Navbar.module.css";
@@ -18,8 +16,6 @@ import {
   faCalendarDays,
   faTruckField,
   faBuilding,
-  faBars,
-  faXmark,
   faUsers,
   faShieldHalved,
 } from "@fortawesome/free-solid-svg-icons";
@@ -52,74 +48,31 @@ const menuItems = [
   { title: "Events", path: "/events", icon: faBuilding },
 ];
 
-export default function Navbar() {
+interface NavbarProps {
+  mobileMenuOpen?: boolean;
+  onCloseMobileMenu?: () => void;
+}
+
+export default function Navbar({
+  mobileMenuOpen = false,
+  onCloseMobileMenu = () => {},
+}: NavbarProps) {
   const pathname = usePathname();
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const { user, locale } = useAuth();
 
   if (AUTH_ROUTES.some((route) => pathname?.startsWith(route))) {
     return null;
   }
 
-  const toggleMobileMenu = () => {
-    setMobileMenuOpen(!mobileMenuOpen);
-  };
-
-  const closeMobileMenu = () => {
-    setMobileMenuOpen(false);
-  };
-
   return (
     <>
-      {/* Mobile Top Bar */}
-      <header className={styles.mobileTopbar}>
-        <Link href="/" className={styles.mobileLogo} onClick={closeMobileMenu}>
-          <Image
-            src={logoImg}
-            alt="ViewTec Logo"
-            width={54}
-            height={54}
-            priority
-            className={styles.mobileLogoImg}
-          />
-         
-        </Link>
-        <button
-          className={styles.hamburgerBtn}
-          onClick={toggleMobileMenu}
-          aria-label="Toggle navigation menu"
-        >
-          <FontAwesomeIcon icon={mobileMenuOpen ? faXmark : faBars} />
-        </button>
-      </header>
-
       {/* Mobile Backdrop Overlay */}
       {mobileMenuOpen && (
-        <div className={styles.mobileOverlay} onClick={closeMobileMenu} />
+        <div className={styles.mobileOverlay} onClick={onCloseMobileMenu} />
       )}
 
-      {/* Sidebar Navigation */}
+      {/* Hover-Collapsible Sidebar Navigation (under TopBar) */}
       <aside className={`${styles.sidebar} ${mobileMenuOpen ? styles.sidebarOpen : ""}`}>
-        <div className={styles.logoContainer}>
-          <Link href="/" className={styles.brandLink} onClick={closeMobileMenu}>
-            <Image
-              src={logoImg}
-              alt="ViewTec Logo"
-              width={130}
-              height={130}
-              priority
-              className={styles.logoImg}
-            />
-          </Link>
-          <button
-            className={styles.mobileCloseBtn}
-            onClick={closeMobileMenu}
-            aria-label="Close menu"
-          >
-            <FontAwesomeIcon icon={faXmark} />
-          </button>
-        </div>
-
         <div className={styles.menuTitle}>{t("MAIN MENU", locale)}</div>
 
         <nav className={styles.menu}>
@@ -134,31 +87,33 @@ export default function Navbar() {
               return true;
             })
             .map((item) => {
-            const active =
-              pathname === item.path ||
-              (item.path === "/products" && pathname === "/product") ||
-              (item.path === "/funnel" && pathname.startsWith("/funnel")) ||
-              (item.path === "/team" && pathname.startsWith("/team"));
-            return (
-              <Link
-                key={item.path}
-                href={item.path}
-                className={`${styles.menuItem} ${active ? styles.active : ""}`}
-                onClick={closeMobileMenu}
-              >
-                <FontAwesomeIcon icon={item.icon} />
-                <span>{t(item.title, locale)}</span>
-              </Link>
-            );
-          })}
+              const active =
+                pathname === item.path ||
+                (item.path === "/products" && pathname === "/product") ||
+                (item.path === "/funnel" && pathname.startsWith("/funnel")) ||
+                (item.path === "/team" && pathname.startsWith("/team"));
+              return (
+                <Link
+                  key={item.path}
+                  href={item.path}
+                  title={t(item.title, locale)}
+                  className={`${styles.menuItem} ${active ? styles.active : ""}`}
+                  onClick={onCloseMobileMenu}
+                >
+                  <FontAwesomeIcon icon={item.icon} />
+                  <span className={styles.menuLabel}>{t(item.title, locale)}</span>
+                </Link>
+              );
+            })}
           {canShowAdminPanel(user) && (
             <Link
               href="/admin"
+              title={t("Admin Panel", locale)}
               className={`${styles.menuItem} ${pathname.startsWith("/admin") ? styles.active : ""}`}
-              onClick={closeMobileMenu}
+              onClick={onCloseMobileMenu}
             >
               <FontAwesomeIcon icon={faShieldHalved} />
-              <span>{t("Admin Panel", locale)}</span>
+              <span className={styles.menuLabel}>{t("Admin Panel", locale)}</span>
             </Link>
           )}
         </nav>

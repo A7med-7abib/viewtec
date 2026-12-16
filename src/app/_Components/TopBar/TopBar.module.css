@@ -1,29 +1,80 @@
 .topBar {
   position: fixed;
   top: 0;
-  left: 250px;
+  left: 0;
   right: 0;
-  height: 56px;
-  background-color: rgba(255, 255, 255, 0.92);
+  height: 60px;
+  background-color: rgba(255, 255, 255, 0.96);
   backdrop-filter: blur(8px);
   border-bottom: 1px solid #e2e8f0;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 28px;
-  z-index: 950;
+  padding: 0 20px;
+  z-index: 1100;
   gap: 16px;
 }
 
-:global(html[dir="rtl"]) .topBar {
-  left: 0;
-  right: 250px;
+.leftGroup {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  flex: 1;
 }
 
-@media (max-width: 991px) {
-  .topBar {
-    display: none;
-  }
+.mobileMenuBtn {
+  display: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  border: 1px solid #e2e8f0;
+  background-color: #ffffff;
+  color: #0f172a;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.mobileMenuBtn:hover {
+  background-color: #f8fafc;
+  border-color: #cbd5e1;
+}
+
+.brandLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  text-decoration: none;
+  flex-shrink: 0;
+}
+
+.brandLogoImg {
+  width: 36px;
+  height: 36px;
+  object-fit: contain;
+  display: block;
+  flex-shrink: 0;
+}
+
+.brandName {
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: 1px;
+  white-space: nowrap;
+  background: linear-gradient(
+    90deg,
+    rgba(7, 107, 81, 1) 0%,
+    rgba(141, 206, 111, 1) 50%,
+    rgba(30, 83, 70, 1) 100%
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
 }
 
 .searchTrigger {
@@ -377,5 +428,63 @@
 @media (max-width: 1060px) {
   .kbdHint {
     display: none;
+  }
+}
+
+@media (max-width: 991px) {
+  .mobileMenuBtn {
+    display: inline-flex;
+  }
+
+  .topBar {
+    padding: 0 12px;
+    gap: 8px;
+  }
+
+  .leftGroup {
+    gap: 8px;
+  }
+
+  .searchTrigger {
+    min-width: 0;
+    max-width: 180px;
+    flex: 0 1 auto;
+  }
+}
+
+@media (max-width: 768px) {
+  .searchTrigger {
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    justify-content: center;
+    flex: 0 0 34px;
+  }
+
+  .searchPlaceholder {
+    display: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .syncPill {
+    display: none;
+  }
+
+  .userMeta {
+    display: none;
+  }
+
+  .brandName {
+    font-size: 14px;
+  }
+
+  .brandLogoImg {
+    width: 30px;
+    height: 30px;
+  }
+
+  .langSwitch {
+    width: 78px;
   }
 }

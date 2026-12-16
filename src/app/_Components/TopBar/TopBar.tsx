@@ -1,6 +1,9 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import Image from "next/image";
+import logoImg from "@/assets/logo-mark.png";
 import { usePathname, useRouter } from "next/navigation";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
@@ -8,6 +11,8 @@ import {
   faMagnifyingGlass,
   faRightFromBracket,
   faArrowRight,
+  faBars,
+  faXmark,
 } from "@fortawesome/free-solid-svg-icons";
 import styles from "./TopBar.module.css";
 import { useAuth } from "@/context/AuthContext";
@@ -39,7 +44,15 @@ const ALL_PAGES = [
   { title: "Admin Panel", path: "/admin" },
 ];
 
-export default function TopBar() {
+interface TopBarProps {
+  mobileMenuOpen?: boolean;
+  onToggleMobileMenu?: () => void;
+}
+
+export default function TopBar({
+  mobileMenuOpen = false,
+  onToggleMobileMenu = () => {},
+}: TopBarProps) {
   const pathname = usePathname();
   const router = useRouter();
   const { user, backendOffline, locale, changeLocale, unreadCount, notifications, logout } =
@@ -102,18 +115,43 @@ export default function TopBar() {
   return (
     <>
       <header className={styles.topBar}>
-        <button
-          type="button"
-          className={styles.searchTrigger}
-          onClick={() => {
-            setQuery("");
-            setPaletteOpen(true);
-          }}
-        >
-          <FontAwesomeIcon icon={faMagnifyingGlass} />
-          <span>{t("Search...", locale)}</span>
-          <span className={styles.kbdHint}>Ctrl K</span>
-        </button>
+        <div className={styles.leftGroup}>
+          <button
+            type="button"
+            className={styles.mobileMenuBtn}
+            onClick={onToggleMobileMenu}
+            aria-label={mobileMenuOpen ? "Close menu" : "Open menu"}
+            aria-expanded={mobileMenuOpen}
+          >
+            <FontAwesomeIcon icon={mobileMenuOpen ? faXmark : faBars} />
+          </button>
+
+          <Link href="/" className={styles.brandLink}>
+            <Image
+              src={logoImg}
+              alt="ViewTec Logo"
+              width={36}
+              height={36}
+              priority
+              className={styles.brandLogoImg}
+            />
+            <span className={styles.brandName}>VIEW TEC</span>
+          </Link>
+
+          <button
+            type="button"
+            className={styles.searchTrigger}
+            onClick={() => {
+              setQuery("");
+              setPaletteOpen(true);
+            }}
+            aria-label={t("Search...", locale)}
+          >
+            <FontAwesomeIcon icon={faMagnifyingGlass} />
+            <span className={styles.searchPlaceholder}>{t("Search...", locale)}</span>
+            <span className={styles.kbdHint}>Ctrl K</span>
+          </button>
+        </div>
 
         <div className={styles.rightGroup}>
           <span
