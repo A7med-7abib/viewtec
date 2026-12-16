@@ -4,18 +4,19 @@
   align-items: center;
   justify-content: center;
   padding: 24px 16px;
-  background: radial-gradient(
-    circle at top left,
-    #ecfdf5 0%,
-    #f8fafc 55%,
-    #f1f5f9 100%
-  );
+  background-color: #ffffff;
+  background-image: url("/auth-bg.jpg");
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-attachment: fixed;
 }
 
 .loginCard {
   width: 100%;
   max-width: 440px;
-  background-color: #ffffff;
+  background-color: rgba(255, 255, 255, 0.95);
+  backdrop-filter: blur(8px);
   border: 1px solid #e2e8f0;
   border-radius: 20px;
   padding: 34px 32px 28px;
