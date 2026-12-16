@@ -616,3 +616,31 @@ In **Add / Edit Conference** (`POST /api/v1/conferences` and `PUT /api/v1/confer
 2. **Admin Panel (`/admin`):**
    - Display a **`Verified` / `Unverified`** badge on each user row using `user.email_verified`.
    - For unverified users (`!user.email_verified`), show a **"Resend Verification"** action button calling `POST /api/v1/admin/users/${user.id}/resend-verification` with toast feedback.
+
+---
+
+## 24. Forgot Password & Reset Password Cycle
+
+### Live Backend Contract
+1. **Request Reset Link (`POST /api/v1/auth/forgot-password`):**
+   - Body: `{ "email": "user@viewtec.com.eg" }` (rate-limited by `throttle:login` — 5/min).
+   - Always returns `200 OK` (`{ "message": "..." }`) without revealing whether the email exists.
+   - Sends a reset email linking directly to the frontend route:
+     `${FRONTEND_URL}/reset-password?token={token}&email={encodedEmail}` (valid for 60 minutes).
+2. **Complete Password Reset (`POST /api/v1/auth/reset-password`):**
+   - Body:
+     ```json
+     {
+       "token": "...",
+       "email": "user@viewtec.com.eg",
+       "password": "NewStrongPassword!123",
+       "password_confirmation": "NewStrongPassword!123"
+     }
+     ```
+   - Updates the password, sets `must_change_password = false`, revokes all active sessions & Sanctum tokens, and returns `200 OK` (`422` on `errors.email` or `errors.password` if token is invalid/expired or password rules fail).
+
+### Frontend Action Items
+1. **Forgot Password Page / Modal (`/forgot-password`):**
+   - Add a **"Forgot password?"** link on `/login` that submits `{ email }` to `POST /api/v1/auth/forgot-password` and displays a confirmation banner.
+2. **Reset Password Page (`/reset-password`):**
+   - Read `token` and `email` from the URL query string (`?token=...&email=...`), render `password` + `password_confirmation` inputs, submit to `POST /api/v1/auth/reset-password`, and redirect to `/login` on success.
