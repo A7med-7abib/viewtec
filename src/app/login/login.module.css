@@ -1,5 +1,6 @@
 .pageWrapper {
   min-height: 100vh;
+  min-height: 100dvh;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -9,7 +10,6 @@
   background-size: cover;
   background-position: center;
   background-repeat: no-repeat;
-  background-attachment: fixed;
 }
 
 .loginCard {
@@ -338,6 +338,30 @@
   background-color: #f1f5f9;
   border-color: #94a3b8;
   color: #0f172a;
+}
+
+@media (max-width: 991px) {
+  .pageWrapper {
+    background-image:
+      linear-gradient(180deg, rgba(255, 255, 255, 0) 55%, rgba(236, 253, 245, 0.85) 100%),
+      url("/auth-bg.jpg");
+    background-size: 100% 100%, 115% auto;
+    background-position: center, center top;
+  }
+}
+
+@media (max-width: 768px) {
+  .pageWrapper {
+    padding: 28px 14px;
+    align-items: center;
+    background-image: url("/auth-bg-mobile.jpg");
+    background-size: cover;
+    background-position: center;
+  }
+
+  .loginCard {
+    background-color: rgba(255, 255, 255, 0.92);
+  }
 }
 
 @media (max-width: 480px) {
