@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "gen:api": "npx openapi-typescript https://ugly-sanctifiably-brooklynn.ngrok-free.dev/docs/api.json -o src/types/api.d.ts"
+    "gen:api": "npx openapi-typescript https://tiara-evergreen-census.ngrok-free.dev/docs/api.json -o src/types/api.d.ts"
   },
   "dependencies": {
     "@fortawesome/fontawesome-svg-core": "^7.3.1",
