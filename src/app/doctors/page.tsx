@@ -24,6 +24,7 @@ import {
   emitToast,
   extractLookupNames,
   extractName,
+  getCenterDisplayLabel,
   mapDoctorFromApi,
   resolveLookupId,
   syncVoiceTranscriptToSavedRecord,
@@ -199,7 +200,14 @@ export default function DoctorsPage() {
       if (!needle) return;
       const matched = centerRecords.find((c) => {
         const cname = String(c.name ?? "").toLowerCase();
-        return cname === needle || cname.includes(needle) || needle.includes(cname);
+        const disp = getCenterDisplayLabel(c).toLowerCase();
+        return (
+          disp === needle ||
+          cname === needle ||
+          disp.includes(needle) ||
+          cname.includes(needle) ||
+          needle.includes(cname)
+        );
       });
       if (matched) {
         const govName = extractName(matched.governorate, "");
@@ -801,7 +809,7 @@ export default function DoctorsPage() {
                 <div className={styles.workplaceFormList}>
                   <datalist id="doctors-centers-datalist">
                     {centerRecords.map((c) => (
-                      <option key={String(c.id)} value={String(c.name ?? "")} />
+                      <option key={String(c.id)} value={getCenterDisplayLabel(c)} />
                     ))}
                   </datalist>
                   {formWorkplaces.map((wp, idx) => (

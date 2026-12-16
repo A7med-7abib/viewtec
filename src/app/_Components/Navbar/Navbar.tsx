@@ -24,6 +24,7 @@ import {
 } from "@fortawesome/free-solid-svg-icons";
 import { useAuth } from "@/context/AuthContext";
 import {
+  canShowAdminPanel,
   canShowCalendarPage,
   canShowDashboardPage,
   canShowProductsPage,
@@ -144,7 +145,7 @@ export default function Navbar() {
               </Link>
             );
           })}
-          {user?.role === "admin" && (
+          {canShowAdminPanel(user) && (
             <Link
               href="/admin"
               className={`${styles.menuItem} ${pathname.startsWith("/admin") ? styles.active : ""}`}

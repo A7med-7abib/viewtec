@@ -318,8 +318,8 @@ export function mapVisitFromApi(v: Record<string, unknown>, idx = 0) {
           ? "Check Device"
           : rawType === "collection" || typeLabel === "Collection"
             ? "Collection"
-            : rawType === "presentation" || rawType === "demo" || typeLabel === "Presentation" || typeLabel === "Presentation Demo"
-              ? "Presentation Demo"
+            : rawType === "demo" || rawType === "presentation" || typeLabel === "Demo" || typeLabel === "Presentation" || typeLabel === "Presentation Demo"
+              ? "Demo"
               : "First Time";
 
   const productId = v.product_id != null ? Number(v.product_id) : null;
@@ -341,7 +341,7 @@ export function mapVisitFromApi(v: Record<string, unknown>, idx = 0) {
       | "First Time"
       | "Check Device"
       | "Collection"
-      | "Presentation Demo"
+      | "Demo"
       | "Follow-up"
       | "Delivery",
     visitTypeValue: rawType || mapVisitTypeToApi(mappedType),
@@ -1031,20 +1031,50 @@ export function mapEngineerFromApi(u: Record<string, unknown>, idx = 0) {
 
 // ===================== OPENAPI REQUEST RESOLVERS =====================
 
+const stripBidiIsolates = (s: string): string => s.replace(/[\u2066-\u2069]/g, "");
+
+export function getCenterDisplayLabel(c: Record<string, unknown>): string {
+  const display = String(c.display_name ?? c.label ?? "").trim();
+  if (display) return display;
+  const name = String(c.name ?? c.name_en ?? c.name_ar ?? "").trim();
+  const gov = c.governorate_name ? String(c.governorate_name) : extractName(c.governorate, "");
+  return gov ? `\u2068${name}\u2069 — \u2068${gov}\u2069` : name;
+}
+
 export function resolveLookupId(
   items: Array<Record<string, unknown>> | undefined | null,
   labelOrName: string | undefined | null,
   fallbackId = 1
 ): number {
   if (!Array.isArray(items) || items.length === 0) return fallbackId;
-  const needle = (labelOrName ?? "").trim().toLowerCase();
+  const needle = stripBidiIsolates(labelOrName ?? "").trim().toLowerCase();
+  const baseNeedle = needle.split(" — ")[0].trim();
   if (needle) {
     const exact = items.find((it) => {
-      const en = String(it.name_en ?? it.name ?? it.label ?? "").toLowerCase();
-      const ar = String(it.name_ar ?? "").toLowerCase();
-      return en === needle || ar === needle || en.includes(needle) || needle.includes(en);
+      const en = stripBidiIsolates(String(it.name_en ?? it.name ?? "")).trim().toLowerCase();
+      const ar = stripBidiIsolates(String(it.name_ar ?? "")).trim().toLowerCase();
+      const disp = stripBidiIsolates(String(it.display_name ?? it.label ?? "")).trim().toLowerCase();
+      return (
+        disp === needle ||
+        en === needle ||
+        ar === needle ||
+        (baseNeedle.length > 0 && (en === baseNeedle || ar === baseNeedle))
+      );
     });
     if (exact && exact.id !== undefined) return Number(exact.id);
+
+    const partial = items.find((it) => {
+      const en = stripBidiIsolates(String(it.name_en ?? it.name ?? it.label ?? "")).trim().toLowerCase();
+      const ar = stripBidiIsolates(String(it.name_ar ?? "")).trim().toLowerCase();
+      const disp = stripBidiIsolates(String(it.display_name ?? it.label ?? "")).trim().toLowerCase();
+      return (
+        (disp && (disp.includes(needle) || needle.includes(disp))) ||
+        (en && (en.includes(needle) || needle.includes(en))) ||
+        (baseNeedle.length > 0 && en && (en.includes(baseNeedle) || baseNeedle.includes(en))) ||
+        (ar && (ar.includes(needle) || needle.includes(ar)))
+      );
+    });
+    if (partial && partial.id !== undefined) return Number(partial.id);
   }
   return Number(items[0]?.id ?? fallbackId);
 }
@@ -1081,14 +1111,13 @@ export function mapProductStatusToApi(
 
 export function mapVisitTypeToApi(
   visitType?: string
-): "first_time" | "follow_up" | "check_device" | "collection" | "presentation" | "delivery" | "demo" {
+): "first_time" | "follow_up" | "check_device" | "collection" | "delivery" | "demo" {
   const v = (visitType ?? "").toLowerCase();
   if (v === "delivery" || v.includes("deliv") || v.includes("تسليم")) return "delivery";
   if (v === "follow_up" || v.includes("follow")) return "follow_up";
   if (v === "check_device" || v.includes("check")) return "check_device";
   if (v === "collection" || v.includes("collect")) return "collection";
-  if (v === "presentation" || v.includes("present")) return "presentation";
-  if (v === "demo" || v.includes("demo")) return "demo";
+  if (v === "demo" || v === "presentation" || v.includes("present") || v.includes("demo")) return "demo";
   return "first_time";
 }
 

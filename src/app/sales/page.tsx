@@ -11,6 +11,7 @@ import {
   extractName,
   formatShortDate,
   generateIdempotencyKey,
+  getCenterDisplayLabel,
   makeInitials,
   mapPaymentChannelToApi,
   mapSaleFromApi,
@@ -154,7 +155,9 @@ export default function SalesPage() {
   const CENTERS_LIST = useMemo(
     () =>
       centerRecords.map((c) => ({
+        id: String(c.id ?? ""),
         name: String(c.name ?? ""),
+        displayName: getCenterDisplayLabel(c),
         location: extractName(c.governorate, String(c.address ?? "")),
       })),
     [centerRecords]
@@ -1185,7 +1188,7 @@ export default function SalesPage() {
                       <select className={styles.input} value={formCenter} onChange={(e) => setFormCenter(e.target.value)} style={{ width: "100%" }}>
                         <option value="">Select a center or hospital...</option>
                         {CENTERS_LIST.map((c) => (
-                          <option key={c.name} value={c.name}>{c.name}</option>
+                          <option key={c.id || c.displayName} value={c.name}>{c.displayName}</option>
                         ))}
                       </select>
                       <FontAwesomeIcon icon={faChevronDown} className={styles.selectChevron} />
