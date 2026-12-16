@@ -313,11 +313,35 @@
 }
 
 .notifHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   padding: 10px 14px;
   border-bottom: 1px solid #f1f5f9;
   font-size: 12.5px;
   font-weight: 700;
   color: #0f172a;
+}
+
+.markAllReadBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: none;
+  background: transparent;
+  color: #188364;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 3px 7px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.markAllReadBtn:hover {
+  background-color: #ecfdf5;
+  color: #059669;
 }
 
 .notifList {
@@ -326,10 +350,41 @@
 }
 
 .notifItem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
   padding: 10px 14px;
   border-bottom: 1px solid #f8fafc;
   font-size: 12.5px;
   color: #334155;
+}
+
+.notifItemContent {
+  min-width: 0;
+  flex: 1;
+}
+
+.markOneReadBtn {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  border: 1px solid #e2e8f0;
+  background-color: #ffffff;
+  color: #64748b;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.markOneReadBtn:hover {
+  border-color: #10b981;
+  background-color: #ecfdf5;
+  color: #188364;
 }
 
 .notifEmpty {

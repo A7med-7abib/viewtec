@@ -13,7 +13,6 @@ import styles from "./login.module.css";
 
 export default function LoginPage() {
   const { login, backendOffline } = useAuth();
-  const [role, setRole] = useState<UserRole>("engineer");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -27,7 +26,7 @@ export default function LoginPage() {
     setFieldErrors({});
     setSubmitting(true);
     try {
-      await login(email, password, role);
+      await login(email, password);
     } catch (err) {
       if (err instanceof ApiRequestError) {
         setError(err.message);
@@ -41,7 +40,6 @@ export default function LoginPage() {
   };
 
   const fillDemo = (demoRole: UserRole) => {
-    setRole(demoRole);
     setEmail(
       demoRole === "engineer"
         ? "ahmed.mahmoud@viewtec.com.eg"

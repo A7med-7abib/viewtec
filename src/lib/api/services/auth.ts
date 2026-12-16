@@ -12,7 +12,7 @@ import type {
 export interface LoginPayload {
   email: string;
   password: string;
-  role: UserRole;
+  role?: UserRole;
 }
 
 export interface ChangePasswordPayload {

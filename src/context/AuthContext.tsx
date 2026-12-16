@@ -41,7 +41,7 @@ interface AuthContextValue {
   locale: "en" | "ar";
   notifications: AppNotification[];
   unreadCount: number;
-  login: (email: string, password: string, role: UserRole) => Promise<AuthUser>;
+  login: (email: string, password: string, role?: UserRole) => Promise<AuthUser>;
   logout: () => Promise<void>;
   refreshAuth: () => Promise<void>;
   refreshLookups: () => Promise<void>;
@@ -189,8 +189,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [loading, pathname, router, user]);
 
   const login = useCallback(
-    async (email: string, password: string, role: UserRole) => {
-      const res = await authService.login({ email, password, role });
+    async (email: string, password: string, role?: UserRole) => {
+      const res = await authService.login(
+        role ? { email, password, role } : { email, password }
+      );
       const authedUser = res.data;
       setUser(authedUser);
       setBackendOffline(false);

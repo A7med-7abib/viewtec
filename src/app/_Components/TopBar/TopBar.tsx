@@ -13,6 +13,8 @@ import {
   faArrowRight,
   faBars,
   faXmark,
+  faCheck,
+  faCheckDouble,
 } from "@fortawesome/free-solid-svg-icons";
 import styles from "./TopBar.module.css";
 import { useAuth } from "@/context/AuthContext";
@@ -55,8 +57,17 @@ export default function TopBar({
 }: TopBarProps) {
   const pathname = usePathname();
   const router = useRouter();
-  const { user, backendOffline, locale, changeLocale, unreadCount, notifications, logout } =
-    useAuth();
+  const {
+    user,
+    backendOffline,
+    locale,
+    changeLocale,
+    unreadCount,
+    notifications,
+    markNotificationRead,
+    markAllNotificationsRead,
+    logout,
+  } = useAuth();
 
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -203,17 +214,54 @@ export default function TopBar({
 
             {notifOpen && (
               <div className={styles.notifPopover}>
-                <div className={styles.notifHeader}>Notifications</div>
+                <div className={styles.notifHeader}>
+                  <span>{t("Notifications", locale)}</span>
+                  {Array.isArray(notifications) && notifications.length > 0 && (
+                    <button
+                      type="button"
+                      className={styles.markAllReadBtn}
+                      onClick={() => void markAllNotificationsRead()}
+                    >
+                      <FontAwesomeIcon icon={faCheckDouble} />
+                      <span>{t("Mark all as read", locale)}</span>
+                    </button>
+                  )}
+                </div>
                 <div className={styles.notifList}>
                   {Array.isArray(notifications) && notifications.length > 0 ? (
-                    notifications.slice(0, 6).map((n, idx) => (
-                      <div key={String(n.id ?? idx)} className={styles.notifItem}>
-                        <div style={{ fontWeight: 600 }}>{String(n.title ?? n.type ?? "Update")}</div>
-                        {Boolean(n.body) && (
-                          <div style={{ color: "#64748b", fontSize: 12 }}>{String(n.body)}</div>
-                        )}
-                      </div>
-                    ))
+                    notifications.slice(0, 6).map((n, idx) => {
+                      const rawTitle = String(n.title ?? n.type ?? "Update");
+                      const shortClass = rawTitle.includes("\\")
+                        ? (rawTitle.split("\\").pop() ?? rawTitle).replace(/([a-z])([A-Z])/g, "$1 $2")
+                        : rawTitle;
+                      const bodyText =
+                        n.message ??
+                        n.body ??
+                        (typeof n.data?.message === "string" ? n.data.message : undefined);
+                      return (
+                        <div key={String(n.id ?? idx)} className={styles.notifItem}>
+                          <div className={styles.notifItemContent}>
+                            <div style={{ fontWeight: 600 }}>{shortClass}</div>
+                            {Boolean(bodyText) && (
+                              <div style={{ color: "#64748b", fontSize: 12 }}>
+                                {String(bodyText)}
+                              </div>
+                            )}
+                          </div>
+                          {n.id !== undefined && n.id !== null && (
+                            <button
+                              type="button"
+                              className={styles.markOneReadBtn}
+                              title={t("Mark as read", locale)}
+                              aria-label={t("Mark as read", locale)}
+                              onClick={() => void markNotificationRead(String(n.id))}
+                            >
+                              <FontAwesomeIcon icon={faCheck} />
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })
                   ) : (
                     <div className={styles.notifEmpty}>All caught up — no new notifications.</div>
                   )}
