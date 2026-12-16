@@ -60,6 +60,14 @@ export function canShowTransportationPage(user: AuthUser | null | undefined): bo
   return user.role !== "admin";
 }
 
+export function canShowAdminPanel(user: AuthUser | null | undefined): boolean {
+  if (!user) return false;
+  if (user.navigation && typeof user.navigation.show_admin_panel === "boolean") {
+    return user.navigation.show_admin_panel;
+  }
+  return user.role === "admin";
+}
+
 export function getDefaultLandingRoute(user: AuthUser | null | undefined): string {
   return canShowDashboardPage(user) ? "/" : "/funnel";
 }

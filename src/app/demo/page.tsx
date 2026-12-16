@@ -27,6 +27,7 @@ import {
   emitToast,
   extractEnumOptions,
   extractLookupNames,
+  getCenterDisplayLabel,
   mapDemoFromApi,
   resolveLookupId,
   syncVoiceTranscriptToSavedRecord,
@@ -80,7 +81,7 @@ export default function DemoPage() {
   const [demoStatusError, setDemoStatusError] = useState<string | null>(null);
 
   const centerOptions = useMemo(
-    () => extractLookupNames(centerRecords),
+    () => centerRecords.map((c) => getCenterDisplayLabel(c)).filter(Boolean),
     [centerRecords]
   );
   const doctorOptions = useMemo(

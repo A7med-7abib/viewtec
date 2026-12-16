@@ -26,6 +26,7 @@ import {
   extractConferenceDayDoctors,
   extractName,
   formatShortDate,
+  getCenterDisplayLabel,
   mapCalendarItemFromApi,
   mapTaskFromApi,
   mapTaskPriorityToApi,
@@ -1101,7 +1102,7 @@ function packDayTasks(
                 />
                 <datalist id="calendar-centers-list">
                   {centerRecords.map((c) => (
-                    <option key={String(c.id)} value={String(c.name ?? "")} />
+                    <option key={String(c.id)} value={getCenterDisplayLabel(c)} />
                   ))}
                 </datalist>
                 <span className={styles.assignedText}>

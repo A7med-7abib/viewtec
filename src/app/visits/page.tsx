@@ -24,6 +24,7 @@ import {
   extractEnumOptions,
   extractLookupNames,
   formatMonthYear,
+  getCenterDisplayLabel,
   makeInitials,
   mapVisitFromApi,
   mapVisitTypeToApi,
@@ -49,7 +50,7 @@ interface VisitItem {
     | "First Time"
     | "Check Device"
     | "Collection"
-    | "Presentation Demo"
+    | "Demo"
     | "Follow-up"
     | "Delivery";
   visitTypeValue?: string;
@@ -67,7 +68,7 @@ const DEFAULT_VISIT_TYPE_OPTIONS: Array<{ value: string; label: string }> = [
   { value: "follow_up", label: "Follow-up" },
   { value: "check_device", label: "Check Device" },
   { value: "collection", label: "Collection" },
-  { value: "presentation", label: "Presentation Demo" },
+  { value: "demo", label: "Demo" },
   { value: "delivery", label: "Delivery" },
 ];
 
@@ -84,7 +85,7 @@ export default function VisitsPage() {
   const [centerRecords, setCenterRecords] = useState<Array<Record<string, unknown>>>([]);
 
   const centerList = useMemo(
-    () => extractLookupNames(centerRecords),
+    () => centerRecords.map((c) => getCenterDisplayLabel(c)).filter(Boolean),
     [centerRecords]
   );
   const deviceList = useMemo(
@@ -106,7 +107,9 @@ export default function VisitsPage() {
   );
 
   const visitTypeOptions = useMemo(() => {
-    const fromEnum = extractEnumOptions(lookups?.enums?.visit_types);
+    const fromEnum = extractEnumOptions(lookups?.enums?.visit_types).filter(
+      (o) => o.value !== "presentation"
+    );
     return fromEnum.length > 0 ? fromEnum : DEFAULT_VISIT_TYPE_OPTIONS;
   }, [lookups?.enums?.visit_types]);
 
@@ -307,8 +310,8 @@ export default function VisitsPage() {
             ? "Check Device"
             : resolvedTypeApi === "collection"
               ? "Collection"
-              : resolvedTypeApi === "presentation" || resolvedTypeApi === "demo"
-                ? "Presentation Demo"
+              : resolvedTypeApi === "demo"
+                ? "Demo"
                 : "First Time"
     ) as VisitItem["visitType"];
     const resolvedTypeLabel =
@@ -436,7 +439,7 @@ export default function VisitsPage() {
         return styles.typeCheckDevice;
       case "Collection":
         return styles.typeCollection;
-      case "Presentation Demo":
+      case "Demo":
         return styles.typePresentation;
       case "Follow-up":
         return styles.typeFollowUp;

@@ -18,6 +18,7 @@ export interface UserNavigation {
   show_team_page?: boolean;
   show_products_page?: boolean;
   show_admin_dashboard?: boolean;
+  show_admin_panel?: boolean;
   show_calendar_page?: boolean;
   show_visits_page?: boolean;
   show_transportation_page?: boolean;
@@ -65,6 +66,7 @@ export interface LookupsFeatures {
 export interface LookupsPayload {
   regions: LookupItem[];
   governorates: LookupItem[];
+  centers?: LookupItem[];
   doctor_specializations: LookupItem[];
   product_specializations: LookupItem[];
   engineers: LookupItem[];
