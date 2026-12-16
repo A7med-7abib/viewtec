@@ -1,23 +1,15 @@
 .pageWrapper {
-<<<<<<< HEAD
-=======
   min-height: 100vh;
   min-height: 100dvh;
->>>>>>> e16f327379e9c33140b6dd495f9dfee705bd48f7
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 24px 16px;
-<<<<<<< HEAD
-  background-color: rgba(209, 250, 229,0.2);
-  min-height: 100vh;
-=======
   background-color: #ffffff;
   background-image: url("/auth-bg.jpg");
   background-size: cover;
   background-position: center;
   background-repeat: no-repeat;
->>>>>>> e16f327379e9c33140b6dd495f9dfee705bd48f7
 }
 
 .loginCard {
