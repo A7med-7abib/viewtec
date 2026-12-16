@@ -13,7 +13,7 @@ export const metadata: Metadata = {
   description:
     "Manage field engineers, visits, demos, sales and transportation for ophthalmic equipment distribution.",
   icons: {
-    icon: "/icon.svg",
+    icon: "/icon.png",
   },
 };
 

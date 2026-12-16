@@ -644,7 +644,7 @@
 
 /* ================= MEDIA QUERIES ================= */
 @media (max-width: 1200px) {
-  .productGrid {
+  .productsGrid {
     grid-template-columns: repeat(2, 1fr) !important;
   }
 }
@@ -685,7 +685,7 @@
     padding: 10px 14px;
   }
 
-  .productGrid {
+  .productsGrid {
     grid-template-columns: 1fr !important;
   }
 
@@ -695,6 +695,8 @@
   }
 
   .searchBox,
+  .searchInput,
+  .filterSelectWrapper,
   .filterSelect {
     width: 100%;
   }
@@ -708,7 +710,8 @@
     overflow-y: auto !important;
   }
 
-  .formGrid {
+  .formGrid,
+  .formRow {
     grid-template-columns: 1fr !important;
     gap: 12px !important;
   }

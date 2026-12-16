@@ -488,18 +488,130 @@ export default function CalendarPage() {
     });
   }, [tasks, searchTerm, selectedStatus]);
 
+const TIMELINE_MIN_HOUR = 8;
+const TIMELINE_MAX_HOUR = 18;
+const TIMELINE_TOTAL_HOURS = TIMELINE_MAX_HOUR - TIMELINE_MIN_HOUR;
+const LANE_GAP = 6;
+const TIMELINE_PAD_Y = 6;
+const EMPTY_DAY_HEIGHT = 54;
+
+interface PackedCalendarTask {
+  task: CalendarTask;
+  laneIndex: number;
+  clampedStart: number;
+  clampedEnd: number;
+}
+
+function getCardHeight(task: CalendarTask, isAdmin: boolean): number {
+  const itemType = task.itemType ?? (task.isEvent ? "conference" : "task");
+  const hasLocation = Boolean(task.location);
+  const hasEngineer = Boolean(isAdmin && task.engineerName);
+  const hasConfDoctors = Boolean(
+    itemType === "conference" &&
+      (task.dayDoctorNames?.length || task.dayDoctorName)
+  );
+  const extraLines =
+    (hasLocation ? 1 : 0) + (hasEngineer ? 1 : 0) + (hasConfDoctors ? 1 : 0);
+
+  if (extraLines <= 1) return 58;
+  if (extraLines === 2) return 72;
+  return 86;
+}
+
+/**
+ * Assigns non-overlapping horizontal lanes to tasks within the same day
+ * and computes compact per-lane heights so rows stay tight without clipping.
+ */
+function packDayTasks(
+  dayTasks: CalendarTask[],
+  isAdmin: boolean
+): {
+  packed: PackedCalendarTask[];
+  laneTops: number[];
+  laneHeights: number[];
+  rowHeight: number;
+} {
+  if (dayTasks.length === 0) {
+    return {
+      packed: [],
+      laneTops: [],
+      laneHeights: [],
+      rowHeight: EMPTY_DAY_HEIGHT,
+    };
+  }
+
+  const sorted = [...dayTasks].sort((a, b) => {
+    if (a.startHourDecimal !== b.startHourDecimal) {
+      return a.startHourDecimal - b.startHourDecimal;
+    }
+    const durA = a.endHourDecimal - a.startHourDecimal;
+    const durB = b.endHourDecimal - b.startHourDecimal;
+    return durB - durA;
+  });
+
+  const laneEnds: number[] = [];
+  const laneHeights: number[] = [];
+  const packed: PackedCalendarTask[] = [];
+
+  for (const task of sorted) {
+    const clampedStart = Math.max(
+      TIMELINE_MIN_HOUR,
+      Math.min(TIMELINE_MAX_HOUR - 0.5, task.startHourDecimal)
+    );
+    const clampedEnd = Math.max(
+      clampedStart + 0.5,
+      Math.min(TIMELINE_MAX_HOUR, task.endHourDecimal)
+    );
+    // Reserve at least 1 hour visually so narrow cards match min-width without colliding
+    const visualEnd = Math.min(
+      TIMELINE_MAX_HOUR,
+      Math.max(clampedEnd, clampedStart + 1.0)
+    );
+    const cardHeight = getCardHeight(task, isAdmin);
+
+    let assignedLane = laneEnds.findIndex((end) => end <= clampedStart + 0.001);
+    if (assignedLane === -1) {
+      assignedLane = laneEnds.length;
+      laneEnds.push(visualEnd);
+      laneHeights.push(cardHeight);
+    } else {
+      laneEnds[assignedLane] = visualEnd;
+      laneHeights[assignedLane] = Math.max(laneHeights[assignedLane], cardHeight);
+    }
+
+    packed.push({ task, laneIndex: assignedLane, clampedStart, clampedEnd });
+  }
+
+  const laneTops: number[] = [];
+  let cursorY = TIMELINE_PAD_Y;
+  for (let i = 0; i < laneHeights.length; i++) {
+    laneTops.push(cursorY);
+    cursorY += laneHeights[i] + LANE_GAP;
+  }
+
+  const rowHeight = cursorY - LANE_GAP + TIMELINE_PAD_Y;
+  return { packed, laneTops, laneHeights, rowHeight };
+}
+
   // Positioning calculations for the timeline
-  // Grid covers 8 AM to 6 PM (10 hours total: 8, 9, 10, 11, 12, 13, 14, 15, 16, 17)
-  const getTaskStyle = (task: CalendarTask) => {
-    const minHour = 8;
-    const totalHours = 10;
-    const leftPercent = ((task.startHourDecimal - minHour) / totalHours) * 100;
+  // Grid covers 8 AM to 6 PM (10 hours total: 8..18)
+  const getTaskStyle = (
+    clampedStart: number,
+    clampedEnd: number,
+    topPx: number,
+    heightPx: number
+  ): React.CSSProperties => {
+    const leftPercent =
+      ((clampedStart - TIMELINE_MIN_HOUR) / TIMELINE_TOTAL_HOURS) * 100;
     const widthPercent =
-      ((task.endHourDecimal - task.startHourDecimal) / totalHours) * 100;
+      ((clampedEnd - clampedStart) / TIMELINE_TOTAL_HOURS) * 100;
+    const safeLeftPercent = Math.min(leftPercent, 100 - Math.max(widthPercent, 10));
 
     return {
-      left: `${Math.max(0, leftPercent)}%`,
-      width: `${Math.min(100 - leftPercent, widthPercent)}%`,
+      left: `calc(${safeLeftPercent}% + 2px)`,
+      width: `calc(${widthPercent}% - 4px)`,
+      top: `${topPx}px`,
+      height: `${heightPx}px`,
     };
   };
 
@@ -632,12 +744,7 @@ export default function CalendarPage() {
           <div className={styles.calendarGrid}>
             {/* Time Header Row */}
             <div className={styles.timeHeaderRow}>
-              <div
-                style={{
-                  padding: "10px",
-                  borderRight: "1px solid #eef2f6",
-                }}
-              />
+              <div className={styles.timeCornerHeader} />
               {timeSlots.map((slot) => (
                 <div key={slot} className={styles.timeColHeader}>
                   {slot}
@@ -650,9 +757,17 @@ export default function CalendarPage() {
               const dayTasks = filteredTasks.filter(
                 (t) => t.dateStr.slice(0, 10) === day.iso
               );
+              const { packed, laneTops, laneHeights, rowHeight } = packDayTasks(
+                dayTasks,
+                isAdmin
+              );
 
               return (
-                <div key={day.name} className={styles.dayRow}>
+                <div
+                  key={day.name}
+                  className={styles.dayRow}
+                  style={{ minHeight: `${rowHeight}px` }}
+                >
                   {/* Left Day Label Column */}
                   <div
                     className={`${styles.dayLabelCol} ${
@@ -668,9 +783,8 @@ export default function CalendarPage() {
 
                   {/* Right Timeline Area */}
                   <div className={styles.timelineCol}>
-                  
                     {/* Scheduled Task Cards */}
-                    {dayTasks.map((task) => {
+                    {packed.map(({ task, laneIndex, clampedStart, clampedEnd }) => {
                       const itemType = task.itemType ?? (task.isEvent ? "conference" : "task");
                       const isTask = itemType === "task";
                       const confDoctorsLabel =
@@ -685,7 +799,12 @@ export default function CalendarPage() {
                           className={`${styles.taskCard} ${getPriorityThemeClass(
                             task.priority
                           )}`}
-                          style={{ ...getTaskStyle(task), cursor: "pointer" }}
+                          style={getTaskStyle(
+                            clampedStart,
+                            clampedEnd,
+                            laneTops[laneIndex],
+                            laneHeights[laneIndex]
+                          )}
                           title={
                             confDoctorsLabel
                               ? `${task.title} — ${confDoctorsLabel}`
@@ -695,8 +814,8 @@ export default function CalendarPage() {
                         >
                           <div className={styles.taskTopRow}>
                             <div className={styles.taskTimeMeta}>
-                              <span>
-                                {task.startTime} – {task.endTime}
+                              <span className={styles.taskTimeText}>
+                                {task.startTime}–{task.endTime}
                               </span>
                               <span className={styles.taskDot} />
                               {itemType === "demo" && (
@@ -711,7 +830,7 @@ export default function CalendarPage() {
                             {isTask && canEditTasks && (
                               <div
                                 onClick={(e) => void handleToggleTask(task, e)}
-                                style={{ cursor: "pointer", display: "flex" }}
+                                className={styles.taskCheckWrap}
                               >
                                 {task.completed ? (
                                   <div className={styles.taskCheckedIcon}>
@@ -739,22 +858,18 @@ export default function CalendarPage() {
                           </div>
 
                           {/* Location */}
-                          <div className={styles.taskLocation}>
-                            {task.location}
-                          </div>
+                          {task.location && (
+                            <div className={styles.taskLocation}>
+                              {task.location}
+                            </div>
+                          )}
                           {isAdmin && task.engineerName && (
-                            <div
-                              className={styles.taskLocation}
-                              style={{ fontSize: 10.5, marginTop: 2, fontWeight: 600 }}
-                            >
+                            <div className={styles.taskEngineer}>
                               {task.engineerName}
                             </div>
                           )}
                           {itemType === "conference" && confDoctorsLabel && (
-                            <div
-                              className={styles.taskLocation}
-                              style={{ fontSize: 10.5, marginTop: 2, opacity: 0.9 }}
-                            >
+                            <div className={styles.taskSubMeta}>
                               {confDoctorsLabel}
                             </div>
                           )}

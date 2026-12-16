@@ -61,6 +61,7 @@ td,
   .mainContent {
     margin-left: 0;
     width: 100%;
+    max-width: 100%;
     padding: 18px 16px;
     padding-top: 76px;
   }

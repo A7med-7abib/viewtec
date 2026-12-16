@@ -252,6 +252,7 @@
   top: 42px;
   inset-inline-end: 0;
   width: 320px;
+  max-width: calc(100vw - 24px);
   background-color: #ffffff;
   border: 1px solid #e2e8f0;
   border-radius: 12px;
@@ -297,7 +298,7 @@
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  padding-top: 12vh;
+  padding: 12vh 16px 16px;
 }
 
 .paletteCard {
@@ -352,4 +353,29 @@
 .paletteItemActive {
   background-color: #ecfdf5;
   color: #188364;
+}
+
+@media (max-width: 1180px) {
+  .topBar {
+    padding: 0 16px;
+    gap: 10px;
+  }
+
+  .searchTrigger {
+    min-width: 160px;
+  }
+
+  .rightGroup {
+    gap: 8px;
+  }
+
+  .userName {
+    max-width: 90px;
+  }
+}
+
+@media (max-width: 1060px) {
+  .kbdHint {
+    display: none;
+  }
 }

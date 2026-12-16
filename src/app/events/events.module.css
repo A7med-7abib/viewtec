@@ -721,21 +721,47 @@
     display: flex;
   }
 
+  .addConferenceBtn,
   .newConferenceBtn {
     width: 100%;
     justify-content: center;
     padding: 10px 14px;
   }
 
+  .filtersRow,
   .filterControls {
     flex-direction: column;
+    align-items: stretch;
     width: 100%;
   }
 
+  .searchWrapper {
+    min-width: 0;
+    max-width: 100%;
+    width: 100%;
+  }
+
+  .filterSelectsGroup {
+    width: 100%;
+    flex-direction: column;
+    align-items: stretch;
+  }
+
   .searchBox,
+  .searchInput,
   .filterSelectWrapper,
   .filterSelect {
     width: 100%;
+  }
+
+  .calendarContainer {
+    padding: 12px;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .calendarGrid {
+    min-width: 640px;
   }
 
   .modalContent {

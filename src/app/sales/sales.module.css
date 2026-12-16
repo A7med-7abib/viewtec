@@ -1445,6 +1445,14 @@ select.input::-ms-expand,
   .filterSelectWrapper {
     min-width: 150px;
   }
+
+  .guidedFormLayout {
+    grid-template-columns: 1fr;
+  }
+
+  .summarySidebar {
+    position: static;
+  }
 }
 
 @media (max-width: 768px) {
@@ -1472,6 +1480,7 @@ select.input::-ms-expand,
   }
 
   .searchBox,
+  .searchInput,
   .filterSelectWrapper,
   .filterSelect {
     width: 100%;
@@ -1487,7 +1496,8 @@ select.input::-ms-expand,
     min-width: 860px;
   }
 
-  .modalContent {
+  .modalContent,
+  .planModalContent {
     width: 95% !important;
     max-width: 95% !important;
     padding: 18px 16px !important;
@@ -1496,21 +1506,63 @@ select.input::-ms-expand,
     overflow-y: auto !important;
   }
 
+  .modalHeader {
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .modalHeaderActions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+
   .formGrid,
   .stepGrid {
     grid-template-columns: 1fr !important;
     gap: 12px !important;
   }
 
-  .modalFooter {
+  .planStatGrid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .scheduleItem,
+  .planItemCard {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .scheduleItemRight,
+  .planItemRight {
+    width: 100%;
+    justify-content: space-between;
+    flex-wrap: wrap;
+  }
+
+  .modalFooter,
+  .planFooter {
     flex-direction: column-reverse;
+    align-items: stretch;
     gap: 10px;
   }
 
+  .footerButtons {
+    width: 100%;
+    flex-direction: column-reverse;
+  }
+
   .cancelBtn,
-  .saveBtn {
+  .saveBtn,
+  .planCloseBtn,
+  .planRecordBtn {
     width: 100%;
     justify-content: center;
+  }
+}
+
+@media (max-width: 480px) {
+  .planStatGrid {
+    grid-template-columns: 1fr;
   }
 }
 
