@@ -37,6 +37,7 @@ export interface AuthUser {
   email: string;
   role: UserRole;
   must_change_password?: boolean;
+  email_verified?: boolean;
   email_verified_at?: string | null;
   is_active?: boolean;
   phone?: string | null;

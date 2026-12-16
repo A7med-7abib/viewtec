@@ -4,8 +4,17 @@ import React, { Suspense, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter, useSearchParams } from "next/navigation";
+import { config } from "@fortawesome/fontawesome-svg-core";
+import "@fortawesome/fontawesome-svg-core/styles.css";
+config.autoAddCss = false;
+
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faEye, faEyeSlash } from "@fortawesome/free-solid-svg-icons";
+import {
+  faCircleExclamation,
+  faEye,
+  faEyeSlash,
+  faTriangleExclamation,
+} from "@fortawesome/free-solid-svg-icons";
 import { ApiRequestError, authService, emitToast } from "@/lib/api";
 import formImg from "@/assets/form.png";
 import styles from "../login/login.module.css";
@@ -30,6 +39,11 @@ function ResetPasswordForm() {
     setError(null);
     setFieldErrors({});
 
+    if (!token.trim()) {
+      setError("Reset token is missing or invalid. Please request a new password reset link.");
+      return;
+    }
+
     if (password !== passwordConfirmation) {
       setFieldErrors({ password_confirmation: ["Passwords do not match."] });
       return;
@@ -38,8 +52,8 @@ function ResetPasswordForm() {
     setSubmitting(true);
     try {
       await authService.resetPassword({
-        token,
-        email,
+        token: token.trim(),
+        email: email.trim(),
         password,
         password_confirmation: passwordConfirmation,
       });
@@ -75,23 +89,49 @@ function ResetPasswordForm() {
       </div>
 
       {!token && (
-        <div className="alert alert-warning small py-2 mb-3">
-          Reset token is missing from this link.{" "}
-          <Link href="/forgot-password" className="fw-semibold text-decoration-underline text-reset">
-            Request a new link
-          </Link>
-          .
+        <div className={`${styles.alertBanner} ${styles.alertWarning}`} role="status">
+          <FontAwesomeIcon icon={faTriangleExclamation} className={styles.alertIcon} />
+          <div className={styles.alertContent}>
+            <span>
+              Reset token is missing from this link.{" "}
+              <Link href="/forgot-password" className={styles.alertLink}>
+                Request a new link
+              </Link>
+              .
+            </span>
+          </div>
         </div>
       )}
 
       {error && (
-        <div className="alert alert-danger small py-2 mb-3" role="alert">
-          {error}
+        <div className={`${styles.alertBanner} ${styles.alertDanger}`} role="alert">
+          <FontAwesomeIcon icon={faCircleExclamation} className={styles.alertIcon} />
+          <div className={styles.alertContent}>
+            <span>{error}</span>
+          </div>
         </div>
       )}
 
       <form onSubmit={handleSubmit}>
-       
+        <div className={styles.formGroup}>
+          <label htmlFor="reset-email" className={styles.label}>
+            Email Address
+          </label>
+          <input
+            id="reset-email"
+            type="email"
+            required
+            autoComplete="email"
+            className={`${styles.input} ${fieldErrors.email ? styles.inputInvalid : ""}`}
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="name@viewtec.com.eg"
+          />
+          {fieldErrors.email && (
+            <span className={styles.errorText}>{fieldErrors.email[0]}</span>
+          )}
+        </div>
+
         <div className={styles.formGroup}>
           <label htmlFor="reset-password" className={styles.label}>
             New Password
@@ -169,7 +209,7 @@ function ResetPasswordForm() {
         <span className={styles.dividerLine} />
       </div>
 
-      <div className="d-flex justify-content-between align-items-center flex-wrap gap-2">
+      <div className={styles.footerLinks}>
         <Link href="/login" className={styles.forgotLink}>
           Back to Sign In
         </Link>

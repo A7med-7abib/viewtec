@@ -3,6 +3,12 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
+import { config } from "@fortawesome/fontawesome-svg-core";
+import "@fortawesome/fontawesome-svg-core/styles.css";
+config.autoAddCss = false;
+
+import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { faCircleCheck, faCircleExclamation } from "@fortawesome/free-solid-svg-icons";
 import { ApiRequestError, authService } from "@/lib/api";
 import formImg from "@/assets/Logo.png";
 import styles from "../login/login.module.css";
@@ -21,7 +27,7 @@ export default function ForgotPasswordPage() {
     setFieldErrors({});
     setSubmitting(true);
     try {
-      const res = await authService.forgotPassword(email);
+      const res = await authService.forgotPassword(email.trim());
       setMessage(res.message || "Password reset instructions have been sent to your email.");
     } catch (err) {
       if (err instanceof ApiRequestError) {
@@ -48,22 +54,29 @@ export default function ForgotPasswordPage() {
               priority
               className={styles.brandLogo}
             />
-            {/* <h1 className={styles.brandTitle}>ViewTec Company</h1> */}
+            <h1 className={styles.brandTitle}>Forgot Password</h1>
           </div>
           <p className={styles.brandSubtitle}>
-            Enter your email address to receive a password reset link
+            Enter your account email and we will send you a password reset link
           </p>
         </div>
 
         {message && (
-          <div className="alert alert-success small py-2 mb-3" role="status">
-            {message}
+          <div className={`${styles.alertBanner} ${styles.alertSuccess}`} role="status">
+            <FontAwesomeIcon icon={faCircleCheck} className={styles.alertIcon} />
+            <div className={styles.alertContent}>
+              <span className={styles.alertTitle}>Reset Link Sent</span>
+              <span>{message}</span>
+            </div>
           </div>
         )}
 
         {error && (
-          <div className="alert alert-danger small py-2 mb-3" role="alert">
-            {error}
+          <div className={`${styles.alertBanner} ${styles.alertDanger}`} role="alert">
+            <FontAwesomeIcon icon={faCircleExclamation} className={styles.alertIcon} />
+            <div className={styles.alertContent}>
+              <span>{error}</span>
+            </div>
           </div>
         )}
 
@@ -102,7 +115,7 @@ export default function ForgotPasswordPage() {
           <span className={styles.dividerLine} />
         </div>
 
-        <div className="text-center">
+        <div className={styles.footerCentered}>
           <Link href="/login" className={styles.forgotLink}>
             Back to Sign In
           </Link>

@@ -9,6 +9,8 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faCheck,
   faChevronDown,
+  faCircleCheck,
+  faClock,
   faEnvelope,
   faEye,
   faEyeSlash,
@@ -85,6 +87,13 @@ function isUserActive(u: Record<string, unknown>): boolean {
     : u.is_active !== false;
 }
 
+function isUserEmailVerified(u: Record<string, unknown>): boolean {
+  if (typeof u.email_verified === "boolean") {
+    return u.email_verified;
+  }
+  return Boolean(u.email_verified_at);
+}
+
 function getUserRegionName(u: Record<string, unknown>): string {
   const regionObj = (u.region ?? null) as Record<string, unknown> | null;
   return String(u.region_name ?? regionObj?.name ?? regionObj?.name_en ?? "—");
@@ -105,6 +114,7 @@ export default function AdminPage() {
   const [trashType, setTrashType] = useState<TrashResourceType>("doctors");
   const [trashItems, setTrashItems] = useState<Array<Record<string, unknown>>>([]);
   const [loading, setLoading] = useState(false);
+  const [resendingUserId, setResendingUserId] = useState<string | null>(null);
 
   // Filter / Search State
   const [userSearch, setUserSearch] = useState("");
@@ -481,11 +491,16 @@ export default function AdminPage() {
   };
 
   const handleResendVerification = async (id: string | number) => {
+    const key = String(id);
+    if (resendingUserId === key) return;
+    setResendingUserId(key);
     try {
-      await adminUsersService.resendVerification(id);
-      emitToast("success", "Verification email resent.");
+      const res = await adminUsersService.resendVerification(id);
+      emitToast("success", res?.message || "Verification email resent.");
     } catch (err) {
       emitToast("error", err instanceof ApiRequestError ? err.message : "Failed to resend.");
+    } finally {
+      setResendingUserId(null);
     }
   };
 
@@ -506,7 +521,7 @@ export default function AdminPage() {
       () =>
         downloadCsvFile(
           `ViewTec_Users_Export_${new Date().toISOString().slice(0, 10)}.csv`,
-          ["ID", "Name", "Email", "Role", "Phone", "Region", "Status"],
+          ["ID", "Name", "Email", "Role", "Phone", "Region", "Status", "Email Verified"],
           filteredUsers.map((u) => [
             String(u.id ?? ""),
             String(u.name ?? ""),
@@ -515,6 +530,7 @@ export default function AdminPage() {
             String(u.phone ?? ""),
             getUserRegionName(u),
             isUserActive(u) ? "Active" : "Disabled",
+            isUserEmailVerified(u) ? "Verified" : "Unverified",
           ])
         )
     );
@@ -526,8 +542,7 @@ export default function AdminPage() {
       <div className={styles.pageHeader}>
         <div className={styles.headerLeft}>
           <h1 className={styles.pageTitle}>Admin Panel</h1>
-          
-        </div>
+      </div>
 
         {activeTab === "users" && (
           <div className={styles.headerActions}>
@@ -663,19 +678,20 @@ export default function AdminPage() {
                     <th className={styles.th}>Region</th>
                     <th className={styles.th}>Role</th>
                     <th className={styles.th}>Status</th>
+                    <th className={styles.th}>Verification</th>
                     <th className={`${styles.th} ${styles.thActions}`}>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
                   {loading ? (
                     <tr>
-                      <td colSpan={6} className={styles.emptyCell}>
+                      <td colSpan={7} className={styles.emptyCell}>
                         Loading users...
                       </td>
                     </tr>
                   ) : filteredUsers.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className={styles.emptyCell}>
+                      <td colSpan={7} className={styles.emptyCell}>
                         <div className={styles.emptyInner}>
                           <FontAwesomeIcon icon={faUsers} className={styles.emptyIcon} />
                           <span>No matching users found.</span>
@@ -691,6 +707,7 @@ export default function AdminPage() {
                       const phone = String(u.phone ?? "").trim();
                       const subMeta = jobTitle || phone || "";
                       const active = isUserActive(u);
+                      const verified = isUserEmailVerified(u);
                       const role = String(u.role ?? "engineer").toLowerCase();
                       const regionName = getUserRegionName(u);
                       const avatarBg = AVATAR_PALETTE[idx % AVATAR_PALETTE.length];
@@ -738,7 +755,34 @@ export default function AdminPage() {
                             </span>
                           </td>
                           <td className={styles.td}>
+                            <span
+                              className={`${styles.verifyBadge} ${
+                                verified ? styles.verifyVerified : styles.verifyUnverified
+                              }`}
+                            >
+                              <FontAwesomeIcon icon={verified ? faCircleCheck : faClock} />
+                              {verified ? "Verified" : "Unverified"}
+                            </span>
+                          </td>
+                          <td className={styles.td}>
                             <div className={styles.actionsCell}>
+                              {!verified && (
+                                <button
+                                  type="button"
+                                  className={styles.resendBtn}
+                                  disabled={resendingUserId === id}
+                                  title="Resend Verification Email"
+                                  aria-label={`Resend verification email for ${name}`}
+                                  onClick={() => void handleResendVerification(id)}
+                                >
+                                  <FontAwesomeIcon icon={faEnvelope} />
+                                  <span>
+                                    {resendingUserId === id
+                                      ? "Sending..."
+                                      : "Resend Verification"}
+                                  </span>
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 className={`${styles.actionBtn} ${styles.actionBtnPerms}`}
@@ -756,15 +800,6 @@ export default function AdminPage() {
                                 onClick={() => handleOpenEditUser(u)}
                               >
                                 <FontAwesomeIcon icon={faPenToSquare} />
-                              </button>
-                              <button
-                                type="button"
-                                className={`${styles.actionBtn} ${styles.actionBtnVerify}`}
-                                title="Resend Verification"
-                                aria-label={`Resend verification email for ${name}`}
-                                onClick={() => void handleResendVerification(id)}
-                              >
-                                <FontAwesomeIcon icon={faEnvelope} />
                               </button>
                               <button
                                 type="button"

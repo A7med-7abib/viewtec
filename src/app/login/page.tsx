@@ -3,8 +3,18 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
+import { config } from "@fortawesome/fontawesome-svg-core";
+import "@fortawesome/fontawesome-svg-core/styles.css";
+config.autoAddCss = false;
+
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faEye, faEyeSlash } from "@fortawesome/free-solid-svg-icons";
+import {
+  faCircleExclamation,
+  faEnvelopeCircleCheck,
+  faEye,
+  faEyeSlash,
+  faTriangleExclamation,
+} from "@fortawesome/free-solid-svg-icons";
 import { ApiRequestError } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import type { UserRole } from "@/types/api";
@@ -18,11 +28,13 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [errorCode, setErrorCode] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setErrorCode(null);
     setFieldErrors({});
     setSubmitting(true);
     try {
@@ -30,6 +42,7 @@ export default function LoginPage() {
     } catch (err) {
       if (err instanceof ApiRequestError) {
         setError(err.message);
+        setErrorCode(err.code || null);
         if (err.errors) setFieldErrors(err.errors);
       } else {
         setError("Login failed. Please try again.");
@@ -47,7 +60,10 @@ export default function LoginPage() {
     );
     setPassword("password123");
     setError(null);
+    setErrorCode(null);
   };
+
+  const isEmailNotVerified = errorCode === "email_not_verified";
 
   return (
     <div className={styles.pageWrapper}>
@@ -62,21 +78,42 @@ export default function LoginPage() {
               priority
               className={styles.brandLogo}
             />
-            <h1 className={styles.brandTitle}>ViewTec Company</h1>
+            {/* <h1 className={styles.brandTitle}>ViewTec Company</h1> */}
           </div>
-          <p className={styles.brandSubtitle}>Sign in to access your workspace</p>
+          {/* <p className={styles.brandSubtitle}>Sign in to access your workspace</p> */}
         </div>
 
         {backendOffline && (
-          <div className="alert alert-warning small py-2 mb-3">
-            Backend server is currently unreachable. Ensure the API tunnel is running.
+          <div className={`${styles.alertBanner} ${styles.alertWarning}`} role="status">
+            <FontAwesomeIcon icon={faTriangleExclamation} className={styles.alertIcon} />
+            <div className={styles.alertContent}>
+              <span>
+                Backend server is currently unreachable. Ensure the API tunnel is running.
+              </span>
+            </div>
           </div>
         )}
 
-        {error && (
-          <div className="alert alert-danger small py-2 mb-3" role="alert">
-            {error}
+        {isEmailNotVerified ? (
+          <div className={`${styles.alertBanner} ${styles.alertWarning}`} role="alert">
+            <FontAwesomeIcon icon={faEnvelopeCircleCheck} className={styles.alertIcon} />
+            <div className={styles.alertContent}>
+              <span className={styles.alertTitle}>Email Verification Required</span>
+              <span>
+                {error || "Your email address is not verified."} Please check your inbox for
+                the verification link, or contact an Admin to resend the verification email.
+              </span>
+            </div>
           </div>
+        ) : (
+          error && (
+            <div className={`${styles.alertBanner} ${styles.alertDanger}`} role="alert">
+              <FontAwesomeIcon icon={faCircleExclamation} className={styles.alertIcon} />
+              <div className={styles.alertContent}>
+                <span>{error}</span>
+              </div>
+            </div>
+          )
         )}
 
         <form onSubmit={handleSubmit}>
