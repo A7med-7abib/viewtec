@@ -152,15 +152,23 @@ export default function SalesPage() {
   const [doctorRecords, setDoctorRecords] = useState<Array<Record<string, unknown>>>([]);
   const idempotencyKeyRef = useRef<string | null>(null);
 
+  const effectiveCenterRecords = useMemo(
+    () =>
+      centerRecords.length > 0
+        ? centerRecords
+        : ((lookups?.centers ?? []) as Array<Record<string, unknown>>),
+    [centerRecords, lookups?.centers]
+  );
+
   const CENTERS_LIST = useMemo(
     () =>
-      centerRecords.map((c) => ({
+      effectiveCenterRecords.map((c) => ({
         id: String(c.id ?? ""),
         name: String(c.name ?? ""),
         displayName: getCenterDisplayLabel(c),
         location: extractName(c.governorate, String(c.address ?? "")),
       })),
-    [centerRecords]
+    [effectiveCenterRecords]
   );
 
   const DOCTORS_LIST = useMemo(
@@ -453,7 +461,7 @@ export default function SalesPage() {
     setLinkedOpportunityId(null);
     setLinkedCenterOverrideId(null);
     setLinkedProductOverrideId(null);
-    setFormCenter(CENTERS_LIST[0]?.name ?? "");
+    setFormCenter("");
     setFormDate(todayIso);
     setFormSaleType(firstProdType);
     setFormDoctor("Not linked to a doctor");
@@ -630,7 +638,15 @@ export default function SalesPage() {
       return;
     }
 
-    const centerObj = CENTERS_LIST.find((c) => c.name === formCenter) || { name: formCenter, location: "Cairo" };
+    const needle = formCenter.trim().toLowerCase();
+    const baseCenterName = needle.split(" — ")[0].trim();
+    const centerObj =
+      CENTERS_LIST.find(
+        (c) =>
+          c.displayName.toLowerCase() === needle ||
+          c.name.toLowerCase() === needle ||
+          c.name.toLowerCase() === baseCenterName
+      ) || { name: formCenter.split(" — ")[0].trim(), location: "Cairo", id: "" };
     const doctorObj = DOCTORS_LIST.find((d) => d.name === formDoctor) || {
       name: formDoctor,
       initials: formDoctor.split(" ").map((w) => w[0]).join("").slice(0, 2).toUpperCase() || "DR",
@@ -700,14 +716,30 @@ export default function SalesPage() {
       installments: formPaymentPlan === "Installments" ? [...formInstallmentsList] : undefined,
     };
 
+    const matchedCenterId = Number(
+      ("id" in centerObj ? centerObj.id : 0) ||
+        CENTERS_LIST.find(
+          (c) =>
+            c.displayName.toLowerCase() === needle ||
+            c.name.toLowerCase() === needle ||
+            c.name.toLowerCase() === baseCenterName
+        )?.id ||
+        0
+    );
     const centerId =
       linkedCenterOverrideId && linkedCenterOverrideId > 0
         ? linkedCenterOverrideId
-        : resolveLookupId(
-            centerRecords,
-            formCenter.split(" — ")[0].trim(),
-            1
-          );
+        : matchedCenterId > 0
+          ? matchedCenterId
+          : resolveLookupId(
+              effectiveCenterRecords,
+              formCenter.split(" — ")[0].trim(),
+              0
+            );
+    if (!centerId || centerId <= 0) {
+      emitToast("warning", "Please select a valid center from the list.");
+      return;
+    }
     const doctorId =
       formDoctor && formDoctor !== "Not linked to a doctor"
         ? resolveLookupId(doctorRecords, formDoctor, 0)
@@ -1184,15 +1216,21 @@ export default function SalesPage() {
 
                   <div className={styles.formField}>
                     <label className={styles.formLabel}>Customer / Center <span className={styles.requiredStar}>*</span></label>
-                    <div className={styles.filterSelectWrapper}>
-                      <select className={styles.input} value={formCenter} onChange={(e) => setFormCenter(e.target.value)} style={{ width: "100%" }}>
-                        <option value="">Select a center or hospital...</option>
-                        {CENTERS_LIST.map((c) => (
-                          <option key={c.id || c.displayName} value={c.name}>{c.displayName}</option>
-                        ))}
-                      </select>
-                      <FontAwesomeIcon icon={faChevronDown} className={styles.selectChevron} />
-                    </div>
+                    <datalist id="sales-centers-datalist">
+                      {CENTERS_LIST.filter((c) => Boolean(c.displayName || c.name)).map((c) => (
+                        <option key={c.id || c.displayName || c.name} value={c.displayName || c.name} />
+                      ))}
+                    </datalist>
+                    <input
+                      type="text"
+                      required
+                      list="sales-centers-datalist"
+                      placeholder="Select or type center name"
+                      className={styles.input}
+                      style={{ width: "100%" }}
+                      value={formCenter}
+                      onChange={(e) => setFormCenter(e.target.value)}
+                    />
                   </div>
 
                   <div className={styles.formGrid}>

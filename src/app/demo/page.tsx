@@ -80,9 +80,23 @@ export default function DemoPage() {
   const [demoEndDateError, setDemoEndDateError] = useState<string | null>(null);
   const [demoStatusError, setDemoStatusError] = useState<string | null>(null);
 
+  const effectiveCenterRecords = useMemo(
+    () =>
+      centerRecords.length > 0
+        ? centerRecords
+        : ((lookups?.centers ?? []) as Array<Record<string, unknown>>),
+    [centerRecords, lookups?.centers]
+  );
+
   const centerOptions = useMemo(
-    () => centerRecords.map((c) => getCenterDisplayLabel(c)).filter(Boolean),
-    [centerRecords]
+    () =>
+      effectiveCenterRecords
+        .map((c) => ({
+          id: String(c.id ?? ""),
+          label: getCenterDisplayLabel(c),
+        }))
+        .filter((opt) => Boolean(opt.label)),
+    [effectiveCenterRecords]
   );
   const doctorOptions = useMemo(
     () => ["— None —", ...extractLookupNames(doctorRecords)],
@@ -237,7 +251,7 @@ export default function DemoPage() {
     setDemoStartDateError(null);
     setDemoEndDateError(null);
     setDemoStatusError(null);
-    setFormCenter(centerOptions[0] ?? "");
+    setFormCenter("");
     setFormDoctor(doctorOptions[0] ?? "— None —");
     setFormEngineer(user?.name || engineerOptions[0] || "");
     const firstProdName = productRecords[0] ? String(productRecords[0].name ?? "") : "";
@@ -321,11 +335,24 @@ export default function DemoPage() {
       }
     };
 
-    const centerId = resolveLookupId(
-      centerRecords,
-      formCenter.split(" — ")[0].trim(),
-      1
-    );
+    const needle = formCenter.trim().toLowerCase();
+    const matchedCenter = effectiveCenterRecords.find((c) => {
+      const cname = String(c.name ?? "").trim().toLowerCase();
+      const disp = getCenterDisplayLabel(c).trim().toLowerCase();
+      const base = needle.split(" — ")[0].trim();
+      return disp === needle || cname === needle || cname === base;
+    });
+    const centerId = matchedCenter
+      ? Number(matchedCenter.id ?? 0)
+      : resolveLookupId(
+          effectiveCenterRecords,
+          formCenter.split(" — ")[0].trim(),
+          0
+        );
+    if (!centerId || centerId <= 0) {
+      emitToast("warning", "Please select a valid center from the list.");
+      return;
+    }
     const doctorId =
       formDoctor && formDoctor !== "— None —"
         ? resolveLookupId(doctorRecords, formDoctor, 0)
@@ -752,17 +779,20 @@ export default function DemoPage() {
                   <label className={styles.formLabel}>
                     Center <span className={styles.requiredStar}>*</span>
                   </label>
-                  <select
+                  <datalist id="demo-centers-datalist">
+                    {centerOptions.map((c) => (
+                      <option key={c.id || c.label} value={c.label} />
+                    ))}
+                  </datalist>
+                  <input
+                    type="text"
+                    required
+                    list="demo-centers-datalist"
+                    placeholder="Select or type center name"
                     className={styles.input}
                     value={formCenter}
                     onChange={(e) => setFormCenter(e.target.value)}
-                  >
-                    {centerOptions.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
+                  />
                 </div>
 
                 {/* Doctor */}

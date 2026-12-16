@@ -35,6 +35,7 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faFilter,
   faLocationDot,
+  faMagnifyingGlass,
   faPhone,
   faPen,
   faUser,
@@ -164,6 +165,23 @@ export interface FunnelProductItem {
   lostReasons?: FunnelProductLostReason[];
 }
 
+function matchesOpportunityQuery(opp: OpportunityItem, q: string): boolean {
+  if (!q) return true;
+  const haystacks = [
+    opp.customerName,
+    opp.phone,
+    opp.product,
+    opp.assignedEngineer,
+    opp.oppCode,
+    opp.note,
+    opp.contactPerson,
+    opp.quotationCode,
+    opp.invoiceCode,
+    opp.stageChangedByName,
+  ];
+  return haystacks.some((val) => (val ? val.toLowerCase().includes(q) : false));
+}
+
 function getTodayIso(): string {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -234,6 +252,7 @@ export default function SalesFunnelPage({
   const [funnelProducts, setFunnelProducts] = useState<FunnelProductItem[]>([]);
   const [activeStage, setActiveStage] = useState<FunnelStage>(initialStage);
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
+  const [searchQuery, setSearchQuery] = useState("");
   const [tabCounts, setTabCounts] = useState<OpportunityTabCounts | null>(null);
 
   const PRODUCT_OPTIONS = useMemo(
@@ -476,6 +495,101 @@ export default function SalesFunnelPage({
   const failsOpportunities = tabOpportunities.fails;
   const failsCount = tabCounts?.lost ?? failsOpportunities.length;
   const productsCount = funnelProducts.length;
+
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+
+  const filteredLeads = useMemo(() => {
+    if (!normalizedQuery) return leads;
+    return leads.filter((lead) =>
+      [
+        lead.name,
+        lead.type,
+        lead.location,
+        lead.phone,
+        lead.assignedEngineer,
+        lead.notes,
+        lead.doctorsText,
+        lead.lastStageChangedByName,
+      ].some((val) => (val ? val.toLowerCase().includes(normalizedQuery) : false))
+    );
+  }, [leads, normalizedQuery]);
+
+  const filteredInterestOpportunities = useMemo(
+    () =>
+      normalizedQuery
+        ? interestOpportunities.filter((o) => matchesOpportunityQuery(o, normalizedQuery))
+        : interestOpportunities,
+    [interestOpportunities, normalizedQuery]
+  );
+
+  const filteredConsiderationOpportunities = useMemo(
+    () =>
+      normalizedQuery
+        ? considerationOpportunities.filter((o) =>
+            matchesOpportunityQuery(o, normalizedQuery)
+          )
+        : considerationOpportunities,
+    [considerationOpportunities, normalizedQuery]
+  );
+
+  const filteredIntentOpportunities = useMemo(
+    () =>
+      normalizedQuery
+        ? intentOpportunities.filter((o) => matchesOpportunityQuery(o, normalizedQuery))
+        : intentOpportunities,
+    [intentOpportunities, normalizedQuery]
+  );
+
+  const filteredPurchaseOpportunities = useMemo(
+    () =>
+      normalizedQuery
+        ? purchaseOpportunities.filter((o) => matchesOpportunityQuery(o, normalizedQuery))
+        : purchaseOpportunities,
+    [purchaseOpportunities, normalizedQuery]
+  );
+
+  const filteredFailsOpportunities = useMemo(
+    () =>
+      normalizedQuery
+        ? failsOpportunities.filter((o) => matchesOpportunityQuery(o, normalizedQuery))
+        : failsOpportunities,
+    [failsOpportunities, normalizedQuery]
+  );
+
+  const filteredFunnelProducts = useMemo(() => {
+    if (!normalizedQuery) return funnelProducts;
+    return funnelProducts.filter((prod) =>
+      [
+        prod.name,
+        prod.brandModel,
+        prod.acronym,
+        prod.specializations.join(" "),
+        prod.lastStageChangedByName,
+      ].some((val) => (val ? val.toLowerCase().includes(normalizedQuery) : false))
+    );
+  }, [funnelProducts, normalizedQuery]);
+
+  const searchPlaceholder =
+    activeStage === "lead"
+      ? "Search leads by name, phone, location, engineer..."
+      : activeStage === "products"
+        ? "Search products by name, brand, specialization..."
+        : "Search customer, product, engineer, phone, code...";
+
+  const activeMatchCount =
+    activeStage === "lead"
+      ? filteredLeads.length
+      : activeStage === "interest"
+        ? filteredInterestOpportunities.length
+        : activeStage === "consideration"
+          ? filteredConsiderationOpportunities.length
+          : activeStage === "intent"
+            ? filteredIntentOpportunities.length
+            : activeStage === "purchase"
+              ? filteredPurchaseOpportunities.length
+              : activeStage === "fails"
+                ? filteredFailsOpportunities.length
+                : filteredFunnelProducts.length;
 
   // Modals for Leads
   const [viewingLead, setViewingLead] = useState<LeadItem | null>(null);
@@ -1432,14 +1546,49 @@ export default function SalesFunnelPage({
         </button>
       </div>
 
+      {/* Search Bar */}
+      <div className={styles.funnelSearchBar}>
+        <div className={styles.funnelSearchBox}>
+          <FontAwesomeIcon
+            icon={faMagnifyingGlass}
+            className={styles.funnelSearchIcon}
+          />
+          <input
+            type="text"
+            className={styles.funnelSearchInput}
+            placeholder={searchPlaceholder}
+            aria-label="Search sales funnel"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              className={styles.funnelClearSearchBtn}
+              aria-label="Clear search"
+              title="Clear search"
+              onClick={() => setSearchQuery("")}
+            >
+              <FontAwesomeIcon icon={faXmark} />
+            </button>
+          )}
+        </div>
+        {normalizedQuery && (
+          <span className={styles.funnelSearchCount}>
+            {activeMatchCount} matching result{activeMatchCount === 1 ? "" : "s"}
+          </span>
+        )}
+      </div>
+
       {/* ================= STAGE 1: LEAD TAB ================= */}
       {activeStage === "lead" && (
         <>
           {/* Subheader and View Switcher */}
           <div className={styles.subHeaderRow}>
             <span className={styles.leadCountText}>
-              {leadCount} lead sources — doctors, centers and hospitals from
-              the CRM database
+              {normalizedQuery
+                ? `Showing ${filteredLeads.length} of ${leads.length} loaded leads`
+                : `${leadCount} lead sources — doctors, centers and hospitals from the CRM database`}
             </span>
 
             <div className={styles.viewToggleGroup}>
@@ -1466,10 +1615,23 @@ export default function SalesFunnelPage({
             </div>
           </div>
 
-          {/* Grid View */}
-          {viewMode === "grid" ? (
+          {filteredLeads.length === 0 && normalizedQuery ? (
+            <div className={styles.emptyStateContainer}>
+              <h3 className={styles.emptyStateTitle}>No matching leads found</h3>
+              <p className={styles.emptyStateDesc}>
+                No leads matched &ldquo;{searchQuery.trim()}&rdquo;.
+              </p>
+              <button
+                type="button"
+                className={styles.actionOutlineBtn}
+                onClick={() => setSearchQuery("")}
+              >
+                Clear search
+              </button>
+            </div>
+          ) : viewMode === "grid" ? (
             <div className={styles.leadsGrid}>
-              {leads.map((lead) => {
+              {filteredLeads.map((lead) => {
                 let badgeClass = styles.categoryBadgeDoctor;
                 if (lead.type === "Private Hospital")
                   badgeClass = styles.categoryBadgeHospital;
@@ -1629,7 +1791,7 @@ export default function SalesFunnelPage({
                   </tr>
                 </thead>
                 <tbody>
-                  {leads.map((lead) => (
+                  {filteredLeads.map((lead) => (
                     <tr key={lead.id}>
                       <td>
                         <div
@@ -1703,15 +1865,15 @@ export default function SalesFunnelPage({
           {/* Subheader */}
           <div className={styles.subHeaderRow}>
             <span className={styles.leadCountText}>
-              {interestOpportunities.length} interest
-              {interestOpportunities.length === 1 ? "" : "s"} — one customer can
-              have many, each travels its own stages
+              {normalizedQuery
+                ? `Showing ${filteredInterestOpportunities.length} of ${interestOpportunities.length} interests`
+                : `${interestOpportunities.length} interest${interestOpportunities.length === 1 ? "" : "s"} — one customer can have many, each travels its own stages`}
             </span>
           </div>
 
-          {interestOpportunities.length > 0 ? (
+          {filteredInterestOpportunities.length > 0 ? (
             <div className={styles.leadsGrid}>
-              {interestOpportunities.map((opp) => (
+              {filteredInterestOpportunities.map((opp) => (
                 <div key={opp.id} className={styles.interestCard}>
                   <div>
                     {/* Top Row: Customer info & Interest badge */}
@@ -1866,6 +2028,22 @@ export default function SalesFunnelPage({
                 </div>
               ))}
             </div>
+          ) : normalizedQuery && interestOpportunities.length > 0 ? (
+            <div className={styles.emptyStateContainer}>
+              <h3 className={styles.emptyStateTitle}>
+                No matching Interest opportunities
+              </h3>
+              <p className={styles.emptyStateDesc}>
+                No opportunities matched &ldquo;{searchQuery.trim()}&rdquo;.
+              </p>
+              <button
+                type="button"
+                className={styles.actionOutlineBtn}
+                onClick={() => setSearchQuery("")}
+              >
+                Clear search
+              </button>
+            </div>
           ) : (
             <div className={styles.emptyStateContainer}>
               <h3 className={styles.emptyStateTitle}>
@@ -1894,15 +2072,15 @@ export default function SalesFunnelPage({
           {/* Subheader */}
           <div className={styles.subHeaderRow}>
             <span className={styles.leadCountText}>
-              {considerationOpportunities.length} interest
-              {considerationOpportunities.length === 1 ? "" : "s"} — one customer
-              can have many, each travels its own stages
+              {normalizedQuery
+                ? `Showing ${filteredConsiderationOpportunities.length} of ${considerationOpportunities.length} considerations`
+                : `${considerationOpportunities.length} interest${considerationOpportunities.length === 1 ? "" : "s"} — one customer can have many, each travels its own stages`}
             </span>
           </div>
 
-          {considerationOpportunities.length > 0 ? (
+          {filteredConsiderationOpportunities.length > 0 ? (
             <div className={styles.leadsGrid}>
-              {considerationOpportunities.map((opp) => {
+              {filteredConsiderationOpportunities.map((opp) => {
                 const isDemo = opp.backendStage === "demo";
                 const canRecordOutcome =
                   isDemo && opp.hasPendingDemoOutcome !== false;
@@ -2127,6 +2305,22 @@ export default function SalesFunnelPage({
                 );
               })}
             </div>
+          ) : normalizedQuery && considerationOpportunities.length > 0 ? (
+            <div className={styles.emptyStateContainer}>
+              <h3 className={styles.emptyStateTitle}>
+                No matching Consideration opportunities
+              </h3>
+              <p className={styles.emptyStateDesc}>
+                No opportunities matched &ldquo;{searchQuery.trim()}&rdquo;.
+              </p>
+              <button
+                type="button"
+                className={styles.actionOutlineBtn}
+                onClick={() => setSearchQuery("")}
+              >
+                Clear search
+              </button>
+            </div>
           ) : (
             <div className={styles.emptyStateContainer}>
               <h3 className={styles.emptyStateTitle}>
@@ -2154,15 +2348,15 @@ export default function SalesFunnelPage({
           {/* Subheader */}
           <div className={styles.subHeaderRow}>
             <span className={styles.leadCountText}>
-              {intentOpportunities.length} interest
-              {intentOpportunities.length === 1 ? "" : "s"} — one customer can
-              have many, each travels its own stages
+              {normalizedQuery
+                ? `Showing ${filteredIntentOpportunities.length} of ${intentOpportunities.length} intents`
+                : `${intentOpportunities.length} interest${intentOpportunities.length === 1 ? "" : "s"} — one customer can have many, each travels its own stages`}
             </span>
           </div>
 
-          {intentOpportunities.length > 0 ? (
+          {filteredIntentOpportunities.length > 0 ? (
             <div className={styles.leadsGrid}>
-              {intentOpportunities.map((opp) => (
+              {filteredIntentOpportunities.map((opp) => (
                 <div key={opp.id} className={styles.interestCard}>
                   <div>
                     {/* Top Row: Avatar, Name, Badge */}
@@ -2318,6 +2512,22 @@ export default function SalesFunnelPage({
                 </div>
               ))}
             </div>
+          ) : normalizedQuery && intentOpportunities.length > 0 ? (
+            <div className={styles.emptyStateContainer}>
+              <h3 className={styles.emptyStateTitle}>
+                No matching Intent opportunities
+              </h3>
+              <p className={styles.emptyStateDesc}>
+                No opportunities matched &ldquo;{searchQuery.trim()}&rdquo;.
+              </p>
+              <button
+                type="button"
+                className={styles.actionOutlineBtn}
+                onClick={() => setSearchQuery("")}
+              >
+                Clear search
+              </button>
+            </div>
           ) : (
             <div className={styles.emptyStateContainer}>
               <h3 className={styles.emptyStateTitle}>
@@ -2345,15 +2555,15 @@ export default function SalesFunnelPage({
           {/* Subheader */}
           <div className={styles.subHeaderRow}>
             <span className={styles.leadCountText}>
-              {purchaseOpportunities.length} interest
-              {purchaseOpportunities.length === 1 ? "" : "s"} — one customer
-              can have many, each travels its own stages
+              {normalizedQuery
+                ? `Showing ${filteredPurchaseOpportunities.length} of ${purchaseOpportunities.length} purchases`
+                : `${purchaseOpportunities.length} interest${purchaseOpportunities.length === 1 ? "" : "s"} — one customer can have many, each travels its own stages`}
             </span>
           </div>
 
-          {purchaseOpportunities.length > 0 ? (
+          {filteredPurchaseOpportunities.length > 0 ? (
             <div className={styles.leadsGrid}>
-              {purchaseOpportunities.map((opp) => (
+              {filteredPurchaseOpportunities.map((opp) => (
                 <div key={opp.id} className={styles.interestCard}>
                   <div>
                     {/* Top Row: Avatar, Name, Badges Stack */}
@@ -2528,6 +2738,22 @@ export default function SalesFunnelPage({
                 </div>
               ))}
             </div>
+          ) : normalizedQuery && purchaseOpportunities.length > 0 ? (
+            <div className={styles.emptyStateContainer}>
+              <h3 className={styles.emptyStateTitle}>
+                No matching Purchase opportunities
+              </h3>
+              <p className={styles.emptyStateDesc}>
+                No opportunities matched &ldquo;{searchQuery.trim()}&rdquo;.
+              </p>
+              <button
+                type="button"
+                className={styles.actionOutlineBtn}
+                onClick={() => setSearchQuery("")}
+              >
+                Clear search
+              </button>
+            </div>
           ) : (
             <div className={styles.emptyStateContainer}>
               <h3 className={styles.emptyStateTitle}>
@@ -2555,15 +2781,15 @@ export default function SalesFunnelPage({
           {/* Subheader */}
           <div className={styles.subHeaderRow}>
             <span className={styles.leadCountText}>
-              {failsOpportunities.length} interest
-              {failsOpportunities.length === 1 ? "" : "s"} — one customer can
-              have many, each travels its own stages
+              {normalizedQuery
+                ? `Showing ${filteredFailsOpportunities.length} of ${failsOpportunities.length} fails`
+                : `${failsOpportunities.length} interest${failsOpportunities.length === 1 ? "" : "s"} — one customer can have many, each travels its own stages`}
             </span>
           </div>
 
-          {failsOpportunities.length > 0 ? (
+          {filteredFailsOpportunities.length > 0 ? (
             <div className={styles.leadsGrid}>
-              {failsOpportunities.map((opp) => (
+              {filteredFailsOpportunities.map((opp) => (
                 <div key={opp.id} className={styles.interestCard}>
                   <div>
                     {/* Top Row: Avatar, Name, Badges Stack */}
@@ -2749,6 +2975,22 @@ export default function SalesFunnelPage({
                 </div>
               ))}
             </div>
+          ) : normalizedQuery && failsOpportunities.length > 0 ? (
+            <div className={styles.emptyStateContainer}>
+              <h3 className={styles.emptyStateTitle}>
+                No matching Fails opportunities
+              </h3>
+              <p className={styles.emptyStateDesc}>
+                No opportunities matched &ldquo;{searchQuery.trim()}&rdquo;.
+              </p>
+              <button
+                type="button"
+                className={styles.actionOutlineBtn}
+                onClick={() => setSearchQuery("")}
+              >
+                Clear search
+              </button>
+            </div>
           ) : (
             <div className={styles.emptyStateContainer}>
               <h3 className={styles.emptyStateTitle}>
@@ -2769,13 +3011,15 @@ export default function SalesFunnelPage({
           {/* Subheader */}
           <div className={styles.subHeaderRow}>
             <span className={styles.leadCountText}>
-              {funnelProducts.length} products — the catalog behind every
-              interest and purchase
+              {normalizedQuery
+                ? `Showing ${filteredFunnelProducts.length} of ${funnelProducts.length} products`
+                : `${funnelProducts.length} products — the catalog behind every interest and purchase`}
             </span>
           </div>
 
-          <div className={styles.leadsGrid}>
-            {funnelProducts.map((prod) => (
+          {filteredFunnelProducts.length > 0 ? (
+            <div className={styles.leadsGrid}>
+              {filteredFunnelProducts.map((prod) => (
               <div key={prod.id} className={styles.funnelProductCard}>
                 {/* Top Banner with Large Acronym */}
                 <div
@@ -2858,7 +3102,24 @@ export default function SalesFunnelPage({
                 </div>
               </div>
             ))}
-          </div>
+            </div>
+          ) : (
+            <div className={styles.emptyStateContainer}>
+              <h3 className={styles.emptyStateTitle}>No matching products found</h3>
+              <p className={styles.emptyStateDesc}>
+                No products matched &ldquo;{searchQuery.trim()}&rdquo;.
+              </p>
+              {normalizedQuery && (
+                <button
+                  type="button"
+                  className={styles.actionOutlineBtn}
+                  onClick={() => setSearchQuery("")}
+                >
+                  Clear search
+                </button>
+              )}
+            </div>
+          )}
         </>
       )}
 

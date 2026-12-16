@@ -84,9 +84,28 @@ export default function VisitsPage() {
   const [visits, setVisits] = useState<VisitItem[]>([]);
   const [centerRecords, setCenterRecords] = useState<Array<Record<string, unknown>>>([]);
 
+  const effectiveCenterRecords = useMemo(
+    () =>
+      centerRecords.length > 0
+        ? centerRecords
+        : ((lookups?.centers ?? []) as Array<Record<string, unknown>>),
+    [centerRecords, lookups?.centers]
+  );
+
+  const centerOptions = useMemo(
+    () =>
+      effectiveCenterRecords
+        .map((c) => ({
+          id: String(c.id ?? ""),
+          label: getCenterDisplayLabel(c),
+        }))
+        .filter((opt) => Boolean(opt.label)),
+    [effectiveCenterRecords]
+  );
+
   const centerList = useMemo(
-    () => centerRecords.map((c) => getCenterDisplayLabel(c)).filter(Boolean),
-    [centerRecords]
+    () => centerOptions.map((opt) => opt.label),
+    [centerOptions]
   );
   const deviceList = useMemo(
     () => extractLookupNames(lookups?.products),
@@ -187,7 +206,7 @@ export default function VisitsPage() {
 
   const handleOpenAddModal = () => {
     setEditingVisitId(null);
-    setFormCenter(centerList[0] ?? "");
+    setFormCenter("");
     setFormDevice("");
     setFormEngineerName(user?.name || engineerList[0]?.name || "");
     setFormDate(getTodayIso());
@@ -256,8 +275,20 @@ export default function VisitsPage() {
         bg: "#059669",
       };
 
+    const needle = formCenter.trim().toLowerCase();
     const cleanCenterName = formCenter.split(" — ")[0].split(" (")[0].trim();
-    const centerId = resolveLookupId(centerRecords, cleanCenterName, 1);
+    const matchedCenter = effectiveCenterRecords.find((c) => {
+      const cname = String(c.name ?? "").trim().toLowerCase();
+      const disp = getCenterDisplayLabel(c).trim().toLowerCase();
+      return disp === needle || cname === needle || cname === cleanCenterName.toLowerCase();
+    });
+    const centerId = matchedCenter
+      ? Number(matchedCenter.id ?? 0)
+      : resolveLookupId(effectiveCenterRecords, cleanCenterName, 0);
+    if (!centerId || centerId <= 0) {
+      emitToast("warning", "Please select a valid center from the list.");
+      return;
+    }
     const productId = formDevice.trim()
       ? resolveLookupId(
           lookups?.products as Array<Record<string, unknown>> | undefined,
@@ -703,17 +734,20 @@ export default function VisitsPage() {
                   <label className={styles.formLabel}>
                     Center <span className={styles.requiredStar}>*</span>
                   </label>
-                  <select
+                  <datalist id="visits-centers-datalist">
+                    {centerOptions.map((c) => (
+                      <option key={c.id || c.label} value={c.label} />
+                    ))}
+                  </datalist>
+                  <input
+                    type="text"
+                    required
+                    list="visits-centers-datalist"
+                    placeholder="Select or type center name"
                     className={styles.input}
                     value={formCenter}
                     onChange={(e) => setFormCenter(e.target.value)}
-                  >
-                    {centerList.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
-                  </select>
+                  />
                 </div>
 
                 {/* Device */}

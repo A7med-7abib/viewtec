@@ -104,6 +104,80 @@
 }
 
 /* ================= SUBHEADER & VIEW SWITCHER ================= */
+.funnelSearchBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.funnelSearchBox {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 380px;
+  max-width: 100%;
+}
+
+.funnelSearchIcon {
+  position: absolute;
+  left: 14px;
+  color: #94a3b8;
+  font-size: 13.5px;
+  pointer-events: none;
+}
+
+.funnelSearchInput {
+  width: 100%;
+  height: 40px;
+  padding: 8px 36px 8px 38px;
+  background-color: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  font-size: 13.5px;
+  color: #1e293b;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.funnelSearchInput::placeholder {
+  color: #94a3b8;
+}
+
+.funnelSearchInput:focus {
+  outline: none;
+  border-color: #059669;
+  box-shadow: 0 0 0 3px rgba(5, 150, 105, 0.12);
+}
+
+.funnelClearSearchBtn {
+  position: absolute;
+  right: 10px;
+  width: 24px;
+  height: 24px;
+  border: none;
+  border-radius: 9999px;
+  background-color: #f1f5f9;
+  color: #64748b;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.funnelClearSearchBtn:hover {
+  background-color: #e2e8f0;
+  color: #0f172a;
+}
+
+.funnelSearchCount {
+  font-size: 12.5px;
+  color: #64748b;
+  font-weight: 500;
+}
+
 .subHeaderRow {
   display: flex;
   align-items: center;
@@ -1561,6 +1635,15 @@
 
   .cardGrid {
     grid-template-columns: 1fr !important;
+  }
+
+  .funnelSearchBar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .funnelSearchBox {
+    width: 100%;
   }
 
   .viewToggleGroup {
