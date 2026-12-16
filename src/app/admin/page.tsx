@@ -206,7 +206,7 @@ export default function AdminPage() {
     if (!q) return trashItems;
     return trashItems.filter((item) => {
       const id = String(item.id ?? "").toLowerCase();
-      const label = String(item.name ?? item.title ?? item.email ?? "").toLowerCase();
+      const label = String(item.name ?? item.label ?? item.title ?? item.email ?? "").toLowerCase();
       return id.includes(q) || label.includes(q);
     });
   }, [trashItems, trashSearch]);
@@ -913,7 +913,7 @@ export default function AdminPage() {
                     filteredTrashItems.map((item) => {
                       const id = String(item.id);
                       const label = String(
-                        item.name ?? item.title ?? item.email ?? `${trashType} #${id}`
+                        item.name ?? item.label ?? item.title ?? item.email ?? `${trashType} #${id}`
                       );
                       const rawDeleted = item.deleted_at;
                       const formattedDeleted =
