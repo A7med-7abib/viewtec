@@ -82,7 +82,7 @@ export default function Navbar() {
             priority
             className={styles.mobileLogoImg}
           />
-          <span className={styles.mobileBrandName}>VIEW TEC</span>
+         
         </Link>
         <button
           className={styles.hamburgerBtn}
@@ -105,12 +105,11 @@ export default function Navbar() {
             <Image
               src={logoImg}
               alt="ViewTec Logo"
-              width={136}
-              height={136}
+              width={130}
+              height={130}
               priority
               className={styles.logoImg}
             />
-             <span className={styles.brandName}>VIEW TEC</span>
           </Link>
           <button
             className={styles.mobileCloseBtn}
