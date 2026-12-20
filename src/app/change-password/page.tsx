@@ -7,7 +7,7 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faEye, faEyeSlash } from "@fortawesome/free-solid-svg-icons";
 import { ApiRequestError, authService, emitToast } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
-import formImg from "@/assets/form.png";
+import formImg from "@/assets/Logo.png";
 import styles from "../login/login.module.css";
 
 export default function ChangePasswordPage() {

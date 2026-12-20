@@ -16,7 +16,7 @@ import {
   faTriangleExclamation,
 } from "@fortawesome/free-solid-svg-icons";
 import { ApiRequestError, authService, emitToast } from "@/lib/api";
-import formImg from "@/assets/form.png";
+import formImg from "@/assets/Logo.png";
 import styles from "../login/login.module.css";
 
 function ResetPasswordForm() {
