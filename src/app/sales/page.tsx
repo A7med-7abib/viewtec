@@ -348,6 +348,7 @@ export default function SalesPage() {
       const statusMap = new Map<number, "Due" | "Paid">();
       prev.forEach((it) => statusMap.set(it.number, it.status));
 
+      if (formNumInstallments < 1 || formNumInstallments > 60) return prev;
       return generateSchedule(
         formNumInstallments,
         amountToFinance,
@@ -704,6 +705,13 @@ export default function SalesPage() {
   const handleSaveSale = async () => {
     if (!formCenter) {
       alert("Please select a customer / center.");
+      return;
+    }
+    if (
+      formPaymentPlan === "Installments" &&
+      (!Number.isInteger(formNumInstallments) || formNumInstallments < 1 || formNumInstallments > 60)
+    ) {
+      emitToast("warning", "Number of installments must be between 1 and 60.");
       return;
     }
 
@@ -1488,16 +1496,32 @@ export default function SalesPage() {
                         </div>
                         <div className={styles.formField}>
                           <label className={styles.formLabel}>Number of installments *</label>
-                          <div className={styles.filterSelectWrapper}>
-                            <select className={styles.input} value={formNumInstallments} onChange={(e) => setFormNumInstallments(Number(e.target.value))} style={{ width: "100%" }}>
-                              <option value="2">2 installments</option>
-                              <option value="3">3 installments</option>
-                              <option value="4">4 installments</option>
-                              <option value="6">6 installments</option>
-                              <option value="12">12 installments</option>
-                            </select>
-                            <FontAwesomeIcon icon={faChevronDown} className={styles.selectChevron} />
-                          </div>
+                          <input
+                            type="number"
+                            min={1}
+                            max={60}
+                            step={1}
+                            required
+                            className={styles.input}
+                            placeholder="1 – 60"
+                            value={formNumInstallments > 0 ? formNumInstallments : ""}
+                            onChange={(e) => {
+                              const raw = e.target.value;
+                              if (raw === "") {
+                                setFormNumInstallments(0);
+                                return;
+                              }
+                              const parsed = Math.trunc(Number(raw));
+                              if (Number.isFinite(parsed)) {
+                                setFormNumInstallments(Math.min(60, Math.max(0, parsed)));
+                              }
+                            }}
+                            onBlur={() => {
+                              if (formNumInstallments < 1) {
+                                setFormNumInstallments(1);
+                              }
+                            }}
+                          />
                         </div>
                       </div>
 

@@ -718,3 +718,16 @@ In **Add / Edit Conference** (`POST /api/v1/conferences` and `PUT /api/v1/confer
    - Populate the **Frequency** `<select>` on Create/Update Sale and Funnel Purchase modals dynamically from `lookups.installment_frequencies` (using `value` and `label`, and `months_interval` for any local preview hints).
 3. **Disable Mouse-Wheel Scrolling on All `<input type="number">` Elements:**
    - Across the entire Next.js app, prevent mouse-wheel scrolling from changing numeric input values (e.g., attach `onWheel={(e) => e.currentTarget.blur()}` on all shared `<Input type="number" />` / numeric fields or register a global passive-safe `wheel` blur listener for `input[type="number"]`).
+
+---
+
+## 28. Sales Page — Free Numeric Input for `Number of installments` (1–60)
+
+### Backend Compatibility (Already Ready)
+- `POST /api/v1/sales/preview`, `POST /api/v1/sales`, `PUT /api/v1/sales/{id}`, and `POST /api/v1/opportunities/{id}/purchase` already accept any integer `installments_count` from **`1` to `60`** (`integer`, `min:1`, `max:60`).
+- `GenerateInstallmentSchedule` uses exact `DECIMAL(14,2)` division (`floor(amount / n, 2)` + remainder on the final slice), so any arbitrary count (e.g. `5`, `7`, `10`, `18`, `24`) computes cleanly with zero rounding drift.
+
+### Frontend Action Items
+1. **Replace `<select>` With `<input type="number">` (`Create Sale`, `Edit Sale`, & `Funnel Purchase`):**
+   - Change **Number of installments `*`** from the fixed `<select>` (`2, 3, 4, 6, 12`) to `<input type="number" min={1} max={60} step={1} />` (with `onWheel` disabled per Section 27).
+   - Guard against empty/intermediate typing states before calling `POST /api/v1/sales/preview` or computing the local schedule preview (clamp/validate `1 <= count <= 60`, integer only).
