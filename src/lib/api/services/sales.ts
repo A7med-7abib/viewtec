@@ -46,7 +46,7 @@ export const salesService = {
   async markInstallmentPaid(
     saleId: string | number,
     installmentId: string | number,
-    payload?: { channel?: string; paid_at?: string; notes?: string }
+    payload?: { amount?: number; channel?: string; paid_at?: string; notes?: string }
   ): Promise<DataResponse<{ sale?: Record<string, unknown> } & Record<string, unknown>>> {
     const res = await apiClient.post<
       DataResponse<{ sale?: Record<string, unknown> } & Record<string, unknown>>

@@ -689,3 +689,32 @@ In **Add / Edit Conference** (`POST /api/v1/conferences` and `PUT /api/v1/confer
    - **Add** a **`Notes`** input/textarea inside **each doctor row** under `Doctors *` (`days[i].doctors[j].notes`), and display `doc.notes` in the Conference Detail Drawer.
 5. **Sales Funnel Opportunity Cards (`/funnel` — Purchase & Fails Sections):**
    - Add a **Delete** button on Opportunity cards **in the `Purchase` and `Fails` tabs** (visible when `opportunity.can.delete === true`, i.e. Admin only), wired to `DELETE /api/v1/opportunities/${opportunity.id}` with confirmation and query invalidation (`['opportunities']`, `['funnel', 'products']`, `['funnel', 'leads']`).
+
+---
+
+## 27. Sales Custom "Mark as Paid" Amount (Auto-Split Next Installments), Admin-Managed Frequencies, & Disable Number Input Scroll
+
+### What Changed on the Backend
+1. **Custom Amount on "Mark as Paid" + Auto-Split to Next Installments (`POST /api/v1/sales/{sale}/installments/{installment}/mark-paid`):**
+   - Now accepts optional **`amount`** (`numeric`, `gt:0`, `decimal:0,2`):
+     - If omitted or equal to the installment's remaining amount (`amount === installment.remaining`), marks it `Paid` normally.
+     - If **different** from the installment's remaining amount (underpaid or overpaid, up to `sale.balance`), the clicked installment is marked `Paid` at the entered `amount`, and the **remaining sale balance is automatically split equally across all subsequent unpaid installments** (with the final installment absorbing any rounding piastres).
+     - On the final unpaid installment (when no next installments remain), entering less than its full remaining amount returns `422` on `errors.amount`.
+2. **Admin-Managed Installment Frequencies (`/api/v1/admin/frequencies` & `GET /api/v1/lookups`):**
+   - Added Admin Panel CRUD endpoints (Admin only):
+     - `GET /api/v1/admin/frequencies`
+     - `POST /api/v1/admin/frequencies` (`{ name_en, name_ar?, code?, months_interval, is_active? }`)
+     - `PUT /api/v1/admin/frequencies/{frequency}`
+     - `DELETE /api/v1/admin/frequencies/{frequency}`
+   - `GET /api/v1/lookups` now returns active frequencies dynamically in `installment_frequencies` (and `enums.installment_frequencies`) with `{ id, value, label, name_en, name_ar, months_interval }`.
+   - `POST /api/v1/sales/preview`, `POST /api/v1/sales`, `PUT /api/v1/sales/{id}`, and `POST /api/v1/opportunities/{id}/purchase` all validate `frequency` against active frequencies and compute due dates using each frequency's `months_interval`.
+
+### Frontend Action Items
+1. **Sales Payment Plan — Prompt/Input for Paid Amount on "Mark as Paid" (`/sales`):**
+   - When the user clicks **Mark as Paid** on an installment, open a small confirmation modal/inline input pre-filled with the installment's remaining amount (`installment.amount - installment.paid_amount`) so the user can either confirm the exact amount or enter a different amount.
+   - Submit `{ amount, channel, notes }` to `POST /api/v1/sales/${saleId}/installments/${installment.id}/mark-paid`, and refresh the schedule/sale from the response (`data.sale.installments` already reflects the updated split amounts on all next installments).
+2. **Admin Panel — Installment Frequencies Section (`/admin`):**
+   - Add a **Frequencies** management section/tab in **Admin Panel** (`/admin`) allowing Admin to list, add (`name_en`, `name_ar`, `months_interval`), toggle active/inactive, and remove frequencies via `/api/v1/admin/frequencies`.
+   - Populate the **Frequency** `<select>` on Create/Update Sale and Funnel Purchase modals dynamically from `lookups.installment_frequencies` (using `value` and `label`, and `months_interval` for any local preview hints).
+3. **Disable Mouse-Wheel Scrolling on All `<input type="number">` Elements:**
+   - Across the entire Next.js app, prevent mouse-wheel scrolling from changing numeric input values (e.g., attach `onWheel={(e) => e.currentTarget.blur()}` on all shared `<Input type="number" />` / numeric fields or register a global passive-safe `wheel` blur listener for `input[type="number"]`).

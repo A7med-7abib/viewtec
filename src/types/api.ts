@@ -64,6 +64,14 @@ export interface LookupsFeatures {
   places: boolean;
 }
 
+export interface InstallmentFrequencyLookupItem extends LookupItem {
+  value?: string;
+  name_en?: string;
+  name_ar?: string;
+  months_interval?: number;
+  is_active?: boolean;
+}
+
 export interface LookupsPayload {
   regions: LookupItem[];
   governorates: LookupItem[];
@@ -72,6 +80,7 @@ export interface LookupsPayload {
   product_specializations: LookupItem[];
   engineers: LookupItem[];
   products: LookupItem[];
+  installment_frequencies?: InstallmentFrequencyLookupItem[];
   enums: Record<string, LookupItem[] | Record<string, string>>;
   features: LookupsFeatures;
   [key: string]: unknown;

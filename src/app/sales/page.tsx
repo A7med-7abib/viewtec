@@ -107,7 +107,7 @@ function formatDateForDisplay(isoDate: string): string {
 function generateSchedule(
   count: number,
   amountToFinance: number,
-  frequency: "Monthly" | "Quarterly",
+  monthsInterval: number,
   firstDueDate: string,
   channel: PaymentChannel,
   existingStatuses?: Map<number, "Due" | "Paid">
@@ -115,10 +115,11 @@ function generateSchedule(
   if (count <= 0 || amountToFinance <= 0) return [];
   const perInstallment = Math.floor(amountToFinance / count);
   const items: InstallmentScheduleItem[] = [];
+  const interval = Math.max(1, monthsInterval || 1);
 
   for (let i = 1; i <= count; i++) {
     const dateObj = new Date((firstDueDate || getTodayIso(1)) + "T00:00:00");
-    const monthOffset = frequency === "Monthly" ? (i - 1) : (i - 1) * 3;
+    const monthOffset = (i - 1) * interval;
     dateObj.setMonth(dateObj.getMonth() + monthOffset);
     const formattedDate = dateObj.toLocaleDateString("en-US", {
       month: "short",
@@ -277,9 +278,42 @@ export default function SalesPage() {
   const [formPaymentDate, setFormPaymentDate] = useState(() => getTodayIso());
   const [formDownPayment, setFormDownPayment] = useState(0);
   const [formNumInstallments, setFormNumInstallments] = useState(3);
-  const [formFrequency, setFormFrequency] = useState<"Monthly" | "Quarterly">("Monthly");
+  const frequencyOptions = useMemo(() => {
+    const rawList = (
+      Array.isArray(lookups?.installment_frequencies) && lookups.installment_frequencies.length > 0
+        ? lookups.installment_frequencies
+        : Array.isArray(lookups?.enums?.installment_frequencies)
+          ? lookups.enums.installment_frequencies
+          : []
+    ) as Array<Record<string, unknown>>;
+    if (rawList.length > 0) {
+      return rawList
+        .map((f) => ({
+          value: String(f.value ?? f.code ?? f.name ?? "").toLowerCase(),
+          label: String(f.label ?? f.name_en ?? f.name ?? f.value ?? ""),
+          monthsInterval: Number(f.months_interval ?? 1) || 1,
+        }))
+        .filter((f) => f.value && f.label);
+    }
+    return [
+      { value: "monthly", label: "Monthly", monthsInterval: 1 },
+      { value: "quarterly", label: "Quarterly", monthsInterval: 3 },
+    ];
+  }, [lookups]);
+
+  const [formFrequency, setFormFrequency] = useState<string>("monthly");
   const [formFirstDueDate, setFormFirstDueDate] = useState(() => getTodayIso(1));
   const [formInstallmentsList, setFormInstallmentsList] = useState<InstallmentScheduleItem[]>([]);
+
+  // --- Custom Mark-Paid Modal State ---
+  const [payingInstallment, setPayingInstallment] = useState<{
+    dealId: string;
+    installment: InstallmentScheduleItem;
+  } | null>(null);
+  const [payAmountInput, setPayAmountInput] = useState("");
+  const [payNotesInput, setPayNotesInput] = useState("");
+  const [payAmountError, setPayAmountError] = useState<string | null>(null);
+  const [submittingPay, setSubmittingPay] = useState(false);
 
   // --- Derived Calculations (Step 1 & 2) ---
   const subtotal = formUnitPrice * formQuantity;
@@ -301,6 +335,12 @@ export default function SalesPage() {
     ? 100
     : Math.min(100, Math.max(0, Math.round((totalReceived / finalSaleAmount) * 100)));
 
+  const selectedMonthsInterval = useMemo(() => {
+    const matched = frequencyOptions.find((f) => f.value === formFrequency.toLowerCase());
+    if (matched) return matched.monthsInterval;
+    return formFrequency.toLowerCase() === "quarterly" ? 3 : 1;
+  }, [frequencyOptions, formFrequency]);
+
   // --- Regenerate schedule when structural parameters change, preserving paid statuses ---
   const regenerateSchedule = useCallback(() => {
     setFormInstallmentsList((prev) => {
@@ -311,13 +351,13 @@ export default function SalesPage() {
       return generateSchedule(
         formNumInstallments,
         amountToFinance,
-        formFrequency,
+        selectedMonthsInterval,
         formFirstDueDate,
         formChannel,
         statusMap
       );
     });
-  }, [formNumInstallments, amountToFinance, formFrequency, formFirstDueDate, formChannel]);
+  }, [formNumInstallments, amountToFinance, selectedMonthsInterval, formFirstDueDate, formChannel]);
 
   // Track whether we need to regenerate (avoid infinite loops)
   const prevScheduleParamsRef = useRef("");
@@ -400,7 +440,7 @@ export default function SalesPage() {
         setFormPaymentDate(todayIso);
         setFormDownPayment(0);
         setFormNumInstallments(3);
-        setFormFrequency("Monthly");
+        setFormFrequency("monthly");
         setFormFirstDueDate(getTodayIso(1));
         setFormInstallmentsList([]);
         prevScheduleParamsRef.current = "";
@@ -579,13 +619,35 @@ export default function SalesPage() {
     }
   };
 
-  // --- Mark installment paid in Payment Plan Modal ---
-  const handleMarkInstallmentPaid = async (dealId: string, installmentId: number) => {
+  // --- Open Mark Installment Paid Confirmation Modal ---
+  const openMarkInstallmentPaidModal = (
+    dealId: string,
+    installment: InstallmentScheduleItem
+  ) => {
+    setPayingInstallment({ dealId, installment });
+    setPayAmountInput(String(installment.amount));
+    setPayNotesInput("");
+    setPayAmountError(null);
+  };
+
+  const handleConfirmMarkInstallmentPaid = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!payingInstallment || submittingPay) return;
+    const { dealId, installment } = payingInstallment;
+    const parsedAmount = Number(payAmountInput);
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+      setPayAmountError("Please enter a valid positive amount.");
+      return;
+    }
+
     const dealObj = deals.find((d) => d.id === dealId);
-    const instObj = dealObj?.installments?.find((it) => it.id === installmentId);
+    setSubmittingPay(true);
+    setPayAmountError(null);
     try {
-      const res = await salesService.markInstallmentPaid(dealId, installmentId, {
-        channel: mapPaymentChannelToApi(instObj?.channel ?? dealObj?.channel),
+      const res = await salesService.markInstallmentPaid(dealId, installment.id, {
+        amount: parsedAmount,
+        channel: mapPaymentChannelToApi(installment.channel ?? dealObj?.channel),
+        ...(payNotesInput.trim() ? { notes: payNotesInput.trim() } : {}),
       });
       const saleRaw = res.data?.sale;
       if (saleRaw) {
@@ -611,16 +673,23 @@ export default function SalesPage() {
             : prev
         );
       }
+      setPayingInstallment(null);
       emitToast("success", "Installment marked as paid.");
     } catch (err) {
-      emitToast(
-        "error",
-        err instanceof ApiRequestError ? err.message : "Failed to mark installment as paid."
-      );
+      if (err instanceof ApiRequestError && err.status === 422 && err.errors?.amount?.[0]) {
+        setPayAmountError(err.errors.amount[0]);
+      } else {
+        emitToast(
+          "error",
+          err instanceof ApiRequestError ? err.message : "Failed to mark installment as paid."
+        );
+      }
+    } finally {
+      setSubmittingPay(false);
     }
   };
 
-  // --- Quick record payment (marks next pending installment paid) ---
+  // --- Quick record payment (opens modal for next pending installment) ---
   const handleQuickRecordPayment = () => {
     if (!viewingInstallmentsDeal || !viewingInstallmentsDeal.installments) return;
     const nextPending = viewingInstallmentsDeal.installments.find((it) => it.status !== "Paid");
@@ -628,7 +697,7 @@ export default function SalesPage() {
       alert("All installments for this deal have already been marked as paid.");
       return;
     }
-    handleMarkInstallmentPaid(viewingInstallmentsDeal.id, nextPending.id);
+    openMarkInstallmentPaidModal(viewingInstallmentsDeal.id, nextPending);
   };
 
   // --- Save (Create or Update) ---
@@ -772,7 +841,7 @@ export default function SalesPage() {
       down_payment: formPaymentPlan === "Installments" ? formDownPayment : null,
       installments_count:
         formPaymentPlan === "Installments" ? formNumInstallments : null,
-      frequency: formPaymentPlan === "Installments" ? "monthly" : null,
+      frequency: formPaymentPlan === "Installments" ? formFrequency : null,
       first_due_date:
         formPaymentPlan === "Installments" ? formFirstDueDate : null,
     };
@@ -1436,9 +1505,17 @@ export default function SalesPage() {
                         <div className={styles.formField}>
                           <label className={styles.formLabel}>Frequency *</label>
                           <div className={styles.filterSelectWrapper}>
-                            <select className={styles.input} value={formFrequency} onChange={(e) => setFormFrequency(e.target.value as "Monthly" | "Quarterly")} style={{ width: "100%" }}>
-                              <option value="Monthly">Monthly</option>
-                              <option value="Quarterly">Quarterly</option>
+                            <select
+                              className={styles.input}
+                              value={formFrequency}
+                              onChange={(e) => setFormFrequency(e.target.value)}
+                              style={{ width: "100%" }}
+                            >
+                              {frequencyOptions.map((opt) => (
+                                <option key={opt.value} value={opt.value}>
+                                  {opt.label}
+                                </option>
+                              ))}
                             </select>
                             <FontAwesomeIcon icon={faChevronDown} className={styles.selectChevron} />
                           </div>
@@ -1710,7 +1787,9 @@ export default function SalesPage() {
                             {inst.canMarkPaid === true && (
                               <button
                                 className={styles.planMarkPaidBtn}
-                                onClick={() => void handleMarkInstallmentPaid(viewingInstallmentsDeal.id, inst.id)}
+                                onClick={() =>
+                                  openMarkInstallmentPaidModal(viewingInstallmentsDeal.id, inst)
+                                }
                               >
                                 Mark paid
                               </button>
@@ -1777,6 +1856,104 @@ export default function SalesPage() {
                 </button>
               )}
             </div>
+          </div>
+        </div>
+      )}
+      {/* ================= MARK INSTALLMENT PAID (CUSTOM AMOUNT) MODAL ================= */}
+      {payingInstallment && (
+        <div
+          className={styles.modalOverlay}
+          style={{ zIndex: 2100 }}
+          onClick={() => !submittingPay && setPayingInstallment(null)}
+        >
+          <div
+            className={styles.planModalContent}
+            style={{ maxWidth: 480, padding: "24px 28px" }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className={styles.planHeader} style={{ marginBottom: 16 }}>
+              <div>
+                <h2 className={styles.planTitle}>
+                  Mark Installment #{payingInstallment.installment.number} as Paid
+                </h2>
+                <p className={styles.planSubtitle} style={{ marginTop: 4 }}>
+                  Scheduled: EGP {payingInstallment.installment.amount.toLocaleString()}. Entering a
+                  different amount auto-splits the remaining balance across next installments.
+                </p>
+              </div>
+              <button
+                type="button"
+                className={styles.closeIconBtn}
+                disabled={submittingPay}
+                onClick={() => setPayingInstallment(null)}
+                aria-label="Close"
+              >
+                <FontAwesomeIcon icon={faXmark} />
+              </button>
+            </div>
+
+            <form onSubmit={(e) => void handleConfirmMarkInstallmentPaid(e)}>
+              <div className={styles.formField} style={{ marginBottom: 14 }}>
+                <label className={styles.formLabel}>
+                  Paid amount (EGP) <span className={styles.requiredStar}>*</span>
+                </label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0.01"
+                  required
+                  className={styles.input}
+                  style={payAmountError ? { borderColor: "#dc2626" } : undefined}
+                  value={payAmountInput}
+                  onChange={(e) => {
+                    setPayAmountInput(e.target.value);
+                    setPayAmountError(null);
+                  }}
+                />
+                {payAmountError && (
+                  <span
+                    style={{
+                      color: "#dc2626",
+                      fontSize: "12px",
+                      marginTop: "4px",
+                      display: "block",
+                    }}
+                  >
+                    {payAmountError}
+                  </span>
+                )}
+              </div>
+
+              <div className={styles.formField} style={{ marginBottom: 20 }}>
+                <label className={styles.formLabel}>Notes (optional)</label>
+                <input
+                  type="text"
+                  className={styles.input}
+                  placeholder="Receipt #, partial payment note..."
+                  value={payNotesInput}
+                  onChange={(e) => setPayNotesInput(e.target.value)}
+                />
+              </div>
+
+              <div className={styles.modalFooter} style={{ marginTop: 8, paddingTop: 16 }}>
+                <button
+                  type="button"
+                  className={styles.cancelBtn}
+                  disabled={submittingPay}
+                  onClick={() => setPayingInstallment(null)}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className={styles.saveBtn}
+                  disabled={submittingPay}
+                >
+                  <FontAwesomeIcon icon={faCheck} />
+                  <span>{submittingPay ? "Saving..." : "Confirm Payment"}</span>
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

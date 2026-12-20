@@ -75,6 +75,10 @@ export const adminUsersService = {
   },
 };
 
+export const adminFrequenciesService = {
+  ...createCrudService("/api/v1/admin/frequencies"),
+};
+
 export const adminTrashService = {
   async list(type: TrashResourceType): Promise<PaginatedResponse<Record<string, unknown>>> {
     const res = await apiClient.get<PaginatedResponse<Record<string, unknown>>>(

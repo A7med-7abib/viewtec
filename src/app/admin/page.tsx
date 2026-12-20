@@ -7,6 +7,7 @@ config.autoAddCss = false;
 
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
+  faCalendarDays,
   faCheck,
   faChevronDown,
   faCircleCheck,
@@ -33,6 +34,7 @@ import {
 
 import styles from "./admin.module.css";
 import {
+  adminFrequenciesService,
   adminTrashService,
   adminUsersService,
   ApiRequestError,
@@ -104,12 +106,13 @@ function formatTrashLabel(type: TrashResourceType): string {
 }
 
 export default function AdminPage() {
-  const { user, lookups, backendOffline } = useAuth();
+  const { user, lookups, backendOffline, refreshLookups } = useAuth();
   const { consumePendingForSave } = useVoice();
   const { exporting, startExport } = useAsyncExport();
 
-  const [activeTab, setActiveTab] = useState<"users" | "trash">("users");
+  const [activeTab, setActiveTab] = useState<"users" | "frequencies" | "trash">("users");
   const [users, setUsers] = useState<Array<Record<string, unknown>>>([]);
+  const [frequencies, setFrequencies] = useState<Array<Record<string, unknown>>>([]);
   const [apiRegions, setApiRegions] = useState<Array<Record<string, unknown>>>([]);
   const [trashType, setTrashType] = useState<TrashResourceType>("doctors");
   const [trashItems, setTrashItems] = useState<Array<Record<string, unknown>>>([]);
@@ -145,6 +148,15 @@ export default function AdminPage() {
   );
   const [permCanMarkPaid, setPermCanMarkPaid] = useState(false);
   const [savingPerms, setSavingPerms] = useState(false);
+
+  // Installment Frequencies Modal State
+  const [isFreqModalOpen, setIsFreqModalOpen] = useState(false);
+  const [editingFreqId, setEditingFreqId] = useState<string | null>(null);
+  const [freqNameEn, setFreqNameEn] = useState("");
+  const [freqNameAr, setFreqNameAr] = useState("");
+  const [freqMonths, setFreqMonths] = useState("1");
+  const [freqIsActive, setFreqIsActive] = useState(true);
+  const [savingFreq, setSavingFreq] = useState(false);
 
   const regionOptions = useMemo(() => {
     const raw = (
@@ -257,6 +269,20 @@ export default function AdminPage() {
           if (Array.isArray(resRegions)) {
             setApiRegions(resRegions as Array<Record<string, unknown>>);
           }
+        })
+        .catch((err) => {
+          if (active && err instanceof ApiRequestError && !err.isNetworkError) {
+            emitToast("error", err.message);
+          }
+        })
+        .finally(() => {
+          if (active) setLoading(false);
+        });
+    } else if (activeTab === "frequencies") {
+      adminFrequenciesService
+        .list()
+        .then((res) => {
+          if (active) setFrequencies(Array.isArray(res.data) ? res.data : []);
         })
         .catch((err) => {
           if (active && err instanceof ApiRequestError && !err.isNetworkError) {
@@ -520,6 +546,90 @@ export default function AdminPage() {
     }
   };
 
+  const loadFrequencies = async () => {
+    const res = await adminFrequenciesService.list();
+    setFrequencies(Array.isArray(res.data) ? res.data : []);
+  };
+
+  const handleOpenAddFrequency = () => {
+    setEditingFreqId(null);
+    setFreqNameEn("");
+    setFreqNameAr("");
+    setFreqMonths("1");
+    setFreqIsActive(true);
+    setIsFreqModalOpen(true);
+  };
+
+  const handleOpenEditFrequency = (f: Record<string, unknown>) => {
+    setEditingFreqId(String(f.id ?? ""));
+    setFreqNameEn(String(f.name_en ?? f.label ?? f.name ?? ""));
+    setFreqNameAr(String(f.name_ar ?? ""));
+    setFreqMonths(String(f.months_interval ?? 1));
+    setFreqIsActive(f.is_active !== false);
+    setIsFreqModalOpen(true);
+  };
+
+  const handleSaveFrequency = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!freqNameEn.trim() || savingFreq) return;
+    const months = Number(freqMonths);
+    if (!Number.isInteger(months) || months < 1) {
+      emitToast("warning", "Months interval must be a whole number >= 1.");
+      return;
+    }
+    setSavingFreq(true);
+    const payload: Record<string, unknown> = {
+      name_en: freqNameEn.trim(),
+      name_ar: freqNameAr.trim() || null,
+      months_interval: months,
+      is_active: freqIsActive,
+    };
+    try {
+      if (editingFreqId) {
+        await adminFrequenciesService.update(editingFreqId, payload);
+        emitToast("success", "Frequency updated.");
+      } else {
+        await adminFrequenciesService.create(payload);
+        emitToast("success", "Frequency created.");
+      }
+      setIsFreqModalOpen(false);
+      await loadFrequencies();
+      void refreshLookups();
+    } catch (err) {
+      emitToast("error", err instanceof ApiRequestError ? err.message : "Failed to save frequency.");
+    } finally {
+      setSavingFreq(false);
+    }
+  };
+
+  const handleToggleFrequencyActive = async (f: Record<string, unknown>) => {
+    const id = String(f.id ?? "");
+    if (!id) return;
+    const nextActive = f.is_active === false;
+    try {
+      await adminFrequenciesService.update(id, { is_active: nextActive });
+      emitToast("success", `Frequency ${nextActive ? "activated" : "deactivated"}.`);
+      await loadFrequencies();
+      void refreshLookups();
+    } catch (err) {
+      emitToast("error", err instanceof ApiRequestError ? err.message : "Failed to update frequency.");
+    }
+  };
+
+  const handleDeleteFrequency = async (f: Record<string, unknown>) => {
+    const id = String(f.id ?? "");
+    const label = String(f.name_en ?? f.label ?? f.value ?? id);
+    if (!id || !confirm(`Delete frequency "${label}"?`)) return;
+    try {
+      await adminFrequenciesService.remove(id);
+      emitToast("success", "Frequency removed.");
+      await loadFrequencies();
+      void refreshLookups();
+    } catch (err) {
+      emitToast("error", err instanceof ApiRequestError ? err.message : "Failed to remove frequency.");
+    }
+  };
+
   const handleExportUsers = () => {
     if (exporting) return;
     void startExport(
@@ -594,6 +704,18 @@ export default function AdminPage() {
             >
               {users.length}
             </span>
+          </button>
+
+          <button
+            type="button"
+            className={`${styles.tabBtn} ${activeTab === "frequencies" ? styles.tabActive : ""}`}
+            onClick={() => setActiveTab("frequencies")}
+          >
+            <FontAwesomeIcon icon={faCalendarDays} />
+            <span>Frequencies</span>
+            {activeTab === "frequencies" && (
+              <span className={styles.tabCountBadge}>{frequencies.length}</span>
+            )}
           </button>
 
           <button
@@ -843,6 +965,124 @@ export default function AdminPage() {
               <span>
                 {userStats.active} active &middot; {userStats.disabled} disabled
               </span>
+            </div>
+          </div>
+        </>
+      ) : activeTab === "frequencies" ? (
+        <>
+          <div className={styles.filterBar} style={{ justifyContent: "space-between" }}>
+            <span className={styles.filterLabel}>
+              Installment frequencies available on Sales Payment Plans
+            </span>
+            <button
+              type="button"
+              className={styles.addBtn}
+              onClick={handleOpenAddFrequency}
+            >
+              <FontAwesomeIcon icon={faPlus} />
+              <span>Add Frequency</span>
+            </button>
+          </div>
+
+          <div className={styles.tableCard}>
+            <div className={styles.tableWrapper}>
+              <table className={styles.table}>
+                <thead className={styles.thead}>
+                  <tr>
+                    <th className={styles.th}>English Name</th>
+                    <th className={styles.th}>Arabic Name</th>
+                    <th className={styles.th}>Interval (Months)</th>
+                    <th className={styles.th}>Status</th>
+                    <th className={`${styles.th} ${styles.thActions}`}>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {loading ? (
+                    <tr>
+                      <td colSpan={5} className={styles.emptyCell}>
+                        Loading frequencies...
+                      </td>
+                    </tr>
+                  ) : frequencies.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className={styles.emptyCell}>
+                        <div className={styles.emptyInner}>
+                          <FontAwesomeIcon icon={faCalendarDays} className={styles.emptyIcon} />
+                          <span>No installment frequencies configured.</span>
+                        </div>
+                      </td>
+                    </tr>
+                  ) : (
+                    frequencies.map((f) => {
+                      const id = String(f.id ?? "");
+                      const active = f.is_active !== false;
+                      return (
+                        <tr key={id} className={styles.tr}>
+                          <td className={styles.td}>
+                            <span style={{ fontWeight: 600 }}>
+                              {String(f.name_en ?? f.label ?? f.value ?? "—")}
+                            </span>
+                          </td>
+                          <td className={styles.td}>{String(f.name_ar ?? "—")}</td>
+                          <td className={styles.td}>
+                            {Number(f.months_interval ?? 1)} month(s)
+                          </td>
+                          <td className={styles.td}>
+                            <span
+                              className={`${styles.statusBadge} ${
+                                active ? styles.statusActive : styles.statusDisabled
+                              }`}
+                            >
+                              <span className={styles.statusDot} />
+                              {active ? "Active" : "Inactive"}
+                            </span>
+                          </td>
+                          <td className={styles.td}>
+                            <div className={styles.actionsCell}>
+                              <button
+                                type="button"
+                                className={`${styles.actionBtn} ${styles.actionBtnEdit}`}
+                                title="Edit Frequency"
+                                aria-label="Edit Frequency"
+                                onClick={() => handleOpenEditFrequency(f)}
+                              >
+                                <FontAwesomeIcon icon={faPenToSquare} />
+                              </button>
+                              <button
+                                type="button"
+                                className={`${styles.actionBtn} ${
+                                  active ? styles.actionBtnDisable : styles.actionBtnActivate
+                                }`}
+                                title={active ? "Deactivate" : "Activate"}
+                                aria-label={active ? "Deactivate" : "Activate"}
+                                onClick={() => void handleToggleFrequencyActive(f)}
+                              >
+                                <FontAwesomeIcon icon={active ? faUserSlash : faUserCheck} />
+                              </button>
+                              <button
+                                type="button"
+                                className={`${styles.actionBtn} ${styles.actionBtnDelete}`}
+                                title="Delete Frequency"
+                                aria-label="Delete Frequency"
+                                onClick={() => void handleDeleteFrequency(f)}
+                              >
+                                <FontAwesomeIcon icon={faTrash} />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+            <div className={styles.tableFooter}>
+              <span>
+                Showing {frequencies.length} installment{" "}
+                {frequencies.length === 1 ? "frequency" : "frequencies"}
+              </span>
+              <span>Synced with Sales payment plans</span>
             </div>
           </div>
         </>
@@ -1277,6 +1517,120 @@ export default function AdminPage() {
                 <span>{savingPerms ? "Saving..." : "Save permissions"}</span>
               </button>
             </div>
+          </div>
+        </div>
+      )}
+      {/* ================= ADD / EDIT FREQUENCY MODAL ================= */}
+      {isFreqModalOpen && (
+        <div
+          className={styles.modalOverlay}
+          onClick={() => !savingFreq && setIsFreqModalOpen(false)}
+        >
+          <div
+            className={styles.modalContent}
+            style={{ maxWidth: 480 }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className={styles.modalHeader}>
+              <div>
+                <h2 className={styles.modalTitle}>
+                  {editingFreqId ? "Edit Installment Frequency" : "Add Installment Frequency"}
+                </h2>
+                <p className={styles.modalSubtitle}>
+                  Configure frequency labels and month spacing for Sales payment plans.
+                </p>
+              </div>
+              <button
+                type="button"
+                className={styles.closeBtn}
+                disabled={savingFreq}
+                onClick={() => setIsFreqModalOpen(false)}
+                aria-label="Close modal"
+              >
+                <FontAwesomeIcon icon={faXmark} />
+              </button>
+            </div>
+
+            <form className={styles.modalForm} onSubmit={(e) => void handleSaveFrequency(e)}>
+              <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+                <div className={styles.formField}>
+                  <label className={styles.formLabel}>
+                    English Name <span className={styles.requiredStar}>*</span>
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    className={styles.input}
+                    placeholder="e.g. Semi-Annual"
+                    value={freqNameEn}
+                    onChange={(e) => setFreqNameEn(e.target.value)}
+                  />
+                </div>
+
+                <div className={styles.formField}>
+                  <label className={styles.formLabel}>Arabic Name</label>
+                  <input
+                    type="text"
+                    className={styles.input}
+                    placeholder="e.g. نصف سنوي"
+                    value={freqNameAr}
+                    onChange={(e) => setFreqNameAr(e.target.value)}
+                  />
+                </div>
+
+                <div className={styles.formField}>
+                  <label className={styles.formLabel}>
+                    Months Interval <span className={styles.requiredStar}>*</span>
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    step={1}
+                    required
+                    className={styles.input}
+                    value={freqMonths}
+                    onChange={(e) => setFreqMonths(e.target.value)}
+                  />
+                </div>
+
+                <label
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 8,
+                    fontSize: 13,
+                    fontWeight: 600,
+                    cursor: "pointer",
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={freqIsActive}
+                    onChange={(e) => setFreqIsActive(e.target.checked)}
+                  />
+                  <span>Active (available in Sales dropdown)</span>
+                </label>
+              </div>
+
+              <div className={styles.modalFooter}>
+                <button
+                  type="button"
+                  className={styles.cancelBtn}
+                  disabled={savingFreq}
+                  onClick={() => setIsFreqModalOpen(false)}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className={styles.saveBtn}
+                  disabled={savingFreq}
+                >
+                  <FontAwesomeIcon icon={faCheck} />
+                  <span>{savingFreq ? "Saving..." : "Save Frequency"}</span>
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
