@@ -662,3 +662,30 @@ In **Add / Edit Conference** (`POST /api/v1/conferences` and `PUT /api/v1/confer
    - Surface backend `422` `errors.phone` (and `errors["staff.{i}.phone"]`) inline on User, Doctor, and Center Staff forms.
 2. **Fix React Duplicate Key Warning on `DashboardPage`:**
    - In `DashboardPage` (`visits_by_engineer.map(...)` and `transportation_expenses.by_engineer.map(...)`), use **`key={eng.engineer_id}`** instead of `key={eng.name}` so React never crashes if two users share the same display name.
+
+---
+
+## 26. Mandatory Existing-Center Workplaces on Doctors, `"Busy"` Demo Status Label, Forward "Record Demo" From Centers, Per-Doctor Conference Notes, & Sales Funnel Delete Button
+
+### What Changed on the Backend
+1. **Doctors — Mandatory Existing Center Workplaces (`SaveDoctorRequest`):**
+   - `workplaces` is now **required (`required`, `array`, `min:1`)** on `POST /api/v1/doctors` and `PUT /api/v1/doctors/{id}`, and every `workplaces.*.center_id` must reference an active row in `centers`.
+2. **Demos — Rename `"Postponed"` Label to `"Busy"`:**
+   - `enums.demo_statuses` and `DemoResource.status_label` now return **`"Busy"`** (English) / **`"مشغول"`** (Arabic) for queued demos (`status: "postponed"`). Manual submission of `"postponed"` or `"busy"` is rejected (`422`).
+3. **Conferences / Events — Per-Doctor `notes` Without General Day `notes` (`SaveConferenceRequest`):**
+   - `days.*.notes` is optional (`nullable`), and every doctor row under `days[].doctors[]` accepts and returns its own **`notes`** field (`conference_day_doctors.notes`).
+4. **Sales Funnel — Admin-Only Delete in Purchase & Fails (`OpportunityResource` & `DELETE /api/v1/opportunities/{id}`):**
+   - `OpportunityResource` exposes `can.delete: true` **strictly for Admin (`role === "admin"`) in the `Purchase` (`stage === "purchased"`) and `Fails` (`stage === "lost"`) sections** (`false` for open stages and for non-admin Engineers), backed by `DELETE /api/v1/opportunities/{opportunity}`.
+
+### Frontend Action Items
+1. **Add / Edit Doctor Modal (`/doctors`):**
+   - Replace the *"Select or type center name"* input under **WORKPLACES & VISITING DAYS** with a **required `<select>`** populated strictly from `lookups.centers` (using `center.display_name` = `"Name — Governorate"`), requiring at least 1 workplace before saving.
+2. **Demos Page & Badges (`/demos`):**
+   - Render **`"Busy"`** (`"مشغول"` in Arabic) instead of `"Postponed"` for `demo.status === "postponed"` (or use `demo.status_label` directly).
+3. **Centers Page — Forward `"Record demo"` to `/demos` (`/centers` → `/demos`):**
+   - Clicking **Record demo** inside a Center's View Details drawer on `/centers` must **navigate/forward to `/demos?action=create&center_id=${center.id}`** and automatically open the **Record Demo** modal on `/demos` pre-filled with that Center's `center_id` / data.
+4. **Add / Edit Conference Modal (`/events`):**
+   - **Remove** the general day-level `Notes *` textarea from each Day card (`DAY 1`, `DAY 2`, ...).
+   - **Add** a **`Notes`** input/textarea inside **each doctor row** under `Doctors *` (`days[i].doctors[j].notes`), and display `doc.notes` in the Conference Detail Drawer.
+5. **Sales Funnel Opportunity Cards (`/funnel` — Purchase & Fails Sections):**
+   - Add a **Delete** button on Opportunity cards **in the `Purchase` and `Fails` tabs** (visible when `opportunity.can.delete === true`, i.e. Admin only), wired to `DELETE /api/v1/opportunities/${opportunity.id}` with confirmation and query invalidation (`['opportunities']`, `['funnel', 'products']`, `['funnel', 'leads']`).

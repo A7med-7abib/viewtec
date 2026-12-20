@@ -55,6 +55,7 @@ export interface DailyPlanDoctorForm {
   doctorName: string;
   doctorPhone: string;
   isInterested: boolean;
+  notes: string;
 }
 
 export interface DailyPlanFormState {
@@ -207,7 +208,7 @@ export default function EventsPage() {
 
   // Dynamic Daily Plans State
   const [dailyPlans, setDailyPlans] = useState<DailyPlanFormState[]>([
-    { doctors: [{ doctorName: "", doctorPhone: "", isInterested: false }], notes: "" },
+    { doctors: [{ doctorName: "", doctorPhone: "", isInterested: false, notes: "" }], notes: "" },
   ]);
 
   // Calculate day difference between start and end date (inclusive)
@@ -252,7 +253,7 @@ export default function EventsPage() {
       for (let i = 0; i < newDayCount; i++) {
         updated.push(
           prev[i] || {
-            doctors: [{ doctorName: "", doctorPhone: "", isInterested: false }],
+            doctors: [{ doctorName: "", doctorPhone: "", isInterested: false, notes: "" }],
             notes: "",
           }
         );
@@ -270,30 +271,16 @@ export default function EventsPage() {
     return diffDays > 0 ? diffDays : 1;
   };
 
-  const updateDailyPlanNotes = (index: number, val: string) => {
-    setDailyPlans((prev) => {
-      const copy = [...prev];
-      copy[index] = {
-        ...(copy[index] || {
-          doctors: [{ doctorName: "", doctorPhone: "", isInterested: false }],
-          notes: "",
-        }),
-        notes: val,
-      };
-      return copy;
-    });
-  };
-
   const addDoctorToDay = (dayIndex: number) => {
     setDailyPlans((prev) => {
       const copy = [...prev];
       const cur = copy[dayIndex] || {
-        doctors: [{ doctorName: "", doctorPhone: "", isInterested: false }],
+        doctors: [{ doctorName: "", doctorPhone: "", isInterested: false, notes: "" }],
         notes: "",
       };
       copy[dayIndex] = {
         ...cur,
-        doctors: [...cur.doctors, { doctorName: "", doctorPhone: "", isInterested: false }],
+        doctors: [...cur.doctors, { doctorName: "", doctorPhone: "", isInterested: false, notes: "" }],
       };
       return copy;
     });
@@ -377,8 +364,33 @@ export default function EventsPage() {
         doctorName: "",
         doctorPhone: "",
         isInterested: false,
+        notes: "",
       };
       nextDoctors[doctorIndex] = { ...prevRow, isInterested: checked };
+      copy[dayIndex] = { ...cur, doctors: nextDoctors };
+      return copy;
+    });
+  };
+
+  const updateDoctorNotesInDay = (
+    dayIndex: number,
+    doctorIndex: number,
+    val: string
+  ) => {
+    setDailyPlans((prev) => {
+      const copy = [...prev];
+      const cur = copy[dayIndex] || {
+        doctors: [{ doctorName: "", doctorPhone: "", isInterested: false, notes: "" }],
+        notes: "",
+      };
+      const nextDoctors = [...cur.doctors];
+      const prevRow = nextDoctors[doctorIndex] || {
+        doctorName: "",
+        doctorPhone: "",
+        isInterested: false,
+        notes: "",
+      };
+      nextDoctors[doctorIndex] = { ...prevRow, notes: val };
       copy[dayIndex] = { ...cur, doctors: nextDoctors };
       return copy;
     });
@@ -414,7 +426,7 @@ export default function EventsPage() {
     setFormLng(null);
     setMapError(null);
     setFormGeneralNotes("");
-    setDailyPlans([{ doctors: [{ doctorName: "", doctorPhone: "", isInterested: false }], notes: "" }]);
+    setDailyPlans([{ doctors: [{ doctorName: "", doctorPhone: "", isInterested: false, notes: "" }], notes: "" }]);
     setIsAddModalOpen(true);
   };
 
@@ -433,21 +445,23 @@ export default function EventsPage() {
                 doctorName: d.doctorName,
                 doctorPhone: d.doctorPhone ?? "",
                 isInterested: Boolean(d.isInterested),
+                notes: d.notes ?? "",
               }))
           : dp?.doctorNames && dp.doctorNames.length > 0
             ? dp.doctorNames.filter(Boolean).map((name) => ({
                 doctorName: name,
                 doctorPhone: "",
                 isInterested: false,
+                notes: "",
               }))
             : dp?.doctorName
-              ? [{ doctorName: dp.doctorName, doctorPhone: "", isInterested: false }]
+              ? [{ doctorName: dp.doctorName, doctorPhone: "", isInterested: false, notes: "" }]
               : [];
       prefilled.push({
         doctors:
           docs.length > 0
             ? docs
-            : [{ doctorName: "", doctorPhone: "", isInterested: false }],
+            : [{ doctorName: "", doctorPhone: "", isInterested: false, notes: "" }],
         notes: dp?.notes || "",
       });
     }
@@ -521,9 +535,10 @@ export default function EventsPage() {
             doctorName: doc.doctorName,
             doctorPhone: doc.doctorPhone || null,
             isInterested: doc.isInterested,
+            notes: doc.notes.trim() || undefined,
           };
         }),
-        notes: dailyPlans[idx]?.notes || "",
+        notes: "",
       };
     });
 
@@ -551,17 +566,19 @@ export default function EventsPage() {
               doctor_id: matchedDoctorId,
               doctor_phone: doc.doctorPhone || null,
               is_interested: doc.isInterested,
+              notes: doc.notes.trim() || null,
             }
           : {
               doctor_name: doc.doctorName,
               doctor_phone: doc.doctorPhone || null,
               is_interested: doc.isInterested,
+              notes: doc.notes.trim() || null,
             };
       });
       return {
         day_date: d.isoDate,
         doctors: mappedDoctors,
-        notes: dailyPlans[idx]?.notes || null,
+        notes: null,
       };
     });
 
@@ -1091,7 +1108,7 @@ export default function EventsPage() {
             <div className={styles.dailyPlanContainer}>
               {(viewingConference.dailyPlans ?? []).length > 0 ? (
                 (viewingConference.dailyPlans ?? []).map((dp) => {
-                  const dayDoctors =
+                  const dayDoctors: ConferenceDayDoctorEntry[] =
                     dp.doctors && dp.doctors.length > 0
                       ? dp.doctors.filter((d) => Boolean(d.doctorName))
                       : dp.doctorNames && dp.doctorNames.length > 0
@@ -1136,13 +1153,20 @@ export default function EventsPage() {
                                 border: "1px solid #e2e8f0",
                               }}
                             >
-                              <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                                <span style={{ fontSize: 12.5, fontWeight: 600, color: "#0f172a" }}>
-                                  {doc.doctorName}
-                                </span>
-                                {doc.doctorPhone && (
-                                  <span style={{ fontSize: 12, color: "#64748b" }}>
-                                    {doc.doctorPhone}
+                              <div style={{ display: "flex", flexDirection: "column", gap: 4, flex: 1, minWidth: 0 }}>
+                                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                                  <span style={{ fontSize: 12.5, fontWeight: 600, color: "#0f172a" }}>
+                                    {doc.doctorName}
+                                  </span>
+                                  {doc.doctorPhone && (
+                                    <span style={{ fontSize: 12, color: "#64748b" }}>
+                                      {doc.doctorPhone}
+                                    </span>
+                                  )}
+                                </div>
+                                {doc.notes && (
+                                  <span style={{ fontSize: 12, color: "#475569", lineHeight: 1.4 }}>
+                                    {doc.notes}
                                   </span>
                                 )}
                               </div>
@@ -1378,69 +1402,90 @@ export default function EventsPage() {
                               <div
                                 key={`${item.dayNumber}-doc-input-${docIdx}`}
                                 style={{
-                                  display: "grid",
-                                  gridTemplateColumns: "minmax(0, 1.3fr) minmax(0, 1fr) auto auto",
-                                  alignItems: "center",
+                                  display: "flex",
+                                  flexDirection: "column",
                                   gap: 8,
+                                  padding: "10px",
+                                  borderRadius: 10,
+                                  backgroundColor: "#ffffff",
+                                  border: "1px solid #e2e8f0",
                                 }}
                               >
-                                <input
-                                  type="text"
-                                  list="events-doctors-list"
-                                  required={docIdx === 0}
-                                  className={styles.input}
-                                  placeholder="Select or type doctor name"
-                                  value={docRow.doctorName}
-                                  onChange={(e) =>
-                                    updateDoctorNameInDay(index, docIdx, e.target.value)
-                                  }
-                                />
-                                <input
-                                  type="tel"
-                                  className={styles.input}
-                                  placeholder="Doctor phone"
-                                  value={docRow.doctorPhone}
-                                  onChange={(e) =>
-                                    updateDoctorPhoneInDay(index, docIdx, e.target.value)
-                                  }
-                                />
-                                <label
+                                <div
                                   style={{
-                                    display: "inline-flex",
+                                    display: "grid",
+                                    gridTemplateColumns: "minmax(0, 1.3fr) minmax(0, 1fr) auto auto",
                                     alignItems: "center",
-                                    gap: 6,
-                                    fontSize: 12.5,
-                                    fontWeight: 600,
-                                    color: "#334155",
-                                    whiteSpace: "nowrap",
-                                    cursor: "pointer",
-                                    margin: 0,
+                                    gap: 8,
                                   }}
                                 >
                                   <input
-                                    type="checkbox"
-                                    checked={docRow.isInterested}
+                                    type="text"
+                                    list="events-doctors-list"
+                                    required={docIdx === 0}
+                                    className={styles.input}
+                                    placeholder="Select or type doctor name"
+                                    value={docRow.doctorName}
                                     onChange={(e) =>
-                                      updateDoctorInterestedInDay(
-                                        index,
-                                        docIdx,
-                                        e.target.checked
-                                      )
+                                      updateDoctorNameInDay(index, docIdx, e.target.value)
                                     }
                                   />
-                                  <span>Interested</span>
-                                </label>
-                                {dayDoctors.length > 1 && (
-                                  <button
-                                    type="button"
-                                    className={styles.closeIconBtn}
-                                    title="Remove doctor"
-                                    aria-label="Remove doctor"
-                                    onClick={() => removeDoctorFromDay(index, docIdx)}
+                                  <input
+                                    type="tel"
+                                    className={styles.input}
+                                    placeholder="Doctor phone"
+                                    value={docRow.doctorPhone}
+                                    onChange={(e) =>
+                                      updateDoctorPhoneInDay(index, docIdx, e.target.value)
+                                    }
+                                  />
+                                  <label
+                                    style={{
+                                      display: "inline-flex",
+                                      alignItems: "center",
+                                      gap: 6,
+                                      fontSize: 12.5,
+                                      fontWeight: 600,
+                                      color: "#334155",
+                                      whiteSpace: "nowrap",
+                                      cursor: "pointer",
+                                      margin: 0,
+                                    }}
                                   >
-                                    <FontAwesomeIcon icon={faXmark} />
-                                  </button>
-                                )}
+                                    <input
+                                      type="checkbox"
+                                      checked={docRow.isInterested}
+                                      onChange={(e) =>
+                                        updateDoctorInterestedInDay(
+                                          index,
+                                          docIdx,
+                                          e.target.checked
+                                        )
+                                      }
+                                    />
+                                    <span>Interested</span>
+                                  </label>
+                                  {dayDoctors.length > 1 && (
+                                    <button
+                                      type="button"
+                                      className={styles.closeIconBtn}
+                                      title="Remove doctor"
+                                      aria-label="Remove doctor"
+                                      onClick={() => removeDoctorFromDay(index, docIdx)}
+                                    >
+                                      <FontAwesomeIcon icon={faXmark} />
+                                    </button>
+                                  )}
+                                </div>
+                                <input
+                                  type="text"
+                                  className={styles.input}
+                                  placeholder="Doctor notes (discussion, follow-up, interests...)"
+                                  value={docRow.notes || ""}
+                                  onChange={(e) =>
+                                    updateDoctorNotesInDay(index, docIdx, e.target.value)
+                                  }
+                                />
                               </div>
                             ))}
                             <div>
@@ -1463,35 +1508,6 @@ export default function EventsPage() {
                                 <span>Add another doctor</span>
                               </button>
                             </div>
-                          </div>
-                        </div>
-
-                        <div className={styles.formField}>
-                          <label className={styles.formLabel}>
-                            Notes <span className={styles.requiredStar}>*</span>
-                          </label>
-                          <div className={styles.textareaWrapper}>
-                            <textarea
-                              required
-                              className={styles.textareaWithMic}
-                              placeholder="Sessions, demos or follow-ups planned for this day..."
-                              value={dailyPlans[index]?.notes || ""}
-                              onChange={(e) =>
-                                updateDailyPlanNotes(index, e.target.value)
-                              }
-                            />
-                            <VoiceRecorderButton
-                              context="conferences.notes"
-                              fieldKey={`conferences.day_notes.${index}`}
-                              className={styles.micIcon}
-                              onTranscript={(t) => {
-                                const cur = dailyPlans[index]?.notes || "";
-                                updateDailyPlanNotes(
-                                  index,
-                                  cur ? `${cur} ${t}` : t
-                                );
-                              }}
-                            />
                           </div>
                         </div>
                       </div>

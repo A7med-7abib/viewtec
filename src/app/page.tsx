@@ -386,8 +386,9 @@ export default function DashboardPage() {
           setEngineerVisits(
             d.visits_by_engineer.map((item, idx) => {
               const obj = item as Record<string, unknown>;
+              const rawId = obj.engineer_id ?? obj.id;
               return {
-                engineerId: obj.engineer_id != null ? String(obj.engineer_id) : `eng-${idx}`,
+                engineerId: rawId != null ? String(rawId) : `eng-${idx}`,
                 name: String(obj.engineer_name ?? obj.name ?? ""),
                 visits: Number(obj.visits_count ?? obj.visits ?? 0),
                 dealsK: Math.round(Number(obj.revenue ?? 0) / 1000),
@@ -397,13 +398,16 @@ export default function DashboardPage() {
           );
         } else if (engCompRows.length > 0) {
           setEngineerVisits(
-            (engCompRows as Array<Record<string, unknown>>).map((obj, idx) => ({
-              engineerId: obj.engineer_id != null ? String(obj.engineer_id) : `eng-${idx}`,
-              name: String(obj.engineer_name ?? obj.name ?? ""),
-              visits: Number(obj.visits_count ?? obj.value ?? obj.count ?? 0),
-              dealsK: Math.round(Number(obj.revenue ?? 0) / 1000),
-              color: colors[idx % colors.length],
-            }))
+            (engCompRows as Array<Record<string, unknown>>).map((obj, idx) => {
+              const rawId = obj.engineer_id ?? obj.id;
+              return {
+                engineerId: rawId != null ? String(rawId) : `eng-${idx}`,
+                name: String(obj.engineer_name ?? obj.name ?? ""),
+                visits: Number(obj.visits_count ?? obj.value ?? obj.count ?? 0),
+                dealsK: Math.round(Number(obj.revenue ?? 0) / 1000),
+                color: colors[idx % colors.length],
+              };
+            })
           );
         } else {
           const engMap = new Map<string, { visits: number; revenue: number }>();

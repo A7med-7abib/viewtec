@@ -114,6 +114,7 @@ export interface OpportunityItem {
   backendStage: BackendOpportunityStage;
   stageLabel?: string;
   allowedTransitions: BackendOpportunityStage[];
+  canDelete?: boolean;
   hasPendingDemoOutcome?: boolean;
   pendingDemoId?: number;
   note: string;
@@ -1184,7 +1185,7 @@ export default function SalesFunnelPage({
       emitToast(
         "success",
         schedulingDemoProdAvail.hasActiveDemo
-          ? "Demo queued as Postponed."
+          ? "Demo queued as Busy."
           : "Demo scheduled."
       );
     } catch (err) {
@@ -2004,16 +2005,18 @@ export default function SalesFunnelPage({
                           <FontAwesomeIcon icon={faPen} />
                         </button>
 
-                        {/* Delete Button */}
-                        <button
-                          type="button"
-                          className={`${styles.interestIconBtn} ${styles.interestRemoveBtn}`}
-                          title="Delete Opportunity"
-                          aria-label="Delete Opportunity"
-                          onClick={() => handleRemoveOpportunity(opp)}
-                        >
-                          <FontAwesomeIcon icon={faTrashCan} />
-                        </button>
+                        {/* Delete Button (strictly when backend can.delete === true) */}
+                        {opp.canDelete === true && (
+                          <button
+                            type="button"
+                            className={`${styles.interestIconBtn} ${styles.interestRemoveBtn}`}
+                            title="Delete Opportunity"
+                            aria-label="Delete Opportunity"
+                            onClick={() => handleRemoveOpportunity(opp)}
+                          >
+                            <FontAwesomeIcon icon={faTrashCan} />
+                          </button>
+                        )}
 
                         <button
                           type="button"
@@ -2727,6 +2730,18 @@ export default function SalesFunnelPage({
                       </>
                     )}
 
+                    {(opp.canDelete ?? user?.role === "admin") && (
+                      <button
+                        type="button"
+                        className={`${styles.interestIconBtn} ${styles.interestRemoveBtn}`}
+                        title="Delete Opportunity"
+                        aria-label="Delete Opportunity"
+                        onClick={() => handleRemoveOpportunity(opp)}
+                      >
+                        <FontAwesomeIcon icon={faTrashCan} />
+                      </button>
+                    )}
+
                     <button
                       type="button"
                       className={styles.viewInvoiceBtn}
@@ -2936,6 +2951,18 @@ export default function SalesFunnelPage({
                         >
                           <FontAwesomeIcon icon={faPen} />
                         </button>
+
+                        {(opp.canDelete ?? user?.role === "admin") && (
+                          <button
+                            type="button"
+                            className={`${styles.interestIconBtn} ${styles.interestRemoveBtn}`}
+                            title="Delete Opportunity"
+                            aria-label="Delete Opportunity"
+                            onClick={() => handleRemoveOpportunity(opp)}
+                          >
+                            <FontAwesomeIcon icon={faTrashCan} />
+                          </button>
+                        )}
 
                         <button
                           type="button"
@@ -3990,7 +4017,7 @@ export default function SalesFunnelPage({
                       Active demo for <strong>{schedulingDemoOpp.product}</strong>{" "}
                       ends on <strong>{schedulingDemoProdAvail.nextAvailableDate}</strong>.
                       Scheduling on or after this date will automatically be set
-                      to <strong>Postponed</strong>.
+                      to <strong>Busy</strong>.
                     </>
                   ) : (
                     <>

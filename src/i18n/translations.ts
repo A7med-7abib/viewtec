@@ -103,6 +103,7 @@ export const AR_DICTIONARY: Record<string, string> = {
   "Completed": "مكتمل",
   "Scheduled": "مجدول",
   "Postponed": "مؤجل",
+  "Busy": "مشغول",
   "Cancelled": "ملغي",
   "Available": "متاح",
   "Demo unit": "وحدة عرض",

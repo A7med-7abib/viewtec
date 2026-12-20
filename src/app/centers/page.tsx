@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useMemo, useEffect } from "react";
+import { useRouter } from "next/navigation";
 import { config } from "@fortawesome/fontawesome-svg-core";
 import "@fortawesome/fontawesome-svg-core/styles.css";
 config.autoAddCss = false;
@@ -87,6 +88,7 @@ function getTodayIso(): string {
 }
 
 export default function CentersPage() {
+  const router = useRouter();
   const { lookups, user, refreshLookups } = useAuth();
   const canEditCenters = canEditModule(user, "centers");
   const canEditDemos = canEditModule(user, "demos");
@@ -428,29 +430,7 @@ export default function CentersPage() {
   };
 
   const handleOpenRecordDemo = (center: Center) => {
-    const todayIso = getTodayIso();
-    setRecordDemoCenter(center);
-    setDemoProductId("");
-    setDemoDoctorId("");
-    setDemoDate(todayIso);
-    setDemoEndDate(todayIso);
-    setDemoTime("10:00");
-    setDemoPriority("medium");
-    setDemoLocation(center.address || "");
-    setDemoNotes("");
-    setDemoProductError(null);
-    setDemoStartDateError(null);
-    setDemoEndDateError(null);
-    centersService
-      .summary(center.id)
-      .then((res) => {
-        const activeMap = (res.data as Record<string, unknown> | undefined)
-          ?.active_demo_products as Record<string, unknown> | undefined;
-        if (activeMap && typeof activeMap === "object") {
-          setCenterActiveDemoProducts(activeMap);
-        }
-      })
-      .catch(() => {});
+    router.push(`/demo?action=create&center_id=${encodeURIComponent(center.id)}`);
   };
 
   const handleSubmitCenterDemo = async (e: React.FormEvent) => {
@@ -477,7 +457,7 @@ export default function CentersPage() {
       emitToast(
         "success",
         selectedCenterDemoAvail.hasActiveDemo
-          ? "Demo queued as Postponed."
+          ? "Demo queued as Busy."
           : "Demo scheduled."
       );
       setRecordDemoCenter(null);
@@ -1999,7 +1979,7 @@ export default function CentersPage() {
                     selectedCenterDemoAvail.nextAvailableDate && (
                       <span style={{ fontSize: 11.5, color: "#b45309", marginTop: 4 }}>
                         Active demo ends on {selectedCenterDemoAvail.nextAvailableDate}. Scheduling
-                        on or after this date will automatically be set to Postponed.
+                        on or after this date will automatically be set to Busy.
                       </span>
                     )}
                   {demoStartDateError && (
@@ -2050,7 +2030,7 @@ export default function CentersPage() {
                     style={{ backgroundColor: "#f8fafc", color: "#475569" }}
                     value={
                       selectedCenterDemoAvail.hasActiveDemo
-                        ? "Postponed (auto)"
+                        ? "Busy (auto)"
                         : "Scheduled (auto)"
                     }
                   />

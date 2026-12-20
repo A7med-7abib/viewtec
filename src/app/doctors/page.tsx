@@ -272,7 +272,18 @@ export default function DoctorsPage() {
     setPhoneError(null);
     setFormWorkplaces(
       doc.workplaces.length > 0
-        ? doc.workplaces.map((w) => ({ name: w.name, days: [...w.days] }))
+        ? doc.workplaces.map((w) => {
+            const matched = centerRecords.find((c) => {
+              const cname = String(c.name ?? "").toLowerCase();
+              const disp = getCenterDisplayLabel(c).toLowerCase();
+              const wname = w.name.trim().toLowerCase();
+              return disp === wname || cname === wname;
+            });
+            return {
+              name: matched ? getCenterDisplayLabel(matched) : w.name,
+              days: [...w.days],
+            };
+          })
         : [{ name: "", days: [] }]
     );
     setFormNotes(doc.notes || "");
@@ -325,6 +336,11 @@ export default function DoctorsPage() {
         return matchedId > 0 ? { center_id: matchedId, days: wp.days } : null;
       })
       .filter((x): x is { center_id: number; days: string[] } => x !== null);
+
+    if (apiWorkplaces.length === 0) {
+      emitToast("warning", "Please select at least one existing center workplace.");
+      return;
+    }
 
     const existingNotes = formNotes.trim();
     let savedId = editingDoctorId || "";
@@ -795,7 +811,7 @@ export default function DoctorsPage() {
               <div className={styles.workplacesSection} style={{ marginTop: "20px" }}>
                 <div className={styles.sectionHeaderRow}>
                   <span className={styles.sectionHeading}>
-                    WORKPLACES & VISITING DAYS
+                    WORKPLACES & VISITING DAYS <span className={styles.requiredStar}>*</span>
                   </span>
                   <button
                     type="button"
@@ -807,25 +823,31 @@ export default function DoctorsPage() {
                 </div>
 
                 <div className={styles.workplaceFormList}>
-                  <datalist id="doctors-centers-datalist">
-                    {centerRecords.map((c) => (
-                      <option key={String(c.id)} value={getCenterDisplayLabel(c)} />
-                    ))}
-                  </datalist>
                   {formWorkplaces.map((wp, idx) => (
                     <div key={idx} className={styles.workplaceFormItem}>
                       <div className={styles.workplaceInputRow}>
-                        <input
-                          type="text"
-                          list="doctors-centers-datalist"
-                          placeholder="Select or type center name"
+                        <select
+                          required={idx === 0}
                           className={styles.input}
                           style={{ flex: 1 }}
                           value={wp.name}
                           onChange={(e) =>
                             handleWorkplaceNameChange(idx, e.target.value)
                           }
-                        />
+                        >
+                          <option value="">Select center...</option>
+                          {(Array.isArray(lookups?.centers) && lookups.centers.length > 0
+                            ? (lookups.centers as Array<Record<string, unknown>>)
+                            : centerRecords
+                          ).map((c) => {
+                            const label = getCenterDisplayLabel(c);
+                            return (
+                              <option key={String(c.id)} value={label}>
+                                {label}
+                              </option>
+                            );
+                          })}
+                        </select>
                         {formWorkplaces.length > 1 && (
                           <button
                             type="button"

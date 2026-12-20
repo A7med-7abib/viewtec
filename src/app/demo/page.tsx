@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo, useEffect } from "react";
+import React, { useState, useMemo, useEffect, useRef } from "react";
 import { config } from "@fortawesome/fontawesome-svg-core";
 import "@fortawesome/fontawesome-svg-core/styles.css";
 config.autoAddCss = false;
@@ -49,14 +49,14 @@ interface DemoItem {
   product: string;
   engineer: string;
   salesman: string;
-  status: "Scheduled" | "Completed" | "Postponed" | "Cancelled";
+  status: "Scheduled" | "Completed" | "Busy" | "Cancelled";
   notes: string;
 }
 
 const statusOptions: DemoItem["status"][] = [
   "Scheduled",
   "Completed",
-  "Postponed",
+  "Busy",
   "Cancelled",
 ];
 
@@ -203,6 +203,38 @@ export default function DemoPage() {
   const [formTime, setFormTime] = useState("10:30");
   const [formUserStatus, setFormUserStatus] = useState<string>("");
   const [formNotes, setFormNotes] = useState("");
+  const handledQueryCreateRef = useRef(false);
+
+  useEffect(() => {
+    if (handledQueryCreateRef.current || centerRecords.length === 0 || typeof window === "undefined") {
+      return;
+    }
+    const sp = new URLSearchParams(window.location.search);
+    const action = sp.get("action");
+    const centerIdParam = sp.get("center_id");
+    if (action === "create" && centerIdParam) {
+      handledQueryCreateRef.current = true;
+      const matchedCenter = centerRecords.find((c) => String(c.id ?? "") === centerIdParam);
+      const todayIso = getTodayIso();
+      queueMicrotask(() => {
+        setEditingDemoId(null);
+        setEditingDemoProductId(null);
+        setEditingDemoStatusLabel("Scheduled");
+        setDemoProductError(null);
+        setDemoStartDateError(null);
+        setDemoEndDateError(null);
+        setDemoStatusError(null);
+        setFormCenter(matchedCenter ? getCenterDisplayLabel(matchedCenter) : "");
+        setFormDoctor("— None —");
+        setFormProduct("");
+        setFormStartDate(todayIso);
+        setFormEndDate(todayIso);
+        setFormTime("10:00");
+        setFormNotes("");
+        setIsModalOpen(true);
+      });
+    }
+  }, [centerRecords]);
 
   const selectedProductId = useMemo(
     () => resolveLookupId(productRecords, formProduct, 0),
@@ -419,7 +451,7 @@ export default function DemoPage() {
         : formUserStatus === "cancelled"
           ? "Cancelled"
           : selectedProductAvail.hasActiveDemo && !editingDemoId
-            ? "Postponed"
+            ? "Busy"
             : "Scheduled";
 
     try {
@@ -520,7 +552,7 @@ export default function DemoPage() {
         return styles.statusScheduled;
       case "Completed":
         return styles.statusCompleted;
-      case "Postponed":
+      case "Busy":
         return styles.statusPostponed;
       case "Cancelled":
         return styles.statusCancelled;
@@ -895,7 +927,7 @@ export default function DemoPage() {
                     selectedProductAvail.nextAvailableDate && (
                       <span style={{ fontSize: 11.5, color: "#b45309", marginTop: 4 }}>
                         Active demo ends on {selectedProductAvail.nextAvailableDate}. Scheduling on or
-                        after this date will automatically be set to Postponed.
+                        after this date will automatically be set to Busy.
                       </span>
                     )}
                   {demoStartDateError && (
@@ -965,7 +997,7 @@ export default function DemoPage() {
                     >
                       <span className={styles.statusDot} />
                       <span>
-                        {selectedProductAvail.hasActiveDemo ? "Postponed" : "Scheduled"}
+                        {selectedProductAvail.hasActiveDemo ? "Busy" : "Scheduled"}
                       </span>
                     </span>
                     <span style={{ fontSize: 12, color: "#64748b" }}>
@@ -986,7 +1018,7 @@ export default function DemoPage() {
                         Keep current ({editingDemoStatusLabel})
                       </option>
                       {userDemoStatuses
-                        .filter((opt) => opt.value !== "postponed")
+                        .filter((opt) => opt.value !== "postponed" && opt.value !== "busy")
                         .map((opt) => (
                           <option key={opt.value} value={opt.value}>
                             {opt.label}

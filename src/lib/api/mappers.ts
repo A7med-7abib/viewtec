@@ -283,10 +283,19 @@ export function mapFunnelProductFromApi(p: Record<string, unknown>, idx = 0) {
 
 export function mapDemoFromApi(d: Record<string, unknown>) {
   const engName = extractName(d.engineer, "");
-  const statusRaw = String(d.status_label ?? d.status ?? "Scheduled");
-  const status = (["Scheduled", "Completed", "Postponed", "Cancelled"].find(
-    (s) => s.toLowerCase() === statusRaw.toLowerCase()
-  ) ?? "Scheduled") as "Scheduled" | "Completed" | "Postponed" | "Cancelled";
+  const statusCode = String(d.status ?? "").toLowerCase();
+  const statusRaw = String(d.status_label ?? d.status ?? "Scheduled").toLowerCase();
+  const status: "Scheduled" | "Completed" | "Busy" | "Cancelled" =
+    statusCode === "completed" || statusRaw === "completed"
+      ? "Completed"
+      : statusCode === "cancelled" || statusRaw === "cancelled"
+        ? "Cancelled"
+        : statusCode === "postponed" ||
+            statusCode === "busy" ||
+            statusRaw === "postponed" ||
+            statusRaw === "busy"
+          ? "Busy"
+          : "Scheduled";
 
   return {
     id: String(d.id ?? ""),
@@ -950,6 +959,7 @@ export function mapOpportunityFromApi(o: Record<string, unknown>, idx = 0) {
           : backendStage.charAt(0).toUpperCase() + backendStage.slice(1))
     ),
     allowedTransitions,
+    canDelete: typeof asObj(o.can)?.delete === "boolean" ? Boolean(asObj(o.can)?.delete) : undefined,
     hasPendingDemoOutcome,
     pendingDemoId: pendingDemo?.id !== undefined ? Number(pendingDemo.id) : undefined,
     note: String(o.notes ?? o.requirements ?? ""),
