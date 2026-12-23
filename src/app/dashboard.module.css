@@ -4,7 +4,9 @@
   flex-direction: column;
   gap: 24px;
   width: 100%;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-family:
+    -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue",
+    Arial, sans-serif;
   color: #0f172a;
 }
 
@@ -32,11 +34,81 @@
   margin: 0;
 }
 
-
 .headerActions {
   display: flex;
   align-items: center;
   gap: 10px;
+  flex-wrap: wrap;
+}
+
+.filterSelectWrapper {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.filterSelect {
+  height: 36px;
+  padding: 6px 30px 6px 12px;
+  background-color: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: #334155;
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.filterSelect:focus {
+  outline: none;
+  border-color: #059669;
+  box-shadow: 0 0 0 3px rgba(5, 150, 105, 0.1);
+}
+
+.selectChevron {
+  position: absolute;
+  right: 10px;
+  color: #94a3b8;
+  font-size: 10px;
+  pointer-events: none;
+}
+
+.resetFilterBtn {
+  height: 36px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  background-color: #ffffff;
+  color: #475569;
+  font-size: 12px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.resetFilterBtn:hover {
+  background-color: #f8fafc;
+  border-color: #94a3b8;
+  color: #0f172a;
+}
+
+.emptyChartHint {
+  padding: 28px 16px;
+  text-align: center;
+  font-size: 13px;
+  color: #94a3b8;
+  border: 1px dashed #e2e8f0;
+  border-radius: 10px;
+  background-color: #f8fafc;
 }
 
 .datePill {
@@ -77,8 +149,40 @@
 /* ==================== KPI CARDS WITH SPARKLINES ==================== */
 .kpiGrid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
+}
+
+.sectionHeaderRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 2px 2px;
+  border-bottom: 1px solid #e2e8f0;
+  margin-top: 6px;
+}
+
+.sectionHeaderTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  font-weight: 800;
+  color: #0f172a;
+  letter-spacing: 0.2px;
+}
+
+.sectionHeaderSubtitle {
+  font-size: 12px;
+  color: #64748b;
+}
+
+.sectionAccentDot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex-shrink: 0;
 }
 
 .kpiCard {
@@ -92,7 +196,9 @@
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03);
   position: relative;
   overflow: hidden;
-  transition: transform 0.15s ease, box-shadow 0.15s ease;
+  transition:
+    transform 0.15s ease,
+    box-shadow 0.15s ease;
 }
 
 .kpiCard:hover {
@@ -221,14 +327,113 @@
 /* ==================== CHART CARD COMMON ==================== */
 .chartCard {
   background: #ffffff;
-  border: 1px solid #e2e8f0;
-  border-radius: 14px;
-  padding: 22px;
+  border: 1px solid #eef2f7;
+  border-radius: 18px;
+  padding: 24px;
   display: flex;
   flex-direction: column;
   gap: 16px;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03);
+  box-shadow: 0 8px 26px rgba(15, 23, 42, 0.045);
   position: relative;
+  will-change: transform, opacity;
+  animation: chartCardReveal 0.8s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes chartCardReveal {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.trendAreaAnimate {
+  opacity: 0;
+  will-change: opacity;
+  animation: trendFadeIn 1.2s cubic-bezier(0.16, 1, 0.3, 1) 0.35s forwards;
+}
+
+@keyframes trendFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.trendLineAnimate {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  will-change: stroke-dashoffset;
+  animation: trendLineDraw 1.45s cubic-bezier(0.16, 1, 0.3, 1) 0.1s forwards;
+}
+
+@keyframes trendLineDraw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.barRiseAnimate {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+  transform: scaleY(0);
+  will-change: transform, opacity;
+  animation: barRiseUp 0.95s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes barRiseUp {
+  0% {
+    transform: scaleY(0);
+    opacity: 0;
+  }
+  30% {
+    opacity: 1;
+  }
+  100% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+.barLabelFade {
+  opacity: 0;
+  will-change: opacity;
+  animation: trendFadeIn 0.6s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.donutSvgAnimate {
+  will-change: transform, opacity;
+  animation: donutSweepIn 1.15s cubic-bezier(0.16, 1, 0.3, 1) 0.08s both;
+}
+
+@keyframes donutSweepIn {
+  from {
+    opacity: 0;
+    transform: rotate(-125deg) scale(0.9);
+  }
+  to {
+    opacity: 1;
+    transform: rotate(-90deg) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chartCard,
+  .trendAreaAnimate,
+  .trendLineAnimate,
+  .barRiseAnimate,
+  .barLabelFade,
+  .donutSvgAnimate {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+    stroke-dashoffset: 0 !important;
+  }
 }
 
 .chartCardHeader {
@@ -277,9 +482,9 @@
 }
 
 .toggleBtnActive {
-  background: #059669;
+  background: #145c47;
   color: #ffffff;
-  border-color: #059669;
+  border-color: #145c47;
 }
 
 .chartCardBody {
@@ -302,12 +507,12 @@
 
 .chartGridLine {
   stroke: #f1f5f9;
-  stroke-dasharray: 4 4;
   stroke-width: 1;
 }
 
 .axisText {
   font-size: 11px;
+  font-weight: 500;
   fill: #94a3b8;
   font-family: inherit;
 }
@@ -315,22 +520,27 @@
 .chartTooltipFloating {
   position: absolute;
   pointer-events: none;
-  background: rgba(15, 23, 42, 0.92);
+  background: #134e3d;
   color: #ffffff;
-  padding: 8px 12px;
-  border-radius: 8px;
+  padding: 9px 13px;
+  border-radius: 10px;
   font-size: 11.5px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
-  transform: translate(-50%, -115%);
-  transition: left 0.08s ease, top 0.08s ease;
-  white-space: nowrap;
-  z-index: 10;
+  line-height: 1.45;
+  box-shadow: 0 10px 24px rgba(19, 78, 61, 0.22);
+  transition:
+    left 0.08s ease,
+    right 0.08s ease,
+    top 0.08s ease;
+  max-width: min(300px, calc(100% - 16px));
+  white-space: normal;
+  z-index: 30;
 }
 
 .chartTooltipTitle {
   font-weight: 700;
   margin-bottom: 3px;
-  color: #cbd5e1;
+  color: #ffffff;
+  word-break: break-word;
 }
 
 .chartTooltipRow {
@@ -344,14 +554,14 @@
   justify-content: center;
   align-items: center;
   flex-wrap: wrap;
-  gap: 16px;
-  padding-top: 4px;
+  gap: 18px;
+  padding-top: 6px;
 }
 
 .legendItem {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   font-size: 12px;
   color: #475569;
   font-weight: 500;
@@ -359,9 +569,9 @@
 }
 
 .legendDot {
-  width: 10px;
-  height: 10px;
-  border-radius: 3px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
 }
 
 /* ==================== DONUT / PIE CHART ==================== */
@@ -388,7 +598,9 @@
 
 .donutSegment {
   cursor: pointer;
-  transition: stroke-width 0.2s ease, opacity 0.2s ease;
+  transition:
+    stroke-width 0.2s ease,
+    opacity 0.2s ease;
 }
 
 .donutCenterText {
@@ -480,13 +692,150 @@
   position: relative;
 }
 
+.colChartWrapper {
+  width: 100%;
+  height: 225px;
+  position: relative;
+}
+
+.colChartWrapperTall {
+  width: 100%;
+  height: 245px;
+  position: relative;
+}
+
+.colChartWrapperCompact {
+  width: 100%;
+  height: 185px;
+  position: relative;
+}
+
 .barRect {
   cursor: pointer;
-  transition: fill-opacity 0.15s ease;
+  transition: fill-opacity 0.15s ease, opacity 0.15s ease;
 }
 
 .barRect:hover {
-  fill-opacity: 0.82;
+  fill-opacity: 0.85;
+}
+
+.centerKeyChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px dashed #e2e8f0;
+}
+
+.centerKeyChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px;
+  border-radius: 7px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  font-size: 11px;
+  color: #334155;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+  max-width: 100%;
+}
+
+.centerKeyChip:hover,
+.centerKeyChipActive {
+  background: #eff6ff;
+  border-color: #93c5fd;
+  color: #0f172a;
+}
+
+.centerKeyIndex {
+  font-weight: 800;
+  color: #059669;
+  flex-shrink: 0;
+}
+
+.centerKeyName {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 170px;
+}
+
+.stageMetaGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(106px, 1fr));
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed #e2e8f0;
+}
+
+.stageMetaCard {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-left-width: 3px;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.stageMetaCard:hover,
+.stageMetaCardActive {
+  background: #f1f5f9;
+}
+
+.stageMetaTop {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #334155;
+}
+
+.stageMetaValue {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.statusMiniGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  padding-top: 6px;
+}
+
+.statusMiniCard {
+  padding: 9px 10px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.statusMiniLabel {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.4px;
+}
+
+.statusMiniValue {
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+.statusMiniSub {
+  font-size: 10.5px;
+  font-weight: 600;
 }
 
 /* ==================== FUNNEL PIPELINE CHART ==================== */
@@ -590,6 +939,205 @@
   color: #0f172a;
 }
 
+/* ==================== NEW UPGRADED DIAGRAMS ==================== */
+.categoryShareBar {
+  display: flex;
+  height: 10px;
+  border-radius: 999px;
+  overflow: hidden;
+  background-color: #f1f5f9;
+  gap: 2px;
+  margin-bottom: 10px;
+}
+
+.categoryShareSegment {
+  height: 100%;
+  transition: opacity 0.15s ease;
+  cursor: pointer;
+}
+
+.centerCompareList {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.centerCompareRow {
+  padding: 12px 14px;
+  border: 1px solid #eef2f6;
+  border-radius: 10px;
+  background-color: #fafbfc;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease;
+}
+
+.centerCompareRow:hover {
+  border-color: #cbd5e1;
+  background-color: #ffffff;
+}
+
+.centerCompareHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.centerCompareName {
+  font-size: 13px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.centerCompareMeta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.centerGovPill {
+  font-size: 11px;
+  font-weight: 600;
+  color: #64748b;
+  background-color: #f1f5f9;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.centerDealPill {
+  font-size: 11px;
+  font-weight: 700;
+  color: #059669;
+  background-color: #ecfdf5;
+  border: 1px solid #bbf7d0;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.centerMetricGrid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+
+.centerMetricItem {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.centerMetricTop {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11px;
+  color: #64748b;
+  font-weight: 600;
+}
+
+.centerMetricNum {
+  color: #0f172a;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.centerMetricTrack {
+  height: 6px;
+  border-radius: 999px;
+  background-color: #e2e8f0;
+  overflow: hidden;
+}
+
+.centerMetricFill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.35s ease;
+}
+
+.rankBadge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  background-color: #f1f5f9;
+  color: #475569;
+  font-size: 11px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.rankBadgeTop {
+  background-color: #ecfdf5;
+  color: #059669;
+}
+
+.funnelSvgWrapper {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.funnelSvg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.funnelLostBanner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background-color: #fff1f2;
+  border: 1px solid #fecdd3;
+  color: #be123c;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.paymentGaugeHeader {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background-color: #f8fafc;
+  border: 1px solid #e2e8f0;
+}
+
+.gaugeSvgBox {
+  width: 112px;
+  height: 64px;
+  position: relative;
+  flex-shrink: 0;
+}
+
+.gaugeCenterVal {
+  position: absolute;
+  bottom: 2px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 15px;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+@media (max-width: 640px) {
+  .centerMetricGrid {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+}
+
 .progressTrack {
   height: 7px;
   background-color: #f1f5f9;
@@ -620,9 +1168,6 @@
 
 /* ==================== RESPONSIVE ==================== */
 @media (max-width: 1200px) {
-  .kpiGrid {
-    grid-template-columns: repeat(2, 1fr);
-  }
   .chartsRow2 {
     grid-template-columns: 1fr;
   }
@@ -631,6 +1176,17 @@
   }
   .chartsRow3 {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 900px) {
+  .kpiGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .sectionHeaderRow {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
   }
 }
 
@@ -644,13 +1200,22 @@
   .headerActions {
     width: 100%;
     display: flex;
-    justify-content: space-between;
-    gap: 10px;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 8px;
+  }
+
+  .filterSelectWrapper {
+    flex: 1 1 140px;
+  }
+
+  .filterSelect {
+    width: 100%;
   }
 
   .datePill,
   .quickNavBtn {
-    flex: 1;
+    flex: 1 1 140px;
     justify-content: center;
   }
 
@@ -717,4 +1282,3 @@
     font-size: 14px;
   }
 }
-

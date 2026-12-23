@@ -697,18 +697,6 @@ function EngineerDetailsContent() {
                         <div key={t.hour} className={styles.hourSlot}></div>
                       ))}
 
-                      {/* Current time indicator line on Tuesday at 13:30 */}
-                      {day.isToday && (
-                        <div
-                          className={styles.currentTimeIndicator}
-                          style={{
-                            left: `${((13.5 - 8) / 10) * 100}%`,
-                          }}
-                        >
-                          <div className={styles.currentTimeDot}></div>
-                        </div>
-                      )}
-
                       {/* Render day's tasks */}
                       {dayTasks.map((task) => {
                         const stylePos = calculateTaskStyle(task);

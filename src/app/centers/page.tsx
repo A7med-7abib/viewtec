@@ -101,22 +101,22 @@ export default function CentersPage() {
 
   const availableGovernorates = useMemo(
     () => extractLookupNames(lookups?.governorates),
-    [lookups?.governorates]
+    [lookups?.governorates],
   );
 
   const positionOptions = useMemo(
     () => extractEnumOptions(lookups?.enums?.center_staff_positions),
-    [lookups?.enums?.center_staff_positions]
+    [lookups?.enums?.center_staff_positions],
   );
 
   const productRecords = useMemo(
     () => (lookups?.products ?? []) as Array<Record<string, unknown>>,
-    [lookups?.products]
+    [lookups?.products],
   );
 
   const productSuggestions = useMemo(
     () => extractLookupNames(productRecords),
-    [productRecords]
+    [productRecords],
   );
 
   const [centers, setCenters] = useState<Center[]>([]);
@@ -124,6 +124,22 @@ export default function CentersPage() {
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedType, setSelectedType] = useState("all");
   const [selectedGov, setSelectedGov] = useState("all");
+  const [selectedProduct, setSelectedProduct] = useState("all");
+
+  const availableCenterProducts = useMemo(() => {
+    const map = new Map<string, string>();
+    centers.forEach((center) => {
+      center.products.forEach((p) => {
+        const clean = p.trim();
+        if (!clean) return;
+        const key = clean.toLowerCase();
+        if (!map.has(key)) {
+          map.set(key, clean);
+        }
+      });
+    });
+    return Array.from(map.values()).sort((a, b) => a.localeCompare(b));
+  }, [centers]);
 
   useEffect(() => {
     let active = true;
@@ -132,13 +148,17 @@ export default function CentersPage() {
       .then((res) => {
         if (!active) return;
         const rows = Array.isArray(res.data) ? res.data : [];
-        setCenters(rows.map((c) => mapCenterFromApi(c as Record<string, unknown>)));
+        setCenters(
+          rows.map((c) => mapCenterFromApi(c as Record<string, unknown>)),
+        );
       })
       .catch((err) => {
         if (!active) return;
         emitToast(
           "error",
-          err instanceof ApiRequestError ? err.message : "Failed to load centers."
+          err instanceof ApiRequestError
+            ? err.message
+            : "Failed to load centers.",
         );
       });
     return () => {
@@ -154,23 +174,28 @@ export default function CentersPage() {
           prev.map((c) =>
             c.id === targetId && !c.notes
               ? { ...c, notes: "Transcribing voice note..." }
-              : c
-          )
+              : c,
+          ),
         );
       },
       async (targetId, transcript) => {
         try {
           const latest = await centersService.get(targetId);
-          const freshText = String(latest.data?.notes ?? "").trim() || transcript;
+          const freshText =
+            String(latest.data?.notes ?? "").trim() || transcript;
           setCenters((prev) =>
-            prev.map((c) => (c.id === targetId ? { ...c, notes: freshText } : c))
+            prev.map((c) =>
+              c.id === targetId ? { ...c, notes: freshText } : c,
+            ),
           );
         } catch {
           setCenters((prev) =>
-            prev.map((c) => (c.id === targetId ? { ...c, notes: transcript } : c))
+            prev.map((c) =>
+              c.id === targetId ? { ...c, notes: transcript } : c,
+            ),
           );
         }
-      }
+      },
     );
   }, [resumePendingForTargetType]);
 
@@ -203,7 +228,9 @@ export default function CentersPage() {
 
   // Step 3: Staff & Team Members
   const [staffList, setStaffList] = useState<StaffMember[]>([]);
-  const [editingStepStaffId, setEditingStepStaffId] = useState<string | null>(null);
+  const [editingStepStaffId, setEditingStepStaffId] = useState<string | null>(
+    null,
+  );
   const [staffFullName, setStaffFullName] = useState("");
   const [staffCountryCode, setStaffCountryCode] = useState("+20 (EG)");
   const [staffPhone, setStaffPhone] = useState("");
@@ -221,20 +248,22 @@ export default function CentersPage() {
   const [demoLocation, setDemoLocation] = useState("");
   const [demoNotes, setDemoNotes] = useState("");
   const [demoProductError, setDemoProductError] = useState<string | null>(null);
-  const [demoStartDateError, setDemoStartDateError] = useState<string | null>(null);
+  const [demoStartDateError, setDemoStartDateError] = useState<string | null>(
+    null,
+  );
   const [demoEndDateError, setDemoEndDateError] = useState<string | null>(null);
-  const [centerActiveDemoProducts, setCenterActiveDemoProducts] = useState<
-    Record<string, unknown> | null
-  >(null);
+  const [centerActiveDemoProducts] = useState<Record<string, unknown> | null>(
+    null,
+  );
 
   const selectedCenterDemoAvail = useMemo(
     () =>
       getProductDemoAvailability(
         demoProductId ? Number(demoProductId) : null,
         lookups as Record<string, unknown> | null,
-        centerActiveDemoProducts
+        centerActiveDemoProducts,
       ),
-    [demoProductId, lookups, centerActiveDemoProducts]
+    [demoProductId, lookups, centerActiveDemoProducts],
   );
 
   // Open Drawer
@@ -257,8 +286,12 @@ export default function CentersPage() {
     if (place.name) setFormName(place.name);
     if (place.address) setFormAddress(place.address);
     if (place.governorate_id) {
-      const govs = (lookups?.governorates ?? []) as Array<Record<string, unknown>>;
-      const match = govs.find((g) => Number(g.id) === Number(place.governorate_id));
+      const govs = (lookups?.governorates ?? []) as Array<
+        Record<string, unknown>
+      >;
+      const match = govs.find(
+        (g) => Number(g.id) === Number(place.governorate_id),
+      );
       const govName = match ? extractLookupNames([match])[0] : undefined;
       if (govName) setFormGov(govName);
     }
@@ -330,7 +363,7 @@ export default function CentersPage() {
   };
 
   const handleAddCompetitorProduct = (
-    e: React.KeyboardEvent<HTMLInputElement>
+    e: React.KeyboardEvent<HTMLInputElement>,
   ) => {
     if (e.key === "Enter" && newCompetitorInput.trim()) {
       e.preventDefault();
@@ -382,8 +415,8 @@ export default function CentersPage() {
                 position: staffPosition || positionOptions[0]?.label || "Owner",
                 email: staffEmail.trim() || undefined,
               }
-            : m
-        )
+            : m,
+        ),
       );
       handleCancelEditStaff();
       return;
@@ -417,7 +450,7 @@ export default function CentersPage() {
     const avail = getProductDemoAvailability(
       nextProdId ? Number(nextProdId) : null,
       lookups as Record<string, unknown> | null,
-      centerActiveDemoProducts
+      centerActiveDemoProducts,
     );
     if (avail.hasActiveDemo && avail.nextAvailableDate) {
       if (demoDate < avail.nextAvailableDate) {
@@ -430,7 +463,9 @@ export default function CentersPage() {
   };
 
   const handleOpenRecordDemo = (center: Center) => {
-    router.push(`/demo?action=create&center_id=${encodeURIComponent(center.id)}`);
+    router.push(
+      `/demo?action=create&center_id=${encodeURIComponent(center.id)}`,
+    );
   };
 
   const handleSubmitCenterDemo = async (e: React.FormEvent) => {
@@ -458,19 +493,24 @@ export default function CentersPage() {
         "success",
         selectedCenterDemoAvail.hasActiveDemo
           ? "Demo queued as Busy."
-          : "Demo scheduled."
+          : "Demo scheduled.",
       );
       setRecordDemoCenter(null);
       void refreshLookups();
     } catch (err) {
       if (err instanceof ApiRequestError && err.status === 422 && err.errors) {
-        if (err.errors.product_id?.[0]) setDemoProductError(err.errors.product_id[0]);
-        if (err.errors.start_date?.[0]) setDemoStartDateError(err.errors.start_date[0]);
-        if (err.errors.end_date?.[0]) setDemoEndDateError(err.errors.end_date[0]);
+        if (err.errors.product_id?.[0])
+          setDemoProductError(err.errors.product_id[0]);
+        if (err.errors.start_date?.[0])
+          setDemoStartDateError(err.errors.start_date[0]);
+        if (err.errors.end_date?.[0])
+          setDemoEndDateError(err.errors.end_date[0]);
       }
       emitToast(
         "error",
-        err instanceof ApiRequestError ? err.message : "Failed to schedule demo."
+        err instanceof ApiRequestError
+          ? err.message
+          : "Failed to schedule demo.",
       );
     }
   };
@@ -492,7 +532,7 @@ export default function CentersPage() {
     const govId = resolveLookupId(
       lookups?.governorates as Array<Record<string, unknown>> | undefined,
       formGov,
-      1
+      1,
     );
 
     const existingNotes = formNotes.trim();
@@ -503,7 +543,9 @@ export default function CentersPage() {
         "centers.notes",
         async (transcript, tid) => {
           if (!savedId) return;
-          const mergedNotes = existingNotes ? `${existingNotes}\n${transcript}` : transcript;
+          const mergedNotes = existingNotes
+            ? `${existingNotes}\n${transcript}`
+            : transcript;
           await syncVoiceTranscriptToSavedRecord({
             recordId: savedId,
             transcript: mergedNotes,
@@ -515,23 +557,28 @@ export default function CentersPage() {
                 ...payload,
                 notes: finalText,
                 ...(voiceId
-                  ? { voice_transcription_id: voiceId, voice_transcription_field: "notes" }
+                  ? {
+                      voice_transcription_id: voiceId,
+                      voice_transcription_field: "notes",
+                    }
                   : {}),
               }),
             applyLocalUpdate: (id, finalText) => {
               setCenters((prev) =>
-                prev.map((c) => (c.id === id ? { ...c, notes: finalText } : c))
+                prev.map((c) => (c.id === id ? { ...c, notes: finalText } : c)),
               );
               setViewingCenter((prev) =>
-                prev && prev.id === id ? { ...prev, notes: finalText } : prev
+                prev && prev.id === id ? { ...prev, notes: finalText } : prev,
               );
             },
           });
         },
-        { targetType: "center", targetField: "notes" }
+        { targetType: "center", targetField: "notes" },
       );
 
-    const productItems = lookups?.products as Array<Record<string, unknown>> | undefined;
+    const productItems = lookups?.products as
+      | Array<Record<string, unknown>>
+      | undefined;
     const installedProductsPayload = ourProducts
       .map((name) => {
         const pid = resolveLookupId(productItems, name, 0);
@@ -547,11 +594,15 @@ export default function CentersPage() {
     const defaultPos = positionOptions[0]?.value ?? "owner";
     const staffPayload = staffList.map((s) => {
       const posOpt = positionOptions.find(
-        (p) => p.label.toLowerCase() === s.position.toLowerCase() || p.value === s.position
+        (p) =>
+          p.label.toLowerCase() === s.position.toLowerCase() ||
+          p.value === s.position,
       );
       const numericId = Number(s.id);
       return {
-        ...(Number.isInteger(numericId) && numericId > 0 ? { id: numericId } : {}),
+        ...(Number.isInteger(numericId) && numericId > 0
+          ? { id: numericId }
+          : {}),
         name: s.name,
         phone_cc: s.countryCode.split(" ")[0] || "+20",
         phone: s.phone,
@@ -570,11 +621,20 @@ export default function CentersPage() {
       ...(formLat !== null ? { lat: formLat } : {}),
       ...(formLng !== null ? { lng: formLng } : {}),
       notes: existingNotes || null,
-      ...(installedProductsPayload.length > 0 ? { installed_products: installedProductsPayload } : {}),
-      ...(competitorsPayload.length > 0 ? { competitors: competitorsPayload } : {}),
-      ...(staffPayload.length > 0 || editingCenterId ? { staff: staffPayload } : {}),
+      ...(installedProductsPayload.length > 0
+        ? { installed_products: installedProductsPayload }
+        : {}),
+      ...(competitorsPayload.length > 0
+        ? { competitors: competitorsPayload }
+        : {}),
+      ...(staffPayload.length > 0 || editingCenterId
+        ? { staff: staffPayload }
+        : {}),
       ...(transcriptionId
-        ? { voice_transcription_id: transcriptionId, voice_transcription_field: "notes" }
+        ? {
+            voice_transcription_id: transcriptionId,
+            voice_transcription_field: "notes",
+          }
         : {}),
     };
 
@@ -613,7 +673,7 @@ export default function CentersPage() {
               return updated;
             }
             return c;
-          })
+          }),
         );
         emitToast("success", "Center updated.");
       } else {
@@ -655,12 +715,12 @@ export default function CentersPage() {
           setMapError(
             /unique|taken|already/i.test(dup)
               ? "This location is already registered."
-              : dup
+              : dup,
           );
           setCurrentStep(1);
         }
         const staffPhoneEntry = Object.entries(err.errors).find(
-          ([k, v]) => /^staff\.\d+\.phone$/.test(k) && Array.isArray(v) && v[0]
+          ([k, v]) => /^staff\.\d+\.phone$/.test(k) && Array.isArray(v) && v[0],
         );
         if (staffPhoneEntry?.[1]?.[0]) {
           setCurrentStep(3);
@@ -670,7 +730,7 @@ export default function CentersPage() {
       }
       emitToast(
         "error",
-        err instanceof ApiRequestError ? err.message : "Failed to save center."
+        err instanceof ApiRequestError ? err.message : "Failed to save center.",
       );
     }
   };
@@ -687,7 +747,9 @@ export default function CentersPage() {
       } catch (err) {
         emitToast(
           "error",
-          err instanceof ApiRequestError ? err.message : "Failed to delete center."
+          err instanceof ApiRequestError
+            ? err.message
+            : "Failed to delete center.",
         );
       }
     }
@@ -711,9 +773,16 @@ export default function CentersPage() {
         center.governorate.toLowerCase() === selectedGov.toLowerCase() ||
         center.address.toLowerCase().includes(selectedGov.toLowerCase());
 
-      return matchSearch && matchType && matchGov;
+      const matchProduct =
+        selectedProduct === "all" ||
+        center.products.some(
+          (p) =>
+            p.trim().toLowerCase() === selectedProduct.trim().toLowerCase(),
+        );
+
+      return matchSearch && matchType && matchGov && matchProduct;
     });
-  }, [centers, searchTerm, selectedType, selectedGov]);
+  }, [centers, searchTerm, selectedType, selectedGov, selectedProduct]);
 
   const handleExport = () => {
     if (!exporting) {
@@ -722,7 +791,16 @@ export default function CentersPage() {
         () =>
           downloadCsvFile(
             `ViewTec_Centers_Export_${new Date().toISOString().slice(0, 10)}.csv`,
-            ["Name", "Type", "Governorate", "Address", "Map Link", "Our Devices", "Competitors", "Notes"],
+            [
+              "Name",
+              "Type",
+              "Governorate",
+              "Address",
+              "Map Link",
+              "Our Devices",
+              "Competitors",
+              "Notes",
+            ],
             filteredCenters.map((c) => [
               c.name,
               c.type,
@@ -732,8 +810,8 @@ export default function CentersPage() {
               c.products.join(" | "),
               c.competitorProducts.join(" | "),
               c.notes,
-            ])
-          )
+            ]),
+          ),
       );
     }
   };
@@ -744,7 +822,6 @@ export default function CentersPage() {
       <div className={styles.pageHeader}>
         <div className={styles.headerLeft}>
           <h1 className={styles.pageTitle}>Center / Hospital Data</h1>
-          
         </div>
 
         <div className={styles.headerActions}>
@@ -819,6 +896,27 @@ export default function CentersPage() {
               {availableGovernorates.map((g) => (
                 <option key={g} value={g}>
                   {g}
+                </option>
+              ))}
+            </select>
+            <FontAwesomeIcon
+              icon={faChevronDown}
+              className={styles.selectChevron}
+            />
+          </div>
+
+          {/* Product Dropdown (based on products installed in centers) */}
+          <div className={styles.filterSelectWrapper}>
+            <select
+              className={styles.filterSelect}
+              aria-label="Filter centers by product"
+              value={selectedProduct}
+              onChange={(e) => setSelectedProduct(e.target.value)}
+            >
+              <option value="all">All products</option>
+              {availableCenterProducts.map((product) => (
+                <option key={product} value={product}>
+                  {product}
                 </option>
               ))}
             </select>
@@ -940,10 +1038,7 @@ export default function CentersPage() {
       {/* ================= DETAILS DRAWER (Matching View Details Screenshot) ================= */}
       {viewingCenter && (
         <div className={styles.drawerOverlay} onClick={handleCloseDrawer}>
-          <div
-            className={styles.drawer}
-            onClick={(e) => e.stopPropagation()}
-          >
+          <div className={styles.drawer} onClick={(e) => e.stopPropagation()}>
             <div className={styles.drawerBody}>
               {/* Type Badge & Close Button */}
               <div className={styles.drawerTopRow}>
@@ -994,7 +1089,13 @@ export default function CentersPage() {
               </div>
 
               {/* DOCTORS AT THIS CENTER */}
-              <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+              <div
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "12px",
+                }}
+              >
                 <span className={styles.drawerSectionHeading}>
                   DOCTORS AT THIS CENTER
                 </span>
@@ -1021,7 +1122,13 @@ export default function CentersPage() {
               </div>
 
               {/* STAFF & TEAM MEMBERS */}
-              <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+              <div
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "10px",
+                }}
+              >
                 <span className={styles.drawerSectionHeading}>
                   STAFF & TEAM MEMBERS
                 </span>
@@ -1040,7 +1147,9 @@ export default function CentersPage() {
                           </span>
                           <span className={styles.staffRowMeta}>
                             {member.position}
-                            {member.phone ? ` · ${member.countryCode} ${member.phone}` : ""}
+                            {member.phone
+                              ? ` · ${member.countryCode} ${member.phone}`
+                              : ""}
                           </span>
                         </div>
                       </div>
@@ -1050,7 +1159,13 @@ export default function CentersPage() {
               </div>
 
               {/* OUR PRODUCTS INSTALLED */}
-              <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+              <div
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "10px",
+                }}
+              >
                 <span className={styles.drawerSectionHeading}>
                   OUR PRODUCTS INSTALLED
                 </span>
@@ -1064,7 +1179,13 @@ export default function CentersPage() {
               </div>
 
               {/* COMPETITOR PRODUCTS */}
-              <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+              <div
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "10px",
+                }}
+              >
                 <span className={styles.drawerSectionHeading}>
                   COMPETITOR PRODUCTS
                 </span>
@@ -1160,8 +1281,8 @@ export default function CentersPage() {
                   currentStep === 1
                     ? styles.stepActive
                     : currentStep > 1
-                    ? styles.stepCompleted
-                    : ""
+                      ? styles.stepCompleted
+                      : ""
                 }`}
                 onClick={() => setCurrentStep(1)}
               >
@@ -1184,8 +1305,8 @@ export default function CentersPage() {
                   currentStep === 2
                     ? styles.stepActive
                     : currentStep > 2
-                    ? styles.stepCompleted
-                    : ""
+                      ? styles.stepCompleted
+                      : ""
                 }`}
                 onClick={() => {
                   if (formName.trim()) setCurrentStep(2);
@@ -1210,8 +1331,8 @@ export default function CentersPage() {
                   currentStep === 3
                     ? styles.stepActive
                     : currentStep > 3
-                    ? styles.stepCompleted
-                    : ""
+                      ? styles.stepCompleted
+                      : ""
                 }`}
                 onClick={() => {
                   if (formName.trim()) setCurrentStep(3);
@@ -1255,9 +1376,13 @@ export default function CentersPage() {
               >
                 <div className={styles.formGrid}>
                   {/* Map location (primary input - auto-fills the rest) */}
-                  <div className={styles.formField} style={{ gridColumn: "1 / -1" }}>
+                  <div
+                    className={styles.formField}
+                    style={{ gridColumn: "1 / -1" }}
+                  >
                     <label className={styles.formLabel}>
-                      Location (Google Maps) <span className={styles.requiredStar}>*</span>
+                      Location (Google Maps){" "}
+                      <span className={styles.requiredStar}>*</span>
                     </label>
                     <MapLocationPicker
                       value={formMapLink}
@@ -1451,12 +1576,10 @@ export default function CentersPage() {
                       <FontAwesomeIcon icon={faPlus} />
                     </div>
                     <div>
-                      <div className={styles.staffTitle}>
-                        Add staff member
-                      </div>
+                      <div className={styles.staffTitle}>Add staff member</div>
                       <div className={styles.staffSubtitle}>
-                        Position and department define the person is role
-                        inside this center.
+                        Position and department define the person is role inside
+                        this center.
                       </div>
                     </div>
                   </div>
@@ -1538,11 +1661,17 @@ export default function CentersPage() {
                       </div>
                     </div>
 
-                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <div
+                      style={{ display: "flex", alignItems: "center", gap: 8 }}
+                    >
                       <button type="submit" className={styles.addStaffBtn}>
-                        <FontAwesomeIcon icon={editingStepStaffId ? faCheck : faPlus} />
+                        <FontAwesomeIcon
+                          icon={editingStepStaffId ? faCheck : faPlus}
+                        />
                         <span>
-                          {editingStepStaffId ? "Update staff member" : "Add to staff list"}
+                          {editingStepStaffId
+                            ? "Update staff member"
+                            : "Add to staff list"}
                         </span>
                       </button>
                       {editingStepStaffId && (
@@ -1579,12 +1708,18 @@ export default function CentersPage() {
                               {member.name}
                             </span>
                             <span className={styles.staffRowMeta}>
-                              {member.position} ·{" "}
-                              {member.countryCode} {member.phone}
+                              {member.position} · {member.countryCode}{" "}
+                              {member.phone}
                               {member.email ? ` · ${member.email}` : ""}
                             </span>
                           </div>
-                          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                          <div
+                            style={{
+                              display: "flex",
+                              alignItems: "center",
+                              gap: 6,
+                            }}
+                          >
                             <button
                               type="button"
                               className={styles.cardActionBtn}
@@ -1656,7 +1791,7 @@ export default function CentersPage() {
                     <span className={styles.reviewValue}>
                       {formMapLink ||
                         `https://maps.google.com/?q=${encodeURIComponent(
-                          formName
+                          formName,
                         )}`}
                     </span>
 
@@ -1665,9 +1800,7 @@ export default function CentersPage() {
                       {formNotes || "—"}
                     </span>
 
-                    <span className={styles.reviewLabel}>
-                      Location source
-                    </span>
+                    <span className={styles.reviewLabel}>Location source</span>
                     <span className={styles.reviewValue}>Manual entry</span>
                   </div>
                 </div>
@@ -1760,8 +1893,8 @@ export default function CentersPage() {
                               {member.name}
                             </span>
                             <span className={styles.staffRowMeta}>
-                              {member.position} ·{" "}
-                              {member.countryCode} {member.phone}
+                              {member.position} · {member.countryCode}{" "}
+                              {member.phone}
                             </span>
                           </div>
                         </div>
@@ -1783,10 +1916,10 @@ export default function CentersPage() {
                 {currentStep === 1
                   ? "Location & Information"
                   : currentStep === 2
-                  ? "Center Requirements"
-                  : currentStep === 3
-                  ? "Staff & Team Members"
-                  : "Review & Confirmation"}
+                    ? "Center Requirements"
+                    : currentStep === 3
+                      ? "Staff & Team Members"
+                      : "Review & Confirmation"}
               </span>
 
               <div className={styles.footerButtons}>
@@ -1903,7 +2036,9 @@ export default function CentersPage() {
                   required
                   className={styles.input}
                   value={demoProductId}
-                  onChange={(e) => handleSelectCenterDemoProduct(e.target.value)}
+                  onChange={(e) =>
+                    handleSelectCenterDemoProduct(e.target.value)
+                  }
                 >
                   <option value="">Select product...</option>
                   {productRecords.map((prod) => {
@@ -1912,7 +2047,7 @@ export default function CentersPage() {
                     const avail = getProductDemoAvailability(
                       pid,
                       lookups as Record<string, unknown> | null,
-                      centerActiveDemoProducts
+                      centerActiveDemoProducts,
                     );
                     return (
                       <option key={pid || pName} value={String(pid)}>
@@ -1950,7 +2085,13 @@ export default function CentersPage() {
                 </div>
               )}
 
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "1fr 1fr",
+                  gap: 12,
+                }}
+              >
                 <div className={styles.formField}>
                   <label className={styles.formLabel}>
                     Start date <span className={styles.requiredStar}>*</span>
@@ -1977,8 +2118,15 @@ export default function CentersPage() {
                   />
                   {selectedCenterDemoAvail.hasActiveDemo &&
                     selectedCenterDemoAvail.nextAvailableDate && (
-                      <span style={{ fontSize: 11.5, color: "#b45309", marginTop: 4 }}>
-                        Active demo ends on {selectedCenterDemoAvail.nextAvailableDate}. Scheduling
+                      <span
+                        style={{
+                          fontSize: 11.5,
+                          color: "#b45309",
+                          marginTop: 4,
+                        }}
+                      >
+                        Active demo ends on{" "}
+                        {selectedCenterDemoAvail.nextAvailableDate}. Scheduling
                         on or after this date will automatically be set to Busy.
                       </span>
                     )}
@@ -2011,7 +2159,13 @@ export default function CentersPage() {
                 </div>
               </div>
 
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "1fr 1fr",
+                  gap: 12,
+                }}
+              >
                 <div className={styles.formField}>
                   <label className={styles.formLabel}>Time</label>
                   <input
@@ -2037,7 +2191,13 @@ export default function CentersPage() {
                 </div>
               </div>
 
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "1fr 1fr",
+                  gap: 12,
+                }}
+              >
                 <div className={styles.formField}>
                   <label className={styles.formLabel}>Priority</label>
                   <select

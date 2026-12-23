@@ -1366,7 +1366,7 @@ export default function AdminPage() {
                         onClick={() => setShowPassword((prev) => !prev)}
                         aria-label={showPassword ? "Hide password" : "Show password"}
                       >
-                        <FontAwesomeIcon icon={showPassword ? faEyeSlash : faEye} />
+                        <FontAwesomeIcon icon={showPassword ?   faEye : faEyeSlash} />
                       </button>
                     </div>
                   </div>

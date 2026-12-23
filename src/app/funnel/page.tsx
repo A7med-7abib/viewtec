@@ -1589,7 +1589,7 @@ export default function SalesFunnelPage({
             <span className={styles.leadCountText}>
               {normalizedQuery
                 ? `Showing ${filteredLeads.length} of ${leads.length} loaded leads`
-                : `${leadCount} lead sources — doctors, centers and hospitals from the CRM database`}
+                : ""}
             </span>
 
             <div className={styles.viewToggleGroup}>
@@ -1863,14 +1863,14 @@ export default function SalesFunnelPage({
       {/* ================= STAGE 2: INTEREST TAB (Image 2) ================= */}
       {activeStage === "interest" && (
         <>
-          {/* Subheader */}
-          <div className={styles.subHeaderRow}>
-            <span className={styles.leadCountText}>
-              {normalizedQuery
-                ? `Showing ${filteredInterestOpportunities.length} of ${interestOpportunities.length} interests`
-                : `${interestOpportunities.length} interest${interestOpportunities.length === 1 ? "" : "s"} — one customer can have many, each travels its own stages`}
-            </span>
-          </div>
+          {normalizedQuery && (
+            <div className={styles.subHeaderRow}>
+              <span className={styles.leadCountText}>
+                Showing {filteredInterestOpportunities.length} of{" "}
+                {interestOpportunities.length} interests
+              </span>
+            </div>
+          )}
 
           {filteredInterestOpportunities.length > 0 ? (
             <div className={styles.leadsGrid}>
@@ -2072,14 +2072,14 @@ export default function SalesFunnelPage({
       {/* ================= STAGE 3: CONSIDERATION (DEMO) TAB ================= */}
       {activeStage === "consideration" && (
         <>
-          {/* Subheader */}
-          <div className={styles.subHeaderRow}>
-            <span className={styles.leadCountText}>
-              {normalizedQuery
-                ? `Showing ${filteredConsiderationOpportunities.length} of ${considerationOpportunities.length} considerations`
-                : `${considerationOpportunities.length} interest${considerationOpportunities.length === 1 ? "" : "s"} — one customer can have many, each travels its own stages`}
-            </span>
-          </div>
+          {normalizedQuery && (
+            <div className={styles.subHeaderRow}>
+              <span className={styles.leadCountText}>
+                Showing {filteredConsiderationOpportunities.length} of{" "}
+                {considerationOpportunities.length} considerations
+              </span>
+            </div>
+          )}
 
           {filteredConsiderationOpportunities.length > 0 ? (
             <div className={styles.leadsGrid}>
@@ -2348,14 +2348,14 @@ export default function SalesFunnelPage({
       {/* ================= STAGE 4: INTENT (NEGOTIATION) TAB ================= */}
       {activeStage === "intent" && (
         <>
-          {/* Subheader */}
-          <div className={styles.subHeaderRow}>
-            <span className={styles.leadCountText}>
-              {normalizedQuery
-                ? `Showing ${filteredIntentOpportunities.length} of ${intentOpportunities.length} intents`
-                : `${intentOpportunities.length} interest${intentOpportunities.length === 1 ? "" : "s"} — one customer can have many, each travels its own stages`}
-            </span>
-          </div>
+          {normalizedQuery && (
+            <div className={styles.subHeaderRow}>
+              <span className={styles.leadCountText}>
+                Showing {filteredIntentOpportunities.length} of{" "}
+                {intentOpportunities.length} intents
+              </span>
+            </div>
+          )}
 
           {filteredIntentOpportunities.length > 0 ? (
             <div className={styles.leadsGrid}>
@@ -2555,14 +2555,14 @@ export default function SalesFunnelPage({
       {/* ================= STAGE 5: PURCHASE TAB ================= */}
       {activeStage === "purchase" && (
         <>
-          {/* Subheader */}
-          <div className={styles.subHeaderRow}>
-            <span className={styles.leadCountText}>
-              {normalizedQuery
-                ? `Showing ${filteredPurchaseOpportunities.length} of ${purchaseOpportunities.length} purchases`
-                : `${purchaseOpportunities.length} interest${purchaseOpportunities.length === 1 ? "" : "s"} — one customer can have many, each travels its own stages`}
-            </span>
-          </div>
+          {normalizedQuery && (
+            <div className={styles.subHeaderRow}>
+              <span className={styles.leadCountText}>
+                Showing {filteredPurchaseOpportunities.length} of{" "}
+                {purchaseOpportunities.length} purchases
+              </span>
+            </div>
+          )}
 
           {filteredPurchaseOpportunities.length > 0 ? (
             <div className={styles.leadsGrid}>
@@ -2793,14 +2793,14 @@ export default function SalesFunnelPage({
       {/* ================= STAGE 6: FAILS TAB ================= */}
       {activeStage === "fails" && (
         <>
-          {/* Subheader */}
-          <div className={styles.subHeaderRow}>
-            <span className={styles.leadCountText}>
-              {normalizedQuery
-                ? `Showing ${filteredFailsOpportunities.length} of ${failsOpportunities.length} fails`
-                : `${failsOpportunities.length} interest${failsOpportunities.length === 1 ? "" : "s"} — one customer can have many, each travels its own stages`}
-            </span>
-          </div>
+          {normalizedQuery && (
+            <div className={styles.subHeaderRow}>
+              <span className={styles.leadCountText}>
+                Showing {filteredFailsOpportunities.length} of{" "}
+                {failsOpportunities.length} fails
+              </span>
+            </div>
+          )}
 
           {filteredFailsOpportunities.length > 0 ? (
             <div className={styles.leadsGrid}>
@@ -3035,14 +3035,14 @@ export default function SalesFunnelPage({
       {/* ================= STAGE 7: PRODUCTS TAB ================= */}
       {activeStage === "products" && (
         <>
-          {/* Subheader */}
-          <div className={styles.subHeaderRow}>
-            <span className={styles.leadCountText}>
-              {normalizedQuery
-                ? `Showing ${filteredFunnelProducts.length} of ${funnelProducts.length} products`
-                : `${funnelProducts.length} products — the catalog behind every interest and purchase`}
-            </span>
-          </div>
+          {normalizedQuery && (
+            <div className={styles.subHeaderRow}>
+              <span className={styles.leadCountText}>
+                Showing {filteredFunnelProducts.length} of{" "}
+                {funnelProducts.length} products
+              </span>
+            </div>
+          )}
 
           {filteredFunnelProducts.length > 0 ? (
             <div className={styles.leadsGrid}>
