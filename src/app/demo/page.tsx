@@ -339,12 +339,25 @@ export default function DemoPage() {
     setIsModalOpen(true);
   };
 
+  const applyAvailabilityFromResponse = (res: unknown) => {
+    const resObj = (res ?? {}) as Record<string, unknown>;
+    const metaObj = (resObj.meta ?? {}) as Record<string, unknown>;
+    const activeMap = (resObj.active_demo_products ?? metaObj.active_demo_products) as
+      | Record<string, unknown>
+      | undefined;
+    if (activeMap && typeof activeMap === "object") {
+      setActiveDemoProducts(activeMap);
+    }
+  };
+
   const handleDeleteDemo = async (id: string) => {
     if (confirm("Are you sure you want to remove this demo?")) {
       try {
-        await demosService.remove(id);
-        setDemos(demos.filter((d) => d.id !== id));
+        const res = await demosService.remove(id);
+        setDemos((prev) => prev.filter((d) => d.id !== id));
+        applyAvailabilityFromResponse(res);
         void refreshLookups();
+        setRealtimeTick((t) => t + 1);
         emitToast("success", "Demo removed.");
       } catch (err) {
         emitToast(
@@ -463,6 +476,7 @@ export default function DemoPage() {
       if (editingDemoId) {
         const res = await demosService.update(editingDemoId, payload);
         resolveTargetId(editingDemoId);
+        applyAvailabilityFromResponse(res);
         const mapped = res.data
           ? mapDemoFromApi(res.data as Record<string, unknown>)
           : null;
@@ -491,6 +505,7 @@ export default function DemoPage() {
         const res = await demosService.create(payload);
         savedId = String(res.data?.id ?? "");
         resolveTargetId(savedId);
+        applyAvailabilityFromResponse(res);
         const newDemo: DemoItem = res.data
           ? mapDemoFromApi(res.data as Record<string, unknown>)
           : {
@@ -513,6 +528,7 @@ export default function DemoPage() {
       }
       setIsModalOpen(false);
       void refreshLookups();
+      setRealtimeTick((t) => t + 1);
     } catch (err) {
       savedId = "";
       rejectTarget();
