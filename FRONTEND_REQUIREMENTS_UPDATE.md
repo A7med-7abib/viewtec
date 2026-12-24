@@ -813,3 +813,42 @@ In **Add / Edit Conference** (`POST /api/v1/conferences` and `PUT /api/v1/confer
    - Always conditionally render (hide, not just disable) buttons based on each record's `can.update`, `can.delete`, `can.mark_paid`, `can.complete`, `can.cancel`.
 4. **Calendar Filter Chips / Legend:**
    - Hide the `Demos` / `Conferences` filter chips on `/calendar` when `currentUser.actions.demos.view === false` or `currentUser.actions.conferences.view === false`.
+
+---
+
+## 31. Real-Time Synchronization via Laravel Reverb + Laravel Echo + TanStack Query
+
+### Backend Implementation Ready
+1. **Laravel Reverb Installed & Configured (`laravel/reverb` v1.15):**
+   - Private channel authentication endpoint: **`POST /api/v1/broadcasting/auth`** (authenticated via Sanctum cookies or Bearer token, already covered by CORS and `/api/v1/*` rewrites).
+   - Local WebSocket server command: `php artisan reverb:start` (set `BROADCAST_CONNECTION=reverb` in `.env` when running Reverb locally; defaults to `log` so local dev never fails if Reverb is stopped).
+2. **Private Channels (`routes/channels.php`):**
+   - `App.Models.User.{id}` — authenticated active user's own channel (receives real-time Laravel notifications, `user.permissions.changed`, and private `visits`/`trips`/`tasks` invalidations).
+   - `workspace.shared` — all authenticated active users (receives tiny `workspace.data.changed` invalidation signals for `centers`, `doctors`, `demos`, `sales`, `funnel`, `conferences`, `products`, `lookups`).
+   - `workspace.admin` — active Admin users only (receives `users` and all private `visits`/`trips`/`tasks` invalidations).
+3. **Broadcast Events (Zero Sensitive Data Over WebSockets):**
+   - **`.workspace.data.changed`** payload:
+     ```json
+     { "entity": "sales", "action": "updated", "id": 42, "actor_id": 5, "occurred_at": "2026-12-24T17:15:00+00:00" }
+     ```
+   - **`.user.permissions.changed`** (on `App.Models.User.{id}`) payload:
+     ```json
+     { "user_id": 5, "reason": "permissions_updated", "occurred_at": "2026-12-24T17:15:00+00:00" }
+     ```
+     (`reason` values: `permissions_updated`, `account_updated`, `account_deactivated`, `account_activated`, `account_archived`.)
+   - **In-App Notifications (`.notification(...)` on `App.Models.User.{id}`)**: `ExportReady`, `NewEngineerCreated`, `InstallmentOverdue`, and `ConferenceDigest` all broadcast live when the user has `in_app_alerts` enabled.
+
+### Frontend Action Items (`laravel-echo` + `pusher-js` + TanStack Query)
+1. **Install Packages:** `npm install laravel-echo pusher-js` (plus `@tanstack/react-query` if not already installed).
+2. **Echo Client Setup (`src/lib/echo.ts`):**
+   - Use `broadcaster: "reverb"`, `key: process.env.NEXT_PUBLIC_REVERB_APP_KEY`, `wsHost`, `wsPort`, `wssPort`, `forceTLS`, and `authEndpoint: "/api/v1/broadcasting/auth"` with `withCredentials: true` (and `X-XSRF-TOKEN` cookie or `Authorization: Bearer ...` header).
+3. **Subscribe & Invalidate Queries (Do Not Manually Merge Payloads):**
+   - On `Echo.private(\`App.Models.User.\${user.id}\`)`:
+     - `.notification(() => queryClient.invalidateQueries({ queryKey: ["notifications"] }))`
+     - `.listen(".user.permissions.changed", (e) => { ... })` → immediately refetch `/api/v1/auth/me` (and sign out if `reason === "account_deactivated"` or `"account_archived"`).
+     - `.listen(".workspace.data.changed", ({ entity }) => invalidateEntity(entity))`
+   - On `Echo.private("workspace.shared")`:
+     - `.listen(".workspace.data.changed", ({ entity, actor_id }) => { if (actor_id !== user.id) invalidateEntity(entity); })`
+   - If `user.role === "admin"`, also subscribe to `Echo.private("workspace.admin")` and invalidate `dashboard`, `team`, `users`, and `calendar` queries.
+4. **Same-VPS Nginx Proxy Note (Deployment):**
+   - Route `/app` and `/apps` to `http://127.0.0.1:8080` with `proxy_http_version 1.1`, `Upgrade $http_upgrade`, and `Connection "Upgrade"`, and run `php artisan reverb:start` under Supervisor.

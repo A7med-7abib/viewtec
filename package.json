@@ -17,7 +17,9 @@
     "@fortawesome/react-fontawesome": "^3.5.0",
     "axios": "^1.21.1",
     "bootstrap": "^5.3.9",
+    "laravel-echo": "^2.6.5",
     "next": "16.4.6",
+    "pusher-js": "^8.6.0",
     "react": "19.3.0",
     "react-dom": "19.3.0"
   },

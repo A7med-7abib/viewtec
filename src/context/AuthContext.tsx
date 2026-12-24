@@ -13,11 +13,18 @@ import { usePathname, useRouter } from "next/navigation";
 import {
   ApiRequestError,
   authService,
+  emitToast,
   lookupsService,
   setApiLocale,
   settingsService,
   subscribeToAuthEvents,
 } from "@/lib/api";
+import { disconnectEcho, getEcho } from "@/lib/echo";
+import {
+  emitWorkspaceDataChanged,
+  type UserPermissionsChangedEvent,
+  type WorkspaceDataChangedEvent,
+} from "@/lib/realtime";
 import {
   canShowAdminPanel,
   canShowCalendarPage,
@@ -237,10 +244,66 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [loadNotifications, refreshLookups, router]
   );
 
+  // Subscribe to Laravel Reverb private channels when authenticated
+  useEffect(() => {
+    if (!user?.id) return;
+    const echo = getEcho();
+    if (!echo) return;
+
+    const userId = String(user.id);
+    const isAdmin = user.role === "admin";
+    const userChannelName = `App.Models.User.${userId}`;
+
+    const userChannel = echo.private(userChannelName);
+    userChannel.notification(() => {
+      void loadNotifications();
+    });
+    userChannel.listen(".user.permissions.changed", (event: UserPermissionsChangedEvent) => {
+      if (event?.reason === "account_deactivated" || event?.reason === "account_archived") {
+        disconnectEcho();
+        setUser(null);
+        setNotifications([]);
+        emitToast("error", "Your account access has been revoked.");
+        router.replace("/login");
+        return;
+      }
+      void refreshAuth();
+    });
+    userChannel.listen(".workspace.data.changed", (event: WorkspaceDataChangedEvent) => {
+      emitWorkspaceDataChanged(event);
+    });
+
+    const sharedChannel = echo.private("workspace.shared");
+    sharedChannel.listen(".workspace.data.changed", (event: WorkspaceDataChangedEvent) => {
+      if (String(event?.actor_id ?? "") !== userId) {
+        if (event?.entity === "lookups") {
+          void refreshLookups();
+        }
+        emitWorkspaceDataChanged(event);
+      }
+    });
+
+    const adminChannel = isAdmin ? echo.private("workspace.admin") : null;
+    if (adminChannel) {
+      adminChannel.listen(".workspace.data.changed", (event: WorkspaceDataChangedEvent) => {
+        emitWorkspaceDataChanged(event);
+      });
+    }
+
+    return () => {
+      echo.leave(userChannelName);
+      echo.leave("workspace.shared");
+      if (isAdmin) {
+        echo.leave("workspace.admin");
+      }
+    };
+  }, [loadNotifications, refreshAuth, refreshLookups, router, user?.id, user?.role]);
+
   const logout = useCallback(async () => {
     try {
       await authService.logout();
     } finally {
+      disconnectEcho();
       setUser(null);
       setNotifications([]);
       router.replace("/login");
