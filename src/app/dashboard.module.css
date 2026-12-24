@@ -712,7 +712,9 @@
 
 .barRect {
   cursor: pointer;
-  transition: fill-opacity 0.15s ease, opacity 0.15s ease;
+  transition:
+    fill-opacity 0.15s ease,
+    opacity 0.15s ease;
 }
 
 .barRect:hover {
@@ -738,7 +740,9 @@
   font-size: 11px;
   color: #334155;
   cursor: pointer;
-  transition: background-color 0.15s ease, border-color 0.15s ease;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease;
   max-width: 100%;
 }
 
@@ -781,7 +785,9 @@
   border: 1px solid #e2e8f0;
   border-left-width: 3px;
   cursor: pointer;
-  transition: background-color 0.15s ease, border-color 0.15s ease;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease;
 }
 
 .stageMetaCard:hover,
