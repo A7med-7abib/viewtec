@@ -243,23 +243,66 @@ export default function TopBar({
                 </div>
                 <div className={styles.notifList}>
                   {Array.isArray(notifications) && notifications.length > 0 ? (
-                    notifications.slice(0, 6).map((n, idx) => {
-                      const rawTitle = String(n.title ?? n.type ?? "Update");
-                      const shortClass = rawTitle.includes("\\")
+                    notifications.slice(0, 8).map((n, idx) => {
+                      const dataObj = (n.data ?? {}) as Record<string, unknown>;
+                      const kind = String(dataObj.kind ?? "").toLowerCase();
+                      const rawTitle = String(
+                        n.title ?? dataObj.title ?? n.type ?? "Update"
+                      );
+                      const displayTitle = rawTitle.includes("\\")
                         ? (rawTitle.split("\\").pop() ?? rawTitle).replace(/([a-z])([A-Z])/g, "$1 $2")
                         : rawTitle;
                       const bodyText =
                         n.message ??
                         n.body ??
-                        (typeof n.data?.message === "string" ? n.data.message : undefined);
+                        (typeof dataObj.message === "string" ? dataObj.message : undefined);
+                      const previewItems =
+                        kind === "daily_calendar" && Array.isArray(dataObj.items)
+                          ? (dataObj.items as Array<Record<string, unknown>>).slice(0, 5)
+                          : [];
+                      const targetHref =
+                        kind === "daily_calendar"
+                          ? "/calendar"
+                          : kind === "demo_created"
+                            ? "/demo"
+                            : null;
                       return (
                         <div key={String(n.id ?? idx)} className={styles.notifItem}>
-                          <div className={styles.notifItemContent}>
-                            <div style={{ fontWeight: 600 }}>{shortClass}</div>
+                          <div
+                            className={styles.notifItemContent}
+                            style={targetHref ? { cursor: "pointer" } : undefined}
+                            onClick={() => {
+                              if (targetHref) {
+                                router.push(targetHref);
+                                setNotifOpen(false);
+                              }
+                            }}
+                          >
+                            <div style={{ fontWeight: 600 }}>{displayTitle}</div>
                             {Boolean(bodyText) && (
                               <div style={{ color: "#64748b", fontSize: 12 }}>
                                 {String(bodyText)}
                               </div>
+                            )}
+                            {previewItems.length > 0 && (
+                              <ul
+                                style={{
+                                  margin: "5px 0 0",
+                                  paddingInlineStart: 16,
+                                  fontSize: 11.5,
+                                  color: "#475569",
+                                  display: "flex",
+                                  flexDirection: "column",
+                                  gap: 2,
+                                }}
+                              >
+                                {previewItems.map((it, i) => (
+                                  <li key={i}>
+                                    {String(it.title ?? it.label ?? it.name ?? "Scheduled item")}
+                                    {it.start_time ? ` · ${String(it.start_time).slice(0, 5)}` : ""}
+                                  </li>
+                                ))}
+                              </ul>
                             )}
                           </div>
                           {n.id !== undefined && n.id !== null && (
