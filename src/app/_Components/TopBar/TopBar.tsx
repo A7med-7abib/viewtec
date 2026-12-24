@@ -19,12 +19,20 @@ import {
 import styles from "./TopBar.module.css";
 import { useAuth } from "@/context/AuthContext";
 import {
+  canShowAdminPanel,
   canShowCalendarPage,
+  canShowCentersPage,
+  canShowConferencesPage,
   canShowDashboardPage,
+  canShowDemosPage,
+  canShowDoctorsPage,
+  canShowFunnelPage,
   canShowProductsPage,
+  canShowSalesPage,
   canShowTeamPage,
   canShowTransportationPage,
   canShowVisitsPage,
+  formatRoleLabel,
 } from "@/lib/permissions";
 import { t } from "@/i18n/translations";
 
@@ -81,9 +89,15 @@ export default function TopBar({
       if (item.path === "/team") return canShowTeamPage(user);
       if (item.path === "/products") return canShowProductsPage(user);
       if (item.path === "/calendar") return canShowCalendarPage(user);
+      if (item.path === "/doctors") return canShowDoctorsPage(user);
+      if (item.path === "/centers") return canShowCentersPage(user);
+      if (item.path === "/demo") return canShowDemosPage(user);
       if (item.path === "/visits") return canShowVisitsPage(user);
+      if (item.path === "/sales") return canShowSalesPage(user);
+      if (item.path === "/funnel") return canShowFunnelPage(user);
       if (item.path === "/transportation") return canShowTransportationPage(user);
-      if (item.path === "/admin") return user?.role === "admin";
+      if (item.path === "/events") return canShowConferencesPage(user);
+      if (item.path === "/admin") return canShowAdminPanel(user);
       return true;
     });
   }, [user]);
@@ -275,7 +289,9 @@ export default function TopBar({
               <div className={styles.userAvatar}>{initials}</div>
               <div className={styles.userMeta}>
                 <span className={styles.userName}>{user.name}</span>
-                <span className={styles.userRole}>{t(user.role, locale)}</span>
+                <span className={styles.userRole}>
+                  {t(formatRoleLabel(user.role, user.role_label), locale)}
+                </span>
               </div>
               <button
                 type="button"

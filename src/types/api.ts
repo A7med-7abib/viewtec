@@ -1,4 +1,9 @@
-export type UserRole = "engineer" | "admin";
+export type UserRole =
+  | "admin"
+  | "sales_representative"
+  | "engineering"
+  | "management"
+  | "engineer";
 
 export type ModuleKey =
   | "centers"
@@ -11,6 +16,17 @@ export type ModuleKey =
   | "tasks"
   | "conferences";
 
+export type PermissionPageKey =
+  | "calendar"
+  | "doctors"
+  | "centers"
+  | "demos"
+  | "visits"
+  | "sales"
+  | "funnel"
+  | "trips"
+  | "conferences";
+
 export type ModulePermissionLevel = "view_only" | "view_and_edit";
 
 export interface UserNavigation {
@@ -20,13 +36,20 @@ export interface UserNavigation {
   show_admin_dashboard?: boolean;
   show_admin_panel?: boolean;
   show_calendar_page?: boolean;
+  show_doctors_page?: boolean;
+  show_centers_page?: boolean;
+  show_demos_page?: boolean;
   show_visits_page?: boolean;
+  show_sales_page?: boolean;
+  show_funnel_page?: boolean;
   show_transportation_page?: boolean;
+  show_conferences_page?: boolean;
   [key: string]: unknown;
 }
 
 export interface UserPermissions {
   modules?: Partial<Record<ModuleKey, ModulePermissionLevel>>;
+  pages?: Partial<Record<PermissionPageKey, boolean>>;
   can_mark_installments_paid?: boolean;
   [key: string]: unknown;
 }
@@ -36,6 +59,7 @@ export interface AuthUser {
   name: string;
   email: string;
   role: UserRole;
+  role_label?: string;
   must_change_password?: boolean;
   email_verified?: boolean;
   email_verified_at?: string | null;

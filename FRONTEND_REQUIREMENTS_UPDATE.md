@@ -731,3 +731,44 @@ In **Add / Edit Conference** (`POST /api/v1/conferences` and `PUT /api/v1/confer
 1. **Replace `<select>` With `<input type="number">` (`Create Sale`, `Edit Sale`, & `Funnel Purchase`):**
    - Change **Number of installments `*`** from the fixed `<select>` (`2, 3, 4, 6, 12`) to `<input type="number" min={1} max={60} step={1} />` (with `onWheel` disabled per Section 27).
    - Guard against empty/intermediate typing states before calling `POST /api/v1/sales/preview` or computing the local schedule preview (clamp/validate `1 <= count <= 60`, integer only).
+
+---
+
+## 29. System Roles Update, User Form Cleanup, Engineer Profile Calendar Sync & Page Visibility Permissions
+
+### Backend Changes Implemented
+1. **Updated System Roles (`App\Enums\Role` & `GET /api/v1/lookups`):**
+   - Roles are now:
+     - `sales_representative` — `Sales Representative` / `مندوب مبيعات`
+     - `engineering` — `Engineering` / `هندسة`
+     - `management` — `Management` / `الإدارة`
+     - `admin` — `Admin` / `مدير النظام`
+   - All three non-admin roles (`sales_representative`, `engineering`, `management`) inherit the exact same permissions, capabilities, and private ownership scoping (`visits`, `trips`, `tasks`) that `engineer` previously had.
+   - Migration `2026_12_24_000001_update_roles_to_sales_engineering_management_admin.php` updates existing `role = 'engineer'` records to `'engineering'` and bumps the lookups cache. Legacy `'engineer'` inputs sent to `POST/PATCH /api/v1/admin/users` are automatically normalized to `'engineering'`.
+2. **Removed `region` and `job_title` From User Insert / Update:**
+   - `StoreUserRequest` and `UpdateUserRequest` no longer validate or persist `region_id`, `region`, or `job_title` (extra legacy fields are safely ignored).
+   - Existing database columns remain nullable for backward compatibility with historical data and dashboard analytics.
+3. **Engineer Profile Calendar (`GET /api/v1/admin/users/{id}/profile`):**
+   - `weekly_plan` now returns `from`, `to`, `scope: "own"`, and a unified sorted **`items`** array matching the exact schema of `GET /api/v1/calendar` (combining the target engineer's own `tasks`, `demos`, and active `conferences`), alongside the existing `summary`, `tasks`, `demos`, and `conferences` keys.
+4. **Per-User Page Visibility Permissions (`permissions.pages` & `navigation`):**
+   - Added `pages` boolean map inside `users.permissions`:
+     `calendar`, `doctors`, `centers`, `demos`, `visits`, `sales`, `funnel`, `trips`, `conferences` (all default to `true` for existing/new non-admin users; Admin always has full access).
+   - Updated `PUT` / `PATCH /api/v1/admin/users/{user}/permissions` (and embedded `permissions` in `POST/PATCH /api/v1/admin/users`) to accept `pages.<key>: boolean`.
+   - `UserResource.navigation` now returns per-user visibility flags for every page:
+     `show_dashboard_page`, `show_team_page`, `show_products_page`, `show_admin_dashboard`, `show_admin_panel`, `show_calendar_page`, `show_doctors_page`, `show_centers_page`, `show_demos_page`, `show_visits_page`, `show_sales_page`, `show_funnel_page`, `show_transportation_page`, `show_conferences_page`.
+   - Enforced server-side in all 9 module policies (`CenterPolicy`, `DoctorPolicy`, `DemoPolicy`, `VisitPolicy`, `SalePolicy`, `OpportunityPolicy`, `TripPolicy`, `TaskPolicy`, `ConferencePolicy`) and `CalendarController::index()` — hidden pages return `403 Forbidden`.
+
+### Frontend Action Items
+1. **Role Dropdowns & Badges (`/admin`, `/team`):**
+   - Populate role selectors from `lookups.enums.roles` (or use `sales_representative`, `engineering`, `management`, `admin`).
+   - Display `user.role_label` returned by the API.
+   - Treat any `role !== "admin"` as a non-admin workspace user (relying on `user.navigation.*` flags rather than hardcoding `role === "engineer"`).
+2. **Remove `Region` & `Job Title` Inputs From User Create/Edit Modals (`/admin`):**
+   - Remove the **Region** and **Job title** fields from the Add/Edit User forms (keep Name, Email, Phone, Role, Status, Notes, Temporary Password, and Permissions).
+3. **Engineer Profile Calendar View (`/team` → View Profile):**
+   - Render the **same calendar component** the engineer sees on `/calendar` using `profile.weekly_plan.items` (or `GET /api/v1/calendar?engineer_id=${userId}&from=...&to=...`), replacing the old Admin-only weekly task table/calendar layout.
+4. **Admin Permissions Panel — Page Visibility Toggles (`/admin`):**
+   - Add a **Visible Pages** section (toggle checkboxes for `Calendar`, `Doctors`, `Centers`, `Demos`, `Visits`, `Sales`, `Sales Funnel`, `Transportation`, `Conferences`) inside each user's Permissions modal in Admin Panel.
+   - Submit changes via `PATCH /api/v1/admin/users/${user.id}/permissions` with `{ pages: { ... } }`.
+5. **Sidebar & Route Guards:**
+   - Gate sidebar links and page routes using `currentUser.navigation.show_*_page` (redirecting to the first visible page if a user manually navigates to a hidden route or receives `403`).

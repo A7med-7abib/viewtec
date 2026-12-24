@@ -39,6 +39,7 @@ import {
   adminUsersService,
   ApiRequestError,
   emitToast,
+  extractEnumOptions,
   formatShortDate,
   makeInitials,
   syncVoiceTranscriptToSavedRecord,
@@ -48,8 +49,14 @@ import { useAuth } from "@/context/AuthContext";
 import { useVoice } from "@/context/VoiceContext";
 import { useAsyncExport } from "@/hooks/useAsyncExport";
 import { downloadCsvFile } from "@/lib/csvExport";
-import { WORKSPACE_MODULES } from "@/lib/permissions";
-import type { ModulePermissionLevel } from "@/types/api";
+import {
+  createDefaultPagePermissions,
+  DEFAULT_ROLE_OPTIONS,
+  formatRoleLabel,
+  PERMISSION_PAGES,
+  WORKSPACE_MODULES,
+} from "@/lib/permissions";
+import type { ModulePermissionLevel, PermissionPageKey } from "@/types/api";
 import VoiceRecorderButton from "../_Components/VoiceRecorderButton/VoiceRecorderButton";
 
 const TRASH_TYPES: Array<{ value: TrashResourceType; label: string }> = [
@@ -121,7 +128,7 @@ export default function AdminPage() {
 
   // Filter / Search State
   const [userSearch, setUserSearch] = useState("");
-  const [roleFilter, setRoleFilter] = useState<"all" | "admin" | "engineer">("all");
+  const [roleFilter, setRoleFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "disabled">("all");
   const [trashSearch, setTrashSearch] = useState("");
 
@@ -132,9 +139,7 @@ export default function AdminPage() {
   const [formEmail, setFormEmail] = useState("");
   const [formPhone, setFormPhone] = useState("");
   const [phoneError, setPhoneError] = useState<string | null>(null);
-  const [formJobTitle, setFormJobTitle] = useState("");
-  const [formRegionId, setFormRegionId] = useState("");
-  const [formRole, setFormRole] = useState<"engineer" | "admin">("engineer");
+  const [formRole, setFormRole] = useState<string>("engineering");
   const [formStatus, setFormStatus] = useState<"active" | "disabled">("active");
   const [formPassword, setFormPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -145,6 +150,9 @@ export default function AdminPage() {
   const [permUser, setPermUser] = useState<Record<string, unknown> | null>(null);
   const [permModules, setPermModules] = useState<Record<string, ModulePermissionLevel>>(
     () => createDefaultModulePermissions()
+  );
+  const [permPages, setPermPages] = useState<Record<PermissionPageKey, boolean>>(
+    () => createDefaultPagePermissions()
   );
   const [permCanMarkPaid, setPermCanMarkPaid] = useState(false);
   const [savingPerms, setSavingPerms] = useState(false);
@@ -157,6 +165,12 @@ export default function AdminPage() {
   const [freqMonths, setFreqMonths] = useState("1");
   const [freqIsActive, setFreqIsActive] = useState(true);
   const [savingFreq, setSavingFreq] = useState(false);
+
+  const roleOptions = useMemo(() => {
+    const opts = extractEnumOptions(lookups?.enums?.roles);
+    if (opts.length > 0) return opts;
+    return DEFAULT_ROLE_OPTIONS;
+  }, [lookups?.enums?.roles]);
 
   const regionOptions = useMemo(() => {
     const raw = (
@@ -335,9 +349,7 @@ export default function AdminPage() {
     setFormEmail("");
     setFormPhone("");
     setPhoneError(null);
-    setFormJobTitle("");
-    setFormRegionId(regionOptions[0]?.id ?? "");
-    setFormRole("engineer");
+    setFormRole("engineering");
     setFormStatus("active");
     setFormPassword("");
     setShowPassword(false);
@@ -347,17 +359,14 @@ export default function AdminPage() {
 
   const handleOpenEditUser = (u: Record<string, unknown>) => {
     const id = String(u.id ?? "");
-    const regionObj = (u.region ?? null) as Record<string, unknown> | null;
-    const rawRegionId = u.region_id ?? regionObj?.id ?? "";
     const active = isUserActive(u);
+    const rawRole = String(u.role ?? "engineering").toLowerCase();
     setEditingUserId(id);
     setFormName(String(u.name ?? ""));
     setFormEmail(String(u.email ?? ""));
     setFormPhone(String(u.phone ?? ""));
     setPhoneError(null);
-    setFormJobTitle(String(u.job_title ?? ""));
-    setFormRegionId(rawRegionId ? String(rawRegionId) : regionOptions[0]?.id ?? "");
-    setFormRole(String(u.role ?? "engineer") === "admin" ? "admin" : "engineer");
+    setFormRole(rawRole === "engineer" ? "engineering" : rawRole);
     setFormStatus(active ? "active" : "disabled");
     setFormPassword("");
     setShowPassword(false);
@@ -406,8 +415,6 @@ export default function AdminPage() {
       name: formName.trim(),
       email: formEmail.trim(),
       phone: formPhone.trim() || null,
-      job_title: formJobTitle.trim() || null,
-      region_id: formRegionId ? Number(formRegionId) : null,
       role: formRole,
       status: formStatus,
       notes: existingNotes || null,
@@ -459,15 +466,20 @@ export default function AdminPage() {
   const handleOpenPermissions = async (u: Record<string, unknown>) => {
     setPermUser(u);
     const defaults = createDefaultModulePermissions();
+    const defaultPages = createDefaultPagePermissions();
     const rawPerms = (u.permissions ?? {}) as Record<string, unknown>;
     const rawMods = (rawPerms.modules ?? {}) as Record<string, ModulePermissionLevel>;
+    const rawPages = (rawPerms.pages ?? {}) as Partial<Record<PermissionPageKey, boolean>>;
     setPermModules({ ...defaults, ...rawMods });
+    setPermPages({ ...defaultPages, ...rawPages });
     setPermCanMarkPaid(rawPerms.can_mark_installments_paid === true);
     try {
       const res = await adminUsersService.get(String(u.id));
       const pObj = (res.data?.permissions ?? {}) as Record<string, unknown>;
       const mods = (pObj.modules ?? {}) as Record<string, ModulePermissionLevel>;
+      const pgs = (pObj.pages ?? {}) as Partial<Record<PermissionPageKey, boolean>>;
       setPermModules({ ...defaults, ...mods });
+      setPermPages({ ...defaultPages, ...pgs });
       setPermCanMarkPaid(pObj.can_mark_installments_paid === true);
     } catch {
       // Keep current permissions if detail fetch fails
@@ -481,6 +493,7 @@ export default function AdminPage() {
     try {
       await adminUsersService.updatePermissions(targetId, {
         modules: permModules,
+        pages: permPages,
         can_mark_installments_paid: permCanMarkPaid,
       });
       setUsers((prev) =>
@@ -490,6 +503,7 @@ export default function AdminPage() {
                 ...u,
                 permissions: {
                   modules: permModules,
+                  pages: permPages,
                   can_mark_installments_paid: permCanMarkPaid,
                 },
               }
@@ -673,7 +687,7 @@ export default function AdminPage() {
             </button>
             <button type="button" className={styles.addBtn} onClick={handleOpenAddUser}>
               <FontAwesomeIcon icon={faPlus} />
-              <span>Add Engineer</span>
+              <span>Add User</span>
             </button>
           </div>
         )}
@@ -767,13 +781,14 @@ export default function AdminPage() {
                 <select
                   className={styles.filterSelect}
                   value={roleFilter}
-                  onChange={(e) =>
-                    setRoleFilter(e.target.value as "all" | "admin" | "engineer")
-                  }
+                  onChange={(e) => setRoleFilter(e.target.value)}
                 >
                   <option value="all">All roles</option>
-                  <option value="engineer">Engineer</option>
-                  <option value="admin">Admin</option>
+                  {roleOptions.map((r) => (
+                    <option key={r.value} value={r.value}>
+                      {r.label}
+                    </option>
+                  ))}
                 </select>
                 <FontAwesomeIcon icon={faChevronDown} className={styles.selectChevron} />
               </div>
@@ -869,7 +884,7 @@ export default function AdminPage() {
                               }`}
                             >
                               {role === "admin" && <FontAwesomeIcon icon={faUserShield} />}
-                              {role}
+                              {formatRoleLabel(u.role, u.role_label)}
                             </span>
                           </td>
                           <td className={styles.td}>
@@ -1215,12 +1230,12 @@ export default function AdminPage() {
             <div className={styles.modalHeader}>
               <div>
                 <h2 className={styles.modalTitle}>
-                  {editingUserId ? "Edit Account" : "Add Engineer"}
+                  {editingUserId ? "Edit Account" : "Add User"}
                 </h2>
                 <p className={styles.modalSubtitle}>
                   {editingUserId
-                    ? "Update account profile, assigned region, role, and access status."
-                    : "Create a new team member account with assigned role and region."}
+                    ? "Update account profile, role, and access status."
+                    : "Create a new team member account with assigned role."}
                 </p>
               </div>
               <button
@@ -1283,49 +1298,20 @@ export default function AdminPage() {
                   )}
                 </div>
 
-                <div className={styles.formField}>
-                  <label className={styles.formLabel}>Job Title</label>
-                  <input
-                    type="text"
-                    className={styles.input}
-                    placeholder="Field Application Engineer"
-                    value={formJobTitle}
-                    onChange={(e) => setFormJobTitle(e.target.value)}
-                  />
-                </div>
-
-                <div className={styles.formGridThree}>
-                  <div className={styles.formField}>
-                    <label className={styles.formLabel}>Region</label>
-                    <div className={styles.filterSelectWrapper}>
-                      <select
-                        className={styles.select}
-                        value={formRegionId}
-                        onChange={(e) => setFormRegionId(e.target.value)}
-                      >
-                        <option value="">Select region...</option>
-                        {regionOptions.map((r) => (
-                          <option key={r.id} value={r.id}>
-                            {r.name}
-                          </option>
-                        ))}
-                      </select>
-                      <FontAwesomeIcon icon={faChevronDown} className={styles.selectChevron} />
-                    </div>
-                  </div>
-
+                <div className={styles.formGrid}>
                   <div className={styles.formField}>
                     <label className={styles.formLabel}>Role</label>
                     <div className={styles.filterSelectWrapper}>
                       <select
                         className={styles.select}
                         value={formRole}
-                        onChange={(e) =>
-                          setFormRole(e.target.value === "admin" ? "admin" : "engineer")
-                        }
+                        onChange={(e) => setFormRole(e.target.value)}
                       >
-                        <option value="engineer">Engineer</option>
-                        <option value="admin">Admin</option>
+                        {roleOptions.map((r) => (
+                          <option key={r.value} value={r.value}>
+                            {r.label}
+                          </option>
+                        ))}
                       </select>
                       <FontAwesomeIcon icon={faChevronDown} className={styles.selectChevron} />
                     </div>
@@ -1439,6 +1425,68 @@ export default function AdminPage() {
             </div>
 
             <div className={styles.permList}>
+              <div
+                style={{
+                  fontSize: 11.5,
+                  fontWeight: 700,
+                  textTransform: "uppercase",
+                  letterSpacing: "0.04em",
+                  color: "#64748b",
+                  marginBottom: 4,
+                }}
+              >
+                Visible Pages
+              </div>
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))",
+                  gap: 8,
+                  marginBottom: 14,
+                  padding: 12,
+                  borderRadius: 10,
+                  backgroundColor: "#f8fafc",
+                  border: "1px solid #e2e8f0",
+                }}
+              >
+                {PERMISSION_PAGES.map((pg) => (
+                  <label
+                    key={pg.key}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: 8,
+                      fontSize: 13,
+                      fontWeight: 500,
+                      color: "#1e293b",
+                      cursor: "pointer",
+                      margin: 0,
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={permPages[pg.key] !== false}
+                      onChange={(e) =>
+                        setPermPages((prev) => ({ ...prev, [pg.key]: e.target.checked }))
+                      }
+                    />
+                    <span>{pg.label}</span>
+                  </label>
+                ))}
+              </div>
+
+              <div
+                style={{
+                  fontSize: 11.5,
+                  fontWeight: 700,
+                  textTransform: "uppercase",
+                  letterSpacing: "0.04em",
+                  color: "#64748b",
+                  marginBottom: 4,
+                }}
+              >
+                Module Access
+              </div>
               {WORKSPACE_MODULES.map((mod) => {
                 const val = permModules[mod.key] ?? "view_and_edit";
                 return (

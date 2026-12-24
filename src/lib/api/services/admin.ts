@@ -53,11 +53,12 @@ export const adminUsersService = {
   async updatePermissions(
     userId: string | number,
     payload: {
-      modules: Record<string, "view_only" | "view_and_edit">;
-      can_mark_installments_paid: boolean;
+      modules?: Record<string, "view_only" | "view_and_edit">;
+      pages?: Record<string, boolean>;
+      can_mark_installments_paid?: boolean;
     }
   ): Promise<DataResponse<Record<string, unknown>>> {
-    const res = await apiClient.put<DataResponse<Record<string, unknown>>>(
+    const res = await apiClient.patch<DataResponse<Record<string, unknown>>>(
       `/api/v1/admin/users/${userId}/permissions`,
       payload
     );

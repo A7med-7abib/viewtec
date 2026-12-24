@@ -19,9 +19,19 @@ import {
   subscribeToAuthEvents,
 } from "@/lib/api";
 import {
+  canShowAdminPanel,
+  canShowCalendarPage,
+  canShowCentersPage,
+  canShowConferencesPage,
   canShowDashboardPage,
+  canShowDemosPage,
+  canShowDoctorsPage,
+  canShowFunnelPage,
   canShowProductsPage,
+  canShowSalesPage,
   canShowTeamPage,
+  canShowTransportationPage,
+  canShowVisitsPage,
   getDefaultLandingRoute,
 } from "@/lib/permissions";
 import type {
@@ -167,7 +177,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, [authErrorMessage, backendOffline, isPublicAuthRoute, loading, router, user]);
 
-  // Guard admin-only routes (/, /dashboard, /team, /products, /admin)
+  // Guard admin-only and hidden-by-permission routes
   useEffect(() => {
     if (loading || !user || !pathname) return;
     const fallbackRoute = getDefaultLandingRoute(user);
@@ -183,7 +193,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       !canShowProductsPage(user)
     ) {
       router.replace(fallbackRoute);
-    } else if (pathname.startsWith("/admin") && user.role !== "admin") {
+    } else if (pathname.startsWith("/admin") && !canShowAdminPanel(user)) {
+      router.replace(fallbackRoute);
+    } else if (pathname.startsWith("/calendar") && !canShowCalendarPage(user)) {
+      router.replace(fallbackRoute);
+    } else if (pathname.startsWith("/doctors") && !canShowDoctorsPage(user)) {
+      router.replace(fallbackRoute);
+    } else if (pathname.startsWith("/centers") && !canShowCentersPage(user)) {
+      router.replace(fallbackRoute);
+    } else if (pathname.startsWith("/demo") && !canShowDemosPage(user)) {
+      router.replace(fallbackRoute);
+    } else if (pathname.startsWith("/visits") && !canShowVisitsPage(user)) {
+      router.replace(fallbackRoute);
+    } else if (pathname.startsWith("/sales") && !canShowSalesPage(user)) {
+      router.replace(fallbackRoute);
+    } else if (pathname.startsWith("/funnel") && !canShowFunnelPage(user)) {
+      router.replace(fallbackRoute);
+    } else if (pathname.startsWith("/transportation") && !canShowTransportationPage(user)) {
+      router.replace(fallbackRoute);
+    } else if (pathname.startsWith("/events") && !canShowConferencesPage(user)) {
       router.replace(fallbackRoute);
     }
   }, [loading, pathname, router, user]);

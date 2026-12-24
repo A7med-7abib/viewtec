@@ -157,23 +157,34 @@ function EngineerDetailsContent() {
         setProfileNotes(mappedEng.notes || "");
 
         const weeklyPlanObj = (raw.weekly_plan ?? null) as Record<string, unknown> | null;
-        const rawTasks = Array.isArray(weeklyPlanObj?.tasks)
-          ? (weeklyPlanObj?.tasks as unknown[])
-          : Array.isArray(raw.tasks)
-            ? raw.tasks
-            : [];
+        const rawUnifiedItems = Array.isArray(weeklyPlanObj?.items)
+          ? (weeklyPlanObj?.items as unknown[])
+          : [];
+        const rawTasks =
+          rawUnifiedItems.length > 0
+            ? rawUnifiedItems
+            : Array.isArray(weeklyPlanObj?.tasks)
+              ? (weeklyPlanObj?.tasks as unknown[])
+              : Array.isArray(raw.tasks)
+                ? raw.tasks
+                : [];
         setTasks(
           rawTasks.map((t) => {
             const obj = t as Record<string, unknown>;
-            const dateStr = String(obj.task_date ?? "");
+            const itemType = String(obj.item_type ?? obj.type ?? "task").toLowerCase();
+            const isEvent =
+              itemType === "conference" ||
+              itemType === "event" ||
+              Boolean(obj.conference_id || obj.conference_name);
+            const isDemo = itemType === "demo";
+            const dateStr = String(obj.date ?? obj.start_date ?? obj.task_date ?? "").slice(0, 10);
             const d = new Date(`${dateStr}T00:00:00`);
-            const startTime = String(obj.start_time ?? "09:00");
-            const endTime = String(obj.end_time ?? "10:30");
+            const startTime = String(obj.start_time ?? "09:00").slice(0, 5);
+            const endTime = String(obj.end_time ?? (isEvent ? "17:00" : "10:30")).slice(0, 5);
             const [sH, sM] = startTime.split(":").map((n) => parseInt(n, 10) || 0);
             const [eH, eM] = endTime.split(":").map((n) => parseInt(n, 10) || 0);
-            const isEvent = Boolean(obj.conference_id || obj.conference_name);
             return {
-              id: String(obj.id ?? ""),
+              id: String(obj.id ?? obj.source_id ?? ""),
               engineerId: mappedEng.id,
               dayIndex: isNaN(d.getDay()) ? 0 : d.getDay(),
               dateStr,
@@ -181,14 +192,19 @@ function EngineerDetailsContent() {
               endTime,
               startHour: sH || 9,
               startMinute: sM || 0,
-              endHour: eH || 10,
-              endMinute: eM || 30,
-              title: String(obj.note ?? "Scheduled Task"),
-              subtitle: String(obj.center_name ?? obj.conference_name ?? mappedEng.region),
-              type: isEvent ? "event" : "visit",
-              badgeText: isEvent ? "Event" : undefined,
-              badgeType: isEvent ? "blue" : undefined,
-              theme: isEvent ? "amber" : "cyan",
+              endHour: eH || (isEvent ? 17 : 10),
+              endMinute: eM || (isEvent ? 0 : 30),
+              title: String(obj.title ?? obj.note ?? obj.name ?? (isDemo ? "Product Demo" : "Scheduled Task")),
+              subtitle: String(
+                obj.location ??
+                  obj.center_name ??
+                  obj.conference_name ??
+                  mappedEng.region
+              ),
+              type: isEvent ? "event" : isDemo ? "demo" : "visit",
+              badgeText: isEvent ? "Event" : isDemo ? "Demo" : undefined,
+              badgeType: isEvent ? "blue" : isDemo ? "green" : undefined,
+              theme: isEvent ? "amber" : isDemo ? "teal" : "cyan",
               completed: String(obj.status ?? "").toLowerCase() === "completed",
             };
           })

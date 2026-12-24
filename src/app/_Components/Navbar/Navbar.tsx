@@ -23,8 +23,14 @@ import { useAuth } from "@/context/AuthContext";
 import {
   canShowAdminPanel,
   canShowCalendarPage,
+  canShowCentersPage,
+  canShowConferencesPage,
   canShowDashboardPage,
+  canShowDemosPage,
+  canShowDoctorsPage,
+  canShowFunnelPage,
   canShowProductsPage,
+  canShowSalesPage,
   canShowTeamPage,
   canShowTransportationPage,
   canShowVisitsPage,
@@ -82,8 +88,14 @@ export default function Navbar({
               if (item.path === "/team") return canShowTeamPage(user);
               if (item.path === "/products") return canShowProductsPage(user);
               if (item.path === "/calendar") return canShowCalendarPage(user);
+              if (item.path === "/doctors") return canShowDoctorsPage(user);
+              if (item.path === "/centers") return canShowCentersPage(user);
+              if (item.path === "/demo") return canShowDemosPage(user);
               if (item.path === "/visits") return canShowVisitsPage(user);
+              if (item.path === "/sales") return canShowSalesPage(user);
+              if (item.path === "/funnel") return canShowFunnelPage(user);
               if (item.path === "/transportation") return canShowTransportationPage(user);
+              if (item.path === "/events") return canShowConferencesPage(user);
               return true;
             })
             .map((item) => {
