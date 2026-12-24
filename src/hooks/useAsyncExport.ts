@@ -13,7 +13,24 @@ async function downloadFromBackend(downloadUrl: string, fallbackName: string) {
   const match = disposition.match(/filename\*?=(?:UTF-8'')?["']?([^"';]+)["']?/i);
   const filename = match?.[1] ? decodeURIComponent(match[1]) : fallbackName;
 
-  const blobUrl = URL.createObjectURL(res.data);
+  const contentType = String(
+    res.headers?.["content-type"] ?? res.data?.type ?? ""
+  ).toLowerCase();
+  const isCsv =
+    filename.toLowerCase().endsWith(".csv") ||
+    contentType.includes("csv") ||
+    contentType.startsWith("text/");
+
+  let finalBlob: Blob = res.data;
+  if (isCsv) {
+    const rawText = await res.data.text();
+    const cleanText = rawText.replace(/^\uFEFF/, "");
+    finalBlob = new Blob([`\uFEFF${cleanText}`], {
+      type: "text/csv;charset=utf-8;",
+    });
+  }
+
+  const blobUrl = URL.createObjectURL(finalBlob);
   const link = document.createElement("a");
   link.href = blobUrl;
   link.download = filename;

@@ -35,12 +35,12 @@ import {
 } from "./_Components/AdminDashboard/DashboardCharts";
 
 const CHART_COLORS = [
-  "#059669", // crisp emerald
-  "#2563eb", // crisp royal blue
-  "#d97706", // crisp amber
-  "#7c3aed", // crisp violet
-  "#dc2626", // crisp rose red
-  "#0d9488", // crisp teal
+  "#059669", // ViewTec emerald
+  "#0284c7", // ocean blue
+  "#d97706", // warm amber
+  "#4f46e5", // cool indigo
+  "#14b8a6", // aqua teal
+  "#64748b", // neutral slate
 ];
 
 const MONTH_OPTIONS: Array<{ value: string; label: string }> = [
@@ -451,10 +451,10 @@ export default function DashboardPage() {
       label: string;
       color: string;
     }> = [
-      { key: "Scheduled", label: "Scheduled", color: "#2563eb" },
+      { key: "Scheduled", label: "Scheduled", color: "#0284c7" },
       { key: "Completed", label: "Completed", color: "#059669" },
       { key: "Busy", label: "Postponed", color: "#d97706" },
-      { key: "Cancelled", label: "Cancelled", color: "#dc2626" },
+      { key: "Cancelled", label: "Cancelled", color: "#64748b" },
     ];
     const totalDemos = demos.length;
     const completedDemosCount = demos.filter(
@@ -476,11 +476,11 @@ export default function DashboardPage() {
       name: string;
       color: string;
     }> = [
-      { key: "interest", name: "Interest", color: "#7c3aed" },
-      { key: "consideration", name: "Consideration", color: "#2563eb" },
+      { key: "interest", name: "Interest", color: "#4f46e5" },
+      { key: "consideration", name: "Consideration", color: "#0284c7" },
       { key: "intent", name: "Intent", color: "#d97706" },
       { key: "purchase", name: "Purchase", color: "#059669" },
-      { key: "fails", name: "Lost / Fails", color: "#dc2626" },
+      { key: "fails", name: "Lost / Fails", color: "#64748b" },
     ];
     const totalOpps = opps.length || 1;
     const funnelStages = stagesMeta.map((st) => {
@@ -580,12 +580,12 @@ export default function DashboardPage() {
         label: "Doctors",
         value: doctorsCount,
         topLabel: `${doctorsCount}`,
-        color: "#2563eb",
+        color: "#0284c7",
         tooltipTitle: "Doctors Covered",
         tooltipLines: [
           {
             text: `● ${doctorsCount} doctor${doctorsCount === 1 ? "" : "s"}`,
-            color: "#93c5fd",
+            color: "#7dd3fc",
           },
           {
             text: `${doctorSpecializationsCount} specialization${doctorSpecializationsCount === 1 ? "" : "s"}`,

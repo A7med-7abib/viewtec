@@ -165,8 +165,8 @@ export function RevenueTrendChart({
               <stop offset="100%" stopColor="#059669" stopOpacity="0.0" />
             </linearGradient>
             <linearGradient id="vtColAreaGrad" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#2563eb" stopOpacity="0.18" />
-              <stop offset="100%" stopColor="#2563eb" stopOpacity="0.0" />
+              <stop offset="0%" stopColor="#0284c7" stopOpacity="0.16" />
+              <stop offset="100%" stopColor="#0284c7" stopOpacity="0.0" />
             </linearGradient>
           </defs>
 
@@ -247,7 +247,7 @@ export function RevenueTrendChart({
               d={colPath}
               pathLength={1}
               fill="none"
-              stroke="#2563eb"
+              stroke="#0284c7"
               strokeWidth="3.2"
               strokeLinecap="round"
               strokeLinejoin="round"
@@ -294,7 +294,7 @@ export function RevenueTrendChart({
                         cx={cp.x}
                         cy={cp.y}
                         r={5.5}
-                        fill="#2563eb"
+                        fill="#0284c7"
                         stroke="#ffffff"
                         strokeWidth="2.8"
                       />
@@ -337,7 +337,7 @@ export function RevenueTrendChart({
             {(viewMode === "both" || viewMode === "collected") && (
               <div
                 className={styles.chartTooltipRow}
-                style={{ color: "#93c5fd" }}
+                style={{ color: "#7dd3fc" }}
               >
                 ● Collected: EGP {data[hoveredIdx].collected.toLocaleString()}
               </div>
@@ -367,7 +367,7 @@ export function RevenueTrendChart({
         >
           <div
             className={styles.legendDot}
-            style={{ backgroundColor: "#2563eb" }}
+            style={{ backgroundColor: "#0284c7" }}
           />
           <span>Collected Cash (EGP {formatCompactNum(totalCollected)})</span>
         </div>

@@ -22,6 +22,7 @@ import {
 } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import { canEditModule } from "@/lib/permissions";
+import { downloadCsvFile } from "@/lib/csvExport";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faMagnifyingGlass,
@@ -891,27 +892,35 @@ export default function SalesPage() {
 
   // --- Export CSV ---
   const handleExportCSV = () => {
-    const headers = ["Date", "Center", "Location", "Doctor", "Type", "Product", "Amount (EGP)", "Collection", "Balance (EGP)", "Status", "Engineer"];
-    const rows = filteredDeals.map((deal) => [
-      `"${deal.date}"`,
-      `"${deal.center}"`,
-      `"${deal.location}"`,
-      `"${deal.doctor}"`,
-      `"${deal.type}"`,
-      `"${deal.product}"`,
-      deal.amount,
-      `"${deal.collectionType}"`,
-      deal.balance,
-      `"${deal.status}"`,
-      `"${deal.engineer}"`,
-    ]);
-    const csvContent = "data:text/csv;charset=utf-8," + [headers.join(","), ...rows.map((r) => r.join(","))].join("\n");
-    const link = document.createElement("a");
-    link.setAttribute("href", encodeURI(csvContent));
-    link.setAttribute("download", `ViewTec_Sales_Export_${new Date().toISOString().slice(0, 10)}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    downloadCsvFile(
+      `ViewTec_Sales_Export_${new Date().toISOString().slice(0, 10)}.csv`,
+      [
+        "Date",
+        "Center",
+        "Location",
+        "Doctor",
+        "Type",
+        "Product",
+        "Amount (EGP)",
+        "Collection",
+        "Balance (EGP)",
+        "Status",
+        "Engineer",
+      ],
+      filteredDeals.map((deal) => [
+        deal.date,
+        deal.center,
+        deal.location,
+        deal.doctor,
+        deal.type,
+        deal.product,
+        deal.amount,
+        deal.collectionType,
+        deal.balance,
+        deal.status,
+        deal.engineer,
+      ])
+    );
   };
 
   // ===================== RENDER =====================
