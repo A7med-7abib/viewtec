@@ -53,7 +53,6 @@ import {
   createDefaultPagePermissions,
   DEFAULT_ROLE_OPTIONS,
   formatRoleLabel,
-  PERMISSION_PAGES,
   WORKSPACE_MODULES,
 } from "@/lib/permissions";
 import type { ModulePermissionLevel, PermissionPageKey } from "@/types/api";
@@ -1435,59 +1434,12 @@ export default function AdminPage() {
                   marginBottom: 4,
                 }}
               >
-                Visible Pages
-              </div>
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))",
-                  gap: 8,
-                  marginBottom: 14,
-                  padding: 12,
-                  borderRadius: 10,
-                  backgroundColor: "#f8fafc",
-                  border: "1px solid #e2e8f0",
-                }}
-              >
-                {PERMISSION_PAGES.map((pg) => (
-                  <label
-                    key={pg.key}
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: 8,
-                      fontSize: 13,
-                      fontWeight: 500,
-                      color: "#1e293b",
-                      cursor: "pointer",
-                      margin: 0,
-                    }}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={permPages[pg.key] !== false}
-                      onChange={(e) =>
-                        setPermPages((prev) => ({ ...prev, [pg.key]: e.target.checked }))
-                      }
-                    />
-                    <span>{pg.label}</span>
-                  </label>
-                ))}
-              </div>
-
-              <div
-                style={{
-                  fontSize: 11.5,
-                  fontWeight: 700,
-                  textTransform: "uppercase",
-                  letterSpacing: "0.04em",
-                  color: "#64748b",
-                  marginBottom: 4,
-                }}
-              >
                 Module Access
               </div>
               {WORKSPACE_MODULES.map((mod) => {
+                const pageKey: PermissionPageKey =
+                  mod.key === "tasks" ? "calendar" : (mod.key as PermissionPageKey);
+                const isHidden = permPages[pageKey] === false;
                 const val = permModules[mod.key] ?? "view_and_edit";
                 return (
                   <div key={mod.key} className={styles.permRow}>
@@ -1496,25 +1448,45 @@ export default function AdminPage() {
                       <button
                         type="button"
                         className={`${styles.permSegmentBtn} ${
-                          val === "view_only" ? styles.permSegmentViewOnly : ""
+                          isHidden ? styles.permSegmentHide : ""
                         }`}
                         onClick={() =>
-                          setPermModules((prev) => ({ ...prev, [mod.key]: "view_only" }))
+                          setPermPages((prev) => ({ ...prev, [pageKey]: false }))
                         }
+                      >
+                        Hide
+                      </button>
+                      <button
+                        type="button"
+                        className={`${styles.permSegmentBtn} ${
+                          !isHidden && val === "view_only"
+                            ? styles.permSegmentViewOnly
+                            : ""
+                        }`}
+                        onClick={() => {
+                          setPermPages((prev) => ({ ...prev, [pageKey]: true }));
+                          setPermModules((prev) => ({
+                            ...prev,
+                            [mod.key]: "view_only",
+                          }));
+                        }}
                       >
                         View Only
                       </button>
                       <button
                         type="button"
                         className={`${styles.permSegmentBtn} ${
-                          val === "view_and_edit" ? styles.permSegmentEdit : ""
+                          !isHidden && val === "view_and_edit"
+                            ? styles.permSegmentEdit
+                            : ""
                         }`}
-                        onClick={() =>
+                        onClick={() => {
+                          setPermPages((prev) => ({ ...prev, [pageKey]: true }));
                           setPermModules((prev) => ({
                             ...prev,
                             [mod.key]: "view_and_edit",
-                          }))
-                        }
+                          }));
+                        }}
                       >
                         View &amp; Edit
                       </button>

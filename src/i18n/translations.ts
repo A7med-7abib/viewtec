@@ -748,6 +748,8 @@ export const AR_DICTIONARY: Record<string, string> = {
   "Edit Lead Source": "تعديل بيانات العميل المحتمل",
   "Lead / Doctor Name": "اسم العميل / الطبيب",
   "Location / Facility": "الموقع / المنشأة",
+  "Hide": "إخفاء",
+  "Module Access": "صلاحيات الوصول",
   "Opportunity Note": "ملاحظة الفرصة",
   "No specific notes recorded.": "لا توجد ملاحظات مسجلة.",
 };
