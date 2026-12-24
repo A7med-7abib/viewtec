@@ -23,6 +23,7 @@ import {
 import { useAuth } from "@/context/AuthContext";
 import { canEditModule, canPerformAction } from "@/lib/permissions";
 import { downloadCsvFile } from "@/lib/csvExport";
+import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faMagnifyingGlass,
@@ -151,6 +152,10 @@ export default function SalesPage() {
   const isAdminUser = user?.role === "admin";
   const [deals, setDeals] = useState<SaleDeal[]>([]);
   const [centerRecords, setCenterRecords] = useState<Array<Record<string, unknown>>>([]);
+  const [realtimeTick, setRealtimeTick] = useState(0);
+  useRealtimeRefresh(["sales", "centers", "doctors", "products"], () =>
+    setRealtimeTick((t) => t + 1)
+  );
   const [doctorRecords, setDoctorRecords] = useState<Array<Record<string, unknown>>>([]);
   const idempotencyKeyRef = useRef<string | null>(null);
 
@@ -236,7 +241,7 @@ export default function SalesPage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [realtimeTick]);
 
   // --- Filters ---
   const [searchQuery, setSearchQuery] = useState("");

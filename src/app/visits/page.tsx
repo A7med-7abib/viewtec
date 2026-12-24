@@ -35,6 +35,7 @@ import {
 import { useAuth } from "@/context/AuthContext";
 import { canEditModule } from "@/lib/permissions";
 import { useVoice } from "@/context/VoiceContext";
+import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
 import VoiceRecorderButton from "../_Components/VoiceRecorderButton/VoiceRecorderButton";
 
 interface VisitItem {
@@ -83,6 +84,10 @@ export default function VisitsPage() {
   const { consumePendingForSave, resumePendingForTargetType } = useVoice();
   const [visits, setVisits] = useState<VisitItem[]>([]);
   const [centerRecords, setCenterRecords] = useState<Array<Record<string, unknown>>>([]);
+  const [realtimeTick, setRealtimeTick] = useState(0);
+  useRealtimeRefresh(["visits", "centers", "products"], () =>
+    setRealtimeTick((t) => t + 1)
+  );
 
   const effectiveCenterRecords = useMemo(
     () =>
@@ -174,7 +179,7 @@ export default function VisitsPage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [realtimeTick]);
 
   useEffect(() => {
     return resumePendingForTargetType(

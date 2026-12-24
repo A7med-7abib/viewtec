@@ -36,6 +36,7 @@ import {
 import { useAuth } from "@/context/AuthContext";
 import { useVoice } from "@/context/VoiceContext";
 import { useAsyncExport } from "@/hooks/useAsyncExport";
+import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
 import { downloadCsvFile } from "@/lib/csvExport";
 import VoiceRecorderButton from "../_Components/VoiceRecorderButton/VoiceRecorderButton";
 import MapLocationPicker, {
@@ -120,6 +121,10 @@ export default function CentersPage() {
   );
 
   const [centers, setCenters] = useState<Center[]>([]);
+  const [realtimeTick, setRealtimeTick] = useState(0);
+  useRealtimeRefresh(["centers", "doctors", "products"], () =>
+    setRealtimeTick((t) => t + 1)
+  );
   const { exporting, startExport } = useAsyncExport();
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedType, setSelectedType] = useState("all");
@@ -164,7 +169,7 @@ export default function CentersPage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [realtimeTick]);
 
   useEffect(() => {
     return resumePendingForTargetType(

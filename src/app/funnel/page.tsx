@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useMemo, useCallback } from "react";
 import { useRouter } from "next/navigation";
+import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
 import styles from "./funnel.module.css";
 import {
   ApiRequestError,
@@ -410,6 +411,13 @@ export default function SalesFunnelPage({
       active = false;
     };
   }, []);
+
+  useRealtimeRefresh(
+    ["funnel", "opportunities", "centers", "doctors", "demos", "sales"],
+    () => {
+      void refreshFunnelData();
+    }
+  );
 
   useEffect(() => {
     let active = true;

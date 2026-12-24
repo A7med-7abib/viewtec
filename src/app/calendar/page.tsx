@@ -37,6 +37,7 @@ import {
 import { useAuth } from "@/context/AuthContext";
 import { canEditModule } from "@/lib/permissions";
 import { useVoice } from "@/context/VoiceContext";
+import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
 
 interface CalendarTask {
   id: string;
@@ -91,6 +92,9 @@ export default function CalendarPage() {
   const [viewingDemo, setViewingDemo] = useState<Record<string, unknown> | null>(null);
   const [viewingConference, setViewingConference] = useState<Record<string, unknown> | null>(null);
   const [calendarRefreshTick, setCalendarRefreshTick] = useState(0);
+  useRealtimeRefresh(["tasks", "demos", "conferences", "centers"], () =>
+    setCalendarRefreshTick((t) => t + 1)
+  );
   const [centerRecords, setCenterRecords] = useState<Array<Record<string, unknown>>>([]);
   const [selectedStatus, setSelectedStatus] = useState("all");
   const [selectedEngineerId, setSelectedEngineerId] = useState("");

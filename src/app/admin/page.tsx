@@ -48,6 +48,7 @@ import {
 import { useAuth } from "@/context/AuthContext";
 import { useVoice } from "@/context/VoiceContext";
 import { useAsyncExport } from "@/hooks/useAsyncExport";
+import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
 import { downloadCsvFile } from "@/lib/csvExport";
 import {
   createDefaultPagePermissions,
@@ -118,6 +119,25 @@ export default function AdminPage() {
 
   const [activeTab, setActiveTab] = useState<"users" | "frequencies" | "trash">("users");
   const [users, setUsers] = useState<Array<Record<string, unknown>>>([]);
+  const [realtimeTick, setRealtimeTick] = useState(0);
+  useRealtimeRefresh(
+    [
+      "users",
+      "lookups",
+      "frequencies",
+      "centers",
+      "doctors",
+      "products",
+      "demos",
+      "sales",
+      "visits",
+      "trips",
+      "tasks",
+      "conferences",
+      "opportunities",
+    ],
+    () => setRealtimeTick((t) => t + 1)
+  );
   const [frequencies, setFrequencies] = useState<Array<Record<string, unknown>>>([]);
   const [apiRegions, setApiRegions] = useState<Array<Record<string, unknown>>>([]);
   const [trashType, setTrashType] = useState<TrashResourceType>("doctors");
@@ -323,7 +343,7 @@ export default function AdminPage() {
     return () => {
       active = false;
     };
-  }, [activeTab, trashType, user?.role]);
+  }, [activeTab, trashType, user?.role, realtimeTick]);
 
   if (user && user.role !== "admin") {
     return (

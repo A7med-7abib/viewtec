@@ -36,6 +36,7 @@ import { getProductDemoAvailability } from "@/lib/demoAvailability";
 import { useAuth } from "@/context/AuthContext";
 import { canEditModule } from "@/lib/permissions";
 import { useVoice } from "@/context/VoiceContext";
+import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
 
 interface DemoItem {
   id: string;
@@ -70,6 +71,10 @@ export default function DemoPage() {
   const canEditDemos = canEditModule(user, "demos");
   const { consumePendingForSave, resumePendingForTargetType } = useVoice();
   const [demos, setDemos] = useState<DemoItem[]>([]);
+  const [realtimeTick, setRealtimeTick] = useState(0);
+  useRealtimeRefresh(["demos", "centers", "doctors", "products"], () =>
+    setRealtimeTick((t) => t + 1)
+  );
   const [centerRecords, setCenterRecords] = useState<Array<Record<string, unknown>>>([]);
   const [doctorRecords, setDoctorRecords] = useState<Array<Record<string, unknown>>>([]);
   const [activeDemoProducts, setActiveDemoProducts] = useState<Record<string, unknown> | null>(null);
@@ -159,7 +164,7 @@ export default function DemoPage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [realtimeTick]);
 
   useEffect(() => {
     return resumePendingForTargetType(

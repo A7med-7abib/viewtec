@@ -17,6 +17,7 @@ import {
 } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import { useVoice } from "@/context/VoiceContext";
+import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   faPlus,
@@ -101,6 +102,10 @@ export default function EventsPage() {
   const { consumePendingForSave, resumePendingForTargetType } = useVoice();
   const [conferences, setConferences] = useState<ConferenceItem[]>([]);
   const [calendarDemos, setCalendarDemos] = useState<Array<Record<string, unknown>>>([]);
+  const [realtimeTick, setRealtimeTick] = useState(0);
+  useRealtimeRefresh(["conferences", "doctors", "demos"], () =>
+    setRealtimeTick((t) => t + 1)
+  );
   const [doctorRecords, setDoctorRecords] = useState<Array<Record<string, unknown>>>([]);
 
   const availableCities = useMemo(() => {
@@ -150,7 +155,7 @@ export default function EventsPage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [realtimeTick]);
 
   useEffect(() => {
     return resumePendingForTargetType(

@@ -33,6 +33,7 @@ import { useAuth } from "@/context/AuthContext";
 import { canEditModule, canPerformAction } from "@/lib/permissions";
 import { useVoice } from "@/context/VoiceContext";
 import { useAsyncExport } from "@/hooks/useAsyncExport";
+import { useRealtimeRefresh } from "@/hooks/useRealtimeRefresh";
 import { downloadCsvFile } from "@/lib/csvExport";
 import VoiceRecorderButton from "../_Components/VoiceRecorderButton/VoiceRecorderButton";
 
@@ -119,6 +120,8 @@ export default function DoctorsPage() {
   );
 
   const [doctors, setDoctors] = useState<Doctor[]>([]);
+  const [realtimeTick, setRealtimeTick] = useState(0);
+  useRealtimeRefresh(["doctors", "centers"], () => setRealtimeTick((t) => t + 1));
   const [centerRecords, setCenterRecords] = useState<Array<Record<string, unknown>>>([]);
   const { exporting, startExport } = useAsyncExport();
   const [searchTerm, setSearchTerm] = useState("");
@@ -150,7 +153,7 @@ export default function DoctorsPage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [realtimeTick]);
 
   useEffect(() => {
     return resumePendingForTargetType(
