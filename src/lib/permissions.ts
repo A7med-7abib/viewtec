@@ -1,4 +1,4 @@
-import type { AuthUser, ModuleKey, PermissionPageKey } from "@/types/api";
+import type { ActionModuleKey, AuthUser, ModuleActions, ModuleKey, PermissionPageKey } from "@/types/api";
 
 export const WORKSPACE_MODULES: Array<{ key: ModuleKey; label: string }> = [
   { key: "centers", label: "Centers" },
@@ -194,12 +194,45 @@ export function getDefaultLandingRoute(user: AuthUser | null | undefined): strin
   return "/login";
 }
 
+export function canPerformAction(
+  user: AuthUser | null | undefined,
+  moduleKey: ActionModuleKey,
+  action: keyof ModuleActions
+): boolean {
+  if (!user) return false;
+  if (user.role === "admin") return true;
+  const flag = user.actions?.[moduleKey]?.[action];
+  if (typeof flag === "boolean") return flag;
+  if (moduleKey === "products" || moduleKey === "team") return false;
+  if (action === "view") {
+    return user.permissions?.pages?.[moduleKey === "tasks" ? "calendar" : moduleKey] !== false;
+  }
+  if (action === "mark_paid") {
+    return (
+      user.permissions?.pages?.sales !== false &&
+      user.permissions?.can_mark_installments_paid === true
+    );
+  }
+  const pageVisible =
+    user.permissions?.pages?.[moduleKey === "tasks" ? "calendar" : moduleKey] !== false;
+  return pageVisible && user.permissions?.modules?.[moduleKey] !== "view_only";
+}
+
 export function canEditModule(
   user: AuthUser | null | undefined,
   moduleKey: ModuleKey
 ): boolean {
   if (!user) return false;
   if (user.role === "admin") return true;
+  const moduleActions = user.actions?.[moduleKey];
+  if (moduleActions) {
+    if (typeof moduleActions.create === "boolean" || typeof moduleActions.update === "boolean") {
+      return Boolean(moduleActions.create || moduleActions.update);
+    }
+  }
+  const pageVisible =
+    user.permissions?.pages?.[moduleKey === "tasks" ? "calendar" : moduleKey] !== false;
+  if (!pageVisible) return false;
   const level = user.permissions?.modules?.[moduleKey];
   return level !== "view_only";
 }
@@ -209,5 +242,10 @@ export function canMarkInstallmentsPaid(
 ): boolean {
   if (!user) return false;
   if (user.role === "admin") return true;
-  return user.permissions?.can_mark_installments_paid === true;
+  const flag = user.actions?.sales?.mark_paid;
+  if (typeof flag === "boolean") return flag;
+  return (
+    user.permissions?.pages?.sales !== false &&
+    user.permissions?.can_mark_installments_paid === true
+  );
 }

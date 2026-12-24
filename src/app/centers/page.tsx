@@ -41,7 +41,7 @@ import VoiceRecorderButton from "../_Components/VoiceRecorderButton/VoiceRecorde
 import MapLocationPicker, {
   type ResolvedPlace,
 } from "../_Components/MapLocationPicker/MapLocationPicker";
-import { canEditModule } from "@/lib/permissions";
+import { canEditModule, canPerformAction } from "@/lib/permissions";
 import { getProductDemoAvailability } from "@/lib/demoAvailability";
 
 interface DoctorAtCenter {
@@ -825,15 +825,17 @@ export default function CentersPage() {
         </div>
 
         <div className={styles.headerActions}>
-          <button
-            type="button"
-            className={styles.exportBtn}
-            onClick={handleExport}
-            disabled={exporting}
-          >
-            <FontAwesomeIcon icon={faFileExport} />
-            <span>{exporting ? "Exporting..." : "Export"}</span>
-          </button>
+          {canPerformAction(user, "centers", "view") && (
+            <button
+              type="button"
+              className={styles.exportBtn}
+              onClick={handleExport}
+              disabled={exporting}
+            >
+              <FontAwesomeIcon icon={faFileExport} />
+              <span>{exporting ? "Exporting..." : "Export"}</span>
+            </button>
+          )}
           {canEditCenters && (
             <button
               type="button"

@@ -54,6 +54,18 @@ export interface UserPermissions {
   [key: string]: unknown;
 }
 
+export interface ModuleActions {
+  view?: boolean;
+  create?: boolean;
+  update?: boolean;
+  delete?: boolean;
+  mark_paid?: boolean;
+}
+
+export type ActionModuleKey = ModuleKey | "products" | "team";
+
+export type UserActions = Partial<Record<ActionModuleKey, ModuleActions>>;
+
 export interface AuthUser {
   id: number | string;
   name: string;
@@ -70,6 +82,7 @@ export interface AuthUser {
   avatar_url?: string | null;
   navigation?: UserNavigation;
   permissions?: UserPermissions;
+  actions?: UserActions;
   [key: string]: unknown;
 }
 

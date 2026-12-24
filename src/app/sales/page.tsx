@@ -21,7 +21,7 @@ import {
   salesService,
 } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
-import { canEditModule } from "@/lib/permissions";
+import { canEditModule, canPerformAction } from "@/lib/permissions";
 import { downloadCsvFile } from "@/lib/csvExport";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
@@ -933,10 +933,12 @@ export default function SalesPage() {
           
         </div>
         <div className={styles.headerActions}>
-          <button className={styles.exportBtn} onClick={handleExportCSV}>
-            <FontAwesomeIcon icon={faFileExport} />
-            <span>Export</span>
-          </button>
+          {canPerformAction(user, "sales", "view") && (
+            <button className={styles.exportBtn} onClick={handleExportCSV}>
+              <FontAwesomeIcon icon={faFileExport} />
+              <span>Export</span>
+            </button>
+          )}
           {canEditSales && (
             <button className={styles.newSaleBtn} onClick={openCreateModal}>
               <FontAwesomeIcon icon={faPlus} />

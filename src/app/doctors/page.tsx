@@ -30,7 +30,7 @@ import {
   syncVoiceTranscriptToSavedRecord,
 } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
-import { canEditModule } from "@/lib/permissions";
+import { canEditModule, canPerformAction } from "@/lib/permissions";
 import { useVoice } from "@/context/VoiceContext";
 import { useAsyncExport } from "@/hooks/useAsyncExport";
 import { downloadCsvFile } from "@/lib/csvExport";
@@ -482,15 +482,17 @@ export default function DoctorsPage() {
         </div>
 
         <div className={styles.headerActions}>
-          <button
-            type="button"
-            className={styles.exportBtn}
-            onClick={handleExport}
-            disabled={exporting}
-          >
-            <FontAwesomeIcon icon={faFileExport} />
-            <span>{exporting ? "Exporting..." : "Export"}</span>
-          </button>
+          {canPerformAction(user, "doctors", "view") && (
+            <button
+              type="button"
+              className={styles.exportBtn}
+              onClick={handleExport}
+              disabled={exporting}
+            >
+              <FontAwesomeIcon icon={faFileExport} />
+              <span>{exporting ? "Exporting..." : "Export"}</span>
+            </button>
+          )}
           {canEditDoctors && (
             <button
               type="button"

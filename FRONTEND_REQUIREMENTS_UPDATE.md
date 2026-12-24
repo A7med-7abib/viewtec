@@ -772,3 +772,44 @@ In **Add / Edit Conference** (`POST /api/v1/conferences` and `PUT /api/v1/confer
    - Submit changes via `PATCH /api/v1/admin/users/${user.id}/permissions` with `{ pages: { ... } }`.
 5. **Sidebar & Route Guards:**
    - Gate sidebar links and page routes using `currentUser.navigation.show_*_page` (redirecting to the first visible page if a user manually navigates to a hidden route or receives `403`).
+
+---
+
+## 30. Hide Unauthorized Pages, Actions, Buttons & Calendar Items Automatically
+
+### Backend Changes Implemented
+1. **Calendar Feed Respects Hidden Pages (`GET /api/v1/calendar`):**
+   - If a non-admin user has `pages.demos = false` or `pages.conferences = false`, the backend skips querying those tables and omits them from `items`, `demos`, and `conferences` (zero extra queries, zero data leakage).
+2. **Hidden Pages Block All Actions (Not Just `GET`):**
+   - All 9 module policies (`CenterPolicy`, `DoctorPolicy`, `DemoPolicy`, `VisitPolicy`, `SalePolicy`, `OpportunityPolicy`, `TripPolicy`, `TaskPolicy`, `ConferencePolicy`) now require `canViewPage(...)` on `create`, `update`, `delete` (non-admin), `complete`, `cancel`, and `markPaid`.
+   - `CenterResource.can.record_demo` and all `ExportController` endpoints automatically respect hidden pages and return `false` / `403`.
+3. **Explicit `actions` Capability Map on `UserResource` (`/auth/me`, `/login`, `/admin/users`):**
+   - Every user response now includes a zero-query `actions` object:
+     ```json
+     {
+       "centers":     { "view": true, "create": true, "update": true, "delete": false },
+       "doctors":     { "view": true, "create": false, "update": false, "delete": false },
+       "demos":       { "view": false, "create": false, "update": false, "delete": false },
+       "visits":      { "view": true, "create": true, "update": true, "delete": true },
+       "sales":       { "view": true, "create": true, "update": true, "delete": false, "mark_paid": false },
+       "funnel":      { "view": true, "create": true, "update": true, "delete": false },
+       "trips":       { "view": true, "create": true, "update": true, "delete": true },
+       "tasks":       { "view": true, "create": true, "update": true, "delete": false },
+       "conferences": { "view": true, "create": true, "update": true, "delete": false },
+       "products":    { "view": false, "create": false, "update": false, "delete": false },
+       "team":        { "view": false, "create": false, "update": false, "delete": false }
+     }
+     ```
+
+### Frontend Action Items (Hide Everything Unauthorized — Never Show Disabled/Dead Buttons)
+1. **Sidebar Links & Routes:**
+   - Hide any sidebar link where `currentUser.navigation.show_*_page === false` (do not render grayed-out links).
+   - If a user visits a hidden route directly, redirect them to their first visible page.
+2. **Page Header Buttons (`+ Add`, `Export`, `Record Demo`):**
+   - Hide `+ Add ...` buttons when `currentUser.actions.<module>.create === false`.
+   - Hide `Export` buttons when `currentUser.actions.<module>.view === false`.
+   - Hide `Record Demo` on Centers when `center.can.record_demo === false`.
+3. **Row & Card Action Buttons (`Edit`, `Delete`, `Mark as Paid`, `Complete`/`Cancel`):**
+   - Always conditionally render (hide, not just disable) buttons based on each record's `can.update`, `can.delete`, `can.mark_paid`, `can.complete`, `can.cancel`.
+4. **Calendar Filter Chips / Legend:**
+   - Hide the `Demos` / `Conferences` filter chips on `/calendar` when `currentUser.actions.demos.view === false` or `currentUser.actions.conferences.view === false`.
