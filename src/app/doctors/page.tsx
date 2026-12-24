@@ -190,7 +190,23 @@ export default function DoctorsPage() {
   const [formWorkplaces, setFormWorkplaces] = useState<WorkplaceEntry[]>([
     { name: "", days: [] },
   ]);
+  const [openWorkplaceIdx, setOpenWorkplaceIdx] = useState<number | null>(null);
   const [formNotes, setFormNotes] = useState("");
+
+  const centerChoices = useMemo(() => {
+    const raw = (
+      Array.isArray(lookups?.centers) && lookups.centers.length > 0
+        ? lookups.centers
+        : centerRecords
+    ) as Array<Record<string, unknown>>;
+    return raw
+      .map((c) => ({
+        id: Number(c.id ?? 0),
+        name: String(c.name ?? ""),
+        label: getCenterDisplayLabel(c),
+      }))
+      .filter((c) => c.id > 0 && c.label);
+  }, [lookups, centerRecords]);
 
   // Derived Governorates from matched backend centers
   const derivedGovernorates = useMemo(() => {
@@ -330,12 +346,21 @@ export default function DoctorsPage() {
       1
     );
 
-    const apiWorkplaces = cleanWorkplaces
-      .map((wp) => {
-        const matchedId = resolveLookupId(centerRecords, wp.name, 0);
-        return matchedId > 0 ? { center_id: matchedId, days: wp.days } : null;
-      })
-      .filter((x): x is { center_id: number; days: string[] } => x !== null);
+    const apiWorkplaces: Array<{ center_id: number; days: string[] }> = [];
+    for (const wp of cleanWorkplaces) {
+      const q = wp.name.trim().toLowerCase();
+      const exact = centerChoices.find(
+        (c) => c.label.toLowerCase() === q || c.name.toLowerCase() === q
+      );
+      if (!exact) {
+        emitToast(
+          "warning",
+          `"${wp.name}" is not an existing center. Please choose a center from the suggestions.`
+        );
+        return;
+      }
+      apiWorkplaces.push({ center_id: exact.id, days: wp.days });
+    }
 
     if (apiWorkplaces.length === 0) {
       emitToast("warning", "Please select at least one existing center workplace.");
@@ -825,63 +850,136 @@ export default function DoctorsPage() {
                 </div>
 
                 <div className={styles.workplaceFormList}>
-                  {formWorkplaces.map((wp, idx) => (
-                    <div key={idx} className={styles.workplaceFormItem}>
-                      <div className={styles.workplaceInputRow}>
-                        <select
-                          required={idx === 0}
-                          className={styles.input}
-                          style={{ flex: 1 }}
-                          value={wp.name}
-                          onChange={(e) =>
-                            handleWorkplaceNameChange(idx, e.target.value)
-                          }
-                        >
-                          <option value="">Select center...</option>
-                          {(Array.isArray(lookups?.centers) && lookups.centers.length > 0
-                            ? (lookups.centers as Array<Record<string, unknown>>)
-                            : centerRecords
-                          ).map((c) => {
-                            const label = getCenterDisplayLabel(c);
+                  {formWorkplaces.map((wp, idx) => {
+                    const query = wp.name.trim().toLowerCase();
+                    const filteredCenters = query
+                      ? centerChoices.filter(
+                          (c) =>
+                            c.label.toLowerCase().includes(query) ||
+                            c.name.toLowerCase().includes(query)
+                        )
+                      : centerChoices;
+                    const showSuggestions = openWorkplaceIdx === idx;
+                    return (
+                      <div key={idx} className={styles.workplaceFormItem}>
+                        <div className={styles.workplaceInputRow}>
+                          <div style={{ position: "relative", flex: 1 }}>
+                            <input
+                              type="text"
+                              required={idx === 0}
+                              autoComplete="off"
+                              className={styles.input}
+                              style={{ width: "100%" }}
+                              placeholder="Type to search existing centers..."
+                              value={wp.name}
+                              onFocus={() => setOpenWorkplaceIdx(idx)}
+                              onBlur={() =>
+                                setTimeout(
+                                  () =>
+                                    setOpenWorkplaceIdx((cur) =>
+                                      cur === idx ? null : cur
+                                    ),
+                                  150
+                                )
+                              }
+                              onChange={(e) => {
+                                handleWorkplaceNameChange(idx, e.target.value);
+                                setOpenWorkplaceIdx(idx);
+                              }}
+                            />
+                            {showSuggestions && (
+                              <div
+                                role="listbox"
+                                style={{
+                                  position: "absolute",
+                                  top: "calc(100% + 4px)",
+                                  insetInlineStart: 0,
+                                  insetInlineEnd: 0,
+                                  maxHeight: 210,
+                                  overflowY: "auto",
+                                  backgroundColor: "#ffffff",
+                                  border: "1px solid #cbd5e1",
+                                  borderRadius: 10,
+                                  boxShadow: "0 10px 24px rgba(15, 23, 42, 0.12)",
+                                  zIndex: 50,
+                                  padding: 4,
+                                }}
+                              >
+                                {filteredCenters.length > 0 ? (
+                                  filteredCenters.map((c) => (
+                                    <button
+                                      key={c.id}
+                                      type="button"
+                                      role="option"
+                                      aria-selected={wp.name === c.label}
+                                      style={{
+                                        width: "100%",
+                                        textAlign: "start",
+                                        border: "none",
+                                        background:
+                                          wp.name === c.label ? "#ecfdf5" : "transparent",
+                                        color: wp.name === c.label ? "#047857" : "#0f172a",
+                                        fontSize: 13,
+                                        padding: "8px 10px",
+                                        borderRadius: 7,
+                                        cursor: "pointer",
+                                      }}
+                                      onMouseDown={(e) => {
+                                        e.preventDefault();
+                                        handleWorkplaceNameChange(idx, c.label);
+                                        setOpenWorkplaceIdx(null);
+                                      }}
+                                    >
+                                      {c.label}
+                                    </button>
+                                  ))
+                                ) : (
+                                  <div
+                                    style={{
+                                      padding: "8px 10px",
+                                      fontSize: 12.5,
+                                      color: "#64748b",
+                                    }}
+                                  >
+                                    No matching existing center found.
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                          {formWorkplaces.length > 1 && (
+                            <button
+                              type="button"
+                              className={styles.removeWorkplaceBtn}
+                              onClick={() => handleRemoveWorkplace(idx)}
+                              title="Remove workplace"
+                            >
+                              <FontAwesomeIcon icon={faTrashCan} />
+                            </button>
+                          )}
+                        </div>
+
+                        {/* Day Toggles */}
+                        <div className={styles.daySelector}>
+                          {allWeekDays.map((day) => {
+                            const isActive = wp.days.includes(day);
                             return (
-                              <option key={String(c.id)} value={label}>
-                                {label}
-                              </option>
+                              <button
+                                key={day}
+                                type="button"
+                                className={`${styles.dayButton} ${
+                                  isActive ? styles.dayButtonActive : ""
+                                }`}
+                                onClick={() => handleToggleDay(idx, day)}
+                              >
+                                {day}
+                              </button>
                             );
                           })}
-                        </select>
-                        {formWorkplaces.length > 1 && (
-                          <button
-                            type="button"
-                            className={styles.removeWorkplaceBtn}
-                            onClick={() => handleRemoveWorkplace(idx)}
-                            title="Remove workplace"
-                          >
-                            <FontAwesomeIcon icon={faTrashCan} />
-                          </button>
-                        )}
+                        </div>
                       </div>
-
-                      {/* Day Toggles */}
-                      <div className={styles.daySelector}>
-                        {allWeekDays.map((day) => {
-                          const isActive = wp.days.includes(day);
-                          return (
-                            <button
-                              key={day}
-                              type="button"
-                              className={`${styles.dayButton} ${
-                                isActive ? styles.dayButtonActive : ""
-                              }`}
-                              onClick={() => handleToggleDay(idx, day)}
-                            >
-                              {day}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
 
