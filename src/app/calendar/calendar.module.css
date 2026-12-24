@@ -537,6 +537,120 @@
   background-color: #0ca678;
 }
 
+/* Bootstrap Subtle Light Role & Type Card Themes */
+.themeAdmin {
+  background-color: #fef2f2 !important;
+  border-left: 4px solid #dc3545;
+  border-top: 1px solid #fecaca;
+  border-right: 1px solid #fecaca;
+  border-bottom: 1px solid #fecaca;
+}
+
+.themeEngineer {
+  background-color: #eff6ff !important;
+  border-left: 4px solid #0d6efd;
+  border-top: 1px solid #bfdbfe;
+  border-right: 1px solid #bfdbfe;
+  border-bottom: 1px solid #bfdbfe;
+}
+
+.themeDemo {
+  background-color: #fffbeb !important;
+  border-left: 4px solid #f59e0b;
+  border-top: 1px solid #fde68a;
+  border-right: 1px solid #fde68a;
+  border-bottom: 1px solid #fde68a;
+}
+
+.themeEvent {
+  background-color: #ecfdf5 !important;
+  border-left: 4px solid #198754;
+  border-top: 1px solid #bbf7d0;
+  border-right: 1px solid #bbf7d0;
+  border-bottom: 1px solid #bbf7d0;
+}
+
+.themeAdmin .taskTimeMeta {
+  color: #b91c1c;
+}
+
+.themeAdmin .taskDot {
+  background-color: #dc3545;
+}
+
+.themeEngineer .taskTimeMeta {
+  color: #1d4ed8;
+}
+
+.themeEngineer .taskDot {
+  background-color: #0d6efd;
+}
+
+.themeDemo .taskTimeMeta {
+  color: #b45309;
+}
+
+.themeDemo .taskDot {
+  background-color: #f59e0b;
+}
+
+.themeEvent .taskTimeMeta {
+  color: #15803d;
+}
+
+.themeEvent .taskDot {
+  background-color: #198754;
+}
+
+.themeAdmin .taskTitle,
+.themeEngineer .taskTitle,
+.themeDemo .taskTitle,
+.themeEvent .taskTitle {
+  color: #0f172a;
+}
+
+.themeAdmin .taskLocation,
+.themeAdmin .taskEngineer,
+.themeAdmin .taskSubMeta,
+.themeEngineer .taskLocation,
+.themeEngineer .taskEngineer,
+.themeEngineer .taskSubMeta,
+.themeDemo .taskLocation,
+.themeDemo .taskEngineer,
+.themeDemo .taskSubMeta,
+.themeEvent .taskLocation,
+.themeEvent .taskEngineer,
+.themeEvent .taskSubMeta {
+  color: #475569;
+}
+
+.themeDemo .demoBadge {
+  background-color: #fef3c7;
+  color: #b45309;
+}
+
+.themeEvent .eventBadge {
+  background-color: #d1fae5;
+  color: #047857;
+}
+
+/* Priority Left Accent Line */
+.prioLow {
+  border-left: 4px solid #64748b !important;
+}
+
+.prioNormal {
+  border-left: 4px solid #059669 !important;
+}
+
+.prioHigh {
+  border-left: 4px solid #ea580c !important;
+}
+
+.prioUrgent {
+  border-left: 4px solid #dc2626 !important;
+}
+
 /* ================= MODAL STYLES (Matching Add Task Screenshot) ================= */
 .modalOverlay {
   position: fixed;
@@ -834,6 +948,11 @@
   .weekNavGroup {
     justify-content: space-between;
     width: 100%;
+    gap: 8px;
+  }
+
+  .weekRangeText {
+    font-size: 13px;
   }
 
   .toolbarRight {
@@ -847,6 +966,81 @@
   .searchBox,
   .searchInput {
     width: 100%;
+  }
+
+  .gridScrollWrapper {
+    overflow-x: visible;
+  }
+
+  .calendarGrid {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .timeHeaderRow {
+    display: none;
+  }
+
+  .dayRow {
+    display: flex;
+    flex-direction: column;
+    min-height: 0 !important;
+  }
+
+  .dayLabelCol {
+    width: 100%;
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 8px;
+    padding: 8px 12px;
+    border-right: none;
+    border-bottom: 1px solid #eef2f6;
+    background-color: #f8fafc;
+    position: static;
+  }
+
+  .todayCol {
+    background-color: #f0fdf4;
+  }
+
+  .dayName {
+    font-size: 11px;
+  }
+
+  .dayNumber {
+    font-size: 15px;
+  }
+
+  .todayBadge {
+    margin-top: 0;
+    margin-left: auto;
+    font-size: 10px;
+    padding: 2px 7px;
+  }
+
+  .timelineCol {
+    background-image: none;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 12px;
+  }
+
+  .taskCard {
+    position: static !important;
+    left: auto !important;
+    top: auto !important;
+    width: 100% !important;
+    height: auto !important;
+    min-width: 0;
+    padding: 9px 12px;
+    gap: 4px;
+  }
+
+  .taskTitle {
+    font-size: 12.5px;
+    white-space: normal;
   }
 
   .modalContent {

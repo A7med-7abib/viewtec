@@ -177,6 +177,20 @@ function EngineerDetailsContent() {
               itemType === "event" ||
               Boolean(obj.conference_id || obj.conference_name);
             const isDemo = itemType === "demo";
+            const roleVal = String(
+              obj.created_by_role ??
+                obj.creator_role ??
+                obj.assigned_by_role ??
+                ""
+            )
+              .trim()
+              .toLowerCase();
+            const isAdminTask =
+              roleVal === "admin" ||
+              Boolean(obj.is_admin_task ?? obj.assigned_by_admin) ||
+              (obj.created_by_id != null &&
+                obj.engineer_id != null &&
+                Number(obj.created_by_id) !== Number(obj.engineer_id));
             const dateStr = String(obj.date ?? obj.start_date ?? obj.task_date ?? "").slice(0, 10);
             const d = new Date(`${dateStr}T00:00:00`);
             const startTime = String(obj.start_time ?? "09:00").slice(0, 5);
@@ -204,7 +218,22 @@ function EngineerDetailsContent() {
               type: isEvent ? "event" : isDemo ? "demo" : "visit",
               badgeText: isEvent ? "Event" : isDemo ? "Demo" : undefined,
               badgeType: isEvent ? "blue" : isDemo ? "green" : undefined,
-              theme: isEvent ? "amber" : isDemo ? "teal" : "cyan",
+              theme: isEvent
+                ? "event"
+                : isDemo
+                  ? "demo"
+                  : isAdminTask
+                    ? "admin"
+                    : "engineer",
+              priority: (() => {
+                const p = String(obj.priority_label ?? obj.priority ?? "Normal")
+                  .trim()
+                  .toLowerCase();
+                if (p === "urgent") return "Urgent" as const;
+                if (p === "high") return "High" as const;
+                if (p === "low") return "Low" as const;
+                return "Normal" as const;
+              })(),
               completed: String(obj.status ?? "").toLowerCase() === "completed",
             };
           })
@@ -342,11 +371,11 @@ function EngineerDetailsContent() {
     const [startH, startM] = newTaskStartTime.split(":").map(Number);
     const [endH, endM] = newTaskEndTime.split(":").map(Number);
 
-    const themeMap: Record<string, "cyan" | "amber" | "rose" | "teal"> = {
-      visit: "cyan",
-      event: "amber",
-      maintenance: "rose",
-      demo: "teal",
+    const themeMap: Record<string, "admin" | "engineer" | "demo" | "event"> = {
+      visit: "admin",
+      event: "event",
+      maintenance: "admin",
+      demo: "demo",
     };
 
     const chosenDay = weekDays.find((d) => d.dayIndex === Number(newTaskDay));
@@ -378,7 +407,7 @@ function EngineerDetailsContent() {
           newTaskSubtitle ||
           `${currentEngineer.region} · ${currentEngineer.name.split(" ")[0]}`,
         type: newTaskType,
-        theme: themeMap[newTaskType] || "cyan",
+        theme: themeMap[newTaskType] || "admin",
         badgeText: newTaskType === "event" ? "Event" : undefined,
         badgeType: newTaskType === "event" ? "blue" : undefined,
         completed: false,
@@ -450,38 +479,73 @@ function EngineerDetailsContent() {
     );
   }
 
-  // Compute position and width for a task block
-  // 8 AM to 6 PM (10 hours total from 8:00 to 18:00)
-  const calculateTaskStyle = (task: ScheduleTask) => {
+  // Pack overlapping tasks into clean horizontal lanes (matching Engineer Calendar)
+  const packDaySchedule = (dayTasks: ScheduleTask[]) => {
     const minHour = 8;
     const totalHours = 10;
+    const maxHour = minHour + totalHours;
+    const laneHeight = 62;
+    const laneGap = 6;
+    const padY = 6;
 
-    const startPosHours = task.startHour - minHour + task.startMinute / 60;
-    const endPosHours = task.endHour - minHour + task.endMinute / 60;
-    const durationHours = Math.max(0.5, endPosHours - startPosHours);
+    const sorted = [...dayTasks].sort(
+      (a, b) => a.startHour + a.startMinute / 60 - (b.startHour + b.startMinute / 60)
+    );
+    const laneEnds: number[] = [];
+    const packed = sorted.map((task) => {
+      const startDec = task.startHour + task.startMinute / 60;
+      const endDec = Math.max(startDec + 0.5, task.endHour + task.endMinute / 60);
+      const clampedStart = Math.max(minHour, Math.min(maxHour - 0.5, startDec));
+      const clampedEnd = Math.min(maxHour, Math.max(clampedStart + 0.5, endDec));
 
-    const leftPercent = Math.max(0, Math.min(100, (startPosHours / totalHours) * 100));
-    const widthPercent = Math.max(5, Math.min(100 - leftPercent, (durationHours / totalHours) * 100));
+      let laneIndex = laneEnds.findIndex((end) => end <= clampedStart + 0.01);
+      if (laneIndex === -1) {
+        laneIndex = laneEnds.length;
+        laneEnds.push(clampedEnd);
+      } else {
+        laneEnds[laneIndex] = clampedEnd;
+      }
+      return { task, laneIndex, clampedStart, clampedEnd };
+    });
 
-    return {
-      left: `${leftPercent}%`,
-      width: `${widthPercent}%`,
-    };
+    const laneCount = Math.max(1, laneEnds.length);
+    const rowHeight = Math.max(
+      54,
+      padY * 2 + laneCount * laneHeight + (laneCount - 1) * laneGap
+    );
+
+    return { packed, rowHeight, laneHeight, laneGap, padY, minHour, totalHours };
   };
 
-  // Get theme CSS class
-  const getThemeClass = (theme: ScheduleTask["theme"]) => {
+  // Get theme CSS class (Light Bootstrap subtle danger / primary / warning / success)
+  const getThemeClass = (theme: string) => {
     switch (theme) {
-      case "cyan":
-        return styles.themeCyan;
-      case "amber":
-        return styles.themeAmber;
+      case "admin":
       case "rose":
-        return styles.themeRose;
+        return `bg-danger-subtle text-danger-emphasis ${styles.themeAdmin}`;
+      case "demo":
+      case "amber":
+        return `bg-warning-subtle text-warning-emphasis ${styles.themeDemo}`;
+      case "event":
       case "teal":
-        return styles.themeTeal;
+        return `bg-success-subtle text-success-emphasis ${styles.themeEvent}`;
+      case "engineer":
       default:
-        return styles.themeCyan;
+        return `bg-primary-subtle text-primary-emphasis ${styles.themeEngineer}`;
+    }
+  };
+
+  const getPriorityLineClass = (priority?: ScheduleTask["priority"]) => {
+    switch (priority) {
+      case "Urgent":
+        return styles.prioUrgent;
+      case "High":
+        return styles.prioHigh;
+      case "Low":
+        return styles.prioLow;
+      case "Normal":
+      default:
+        return styles.prioNormal;
     }
   };
 
@@ -697,9 +761,22 @@ function EngineerDetailsContent() {
                 const dayTasks = engineerTasks.filter(
                   (task) => task.dateStr.slice(0, 10) === day.iso
                 );
+                const {
+                  packed,
+                  rowHeight,
+                  laneHeight,
+                  laneGap,
+                  padY,
+                  minHour,
+                  totalHours,
+                } = packDaySchedule(dayTasks);
 
                 return (
-                  <div key={day.name} className={styles.dayRow}>
+                  <div
+                    key={day.name}
+                    className={styles.dayRow}
+                    style={{ minHeight: `${rowHeight}px` }}
+                  >
                     {/* Day Column Cell */}
                     <div className={`${styles.dayCell} ${day.isToday ? styles.dayCellToday : ""}`}>
                       <span className={styles.dayName}>{day.name}</span>
@@ -714,14 +791,23 @@ function EngineerDetailsContent() {
                       ))}
 
                       {/* Render day's tasks */}
-                      {dayTasks.map((task) => {
-                        const stylePos = calculateTaskStyle(task);
+                      {packed.map(({ task, laneIndex, clampedStart, clampedEnd }) => {
+                        const leftPercent = ((clampedStart - minHour) / totalHours) * 100;
+                        const widthPercent = ((clampedEnd - clampedStart) / totalHours) * 100;
+                        const safeLeft = Math.min(leftPercent, 100 - Math.max(widthPercent, 10));
+                        const topPx = padY + laneIndex * (laneHeight + laneGap);
+                        const stylePos: React.CSSProperties = {
+                          left: `calc(${safeLeft}% + 2px)`,
+                          width: `calc(${widthPercent}% - 4px)`,
+                          top: `${topPx}px`,
+                          height: `${laneHeight}px`,
+                        };
                         const themeClass = getThemeClass(task.theme);
 
                         return (
                           <div
                             key={task.id}
-                            className={`${styles.taskCard} ${themeClass}`}
+                            className={`${styles.taskCard} ${themeClass} ${getPriorityLineClass(task.priority)}`}
                             style={stylePos}
                             onClick={() => setSelectedTask(task)}
                             title={`${task.title} (${task.startTime} - ${task.endTime})`}

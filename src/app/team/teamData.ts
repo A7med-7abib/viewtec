@@ -31,7 +31,8 @@ export interface ScheduleTask {
   type: "visit" | "event" | "maintenance" | "demo";
   badgeText?: string;
   badgeType?: "blue" | "green" | "amber" | "rose";
-  theme: "cyan" | "amber" | "rose" | "teal";
+  theme: "cyan" | "amber" | "rose" | "teal" | "admin" | "engineer" | "demo" | "event";
+  priority?: "Low" | "Normal" | "High" | "Urgent";
   completed?: boolean;
 }
 

@@ -386,6 +386,39 @@ export function mapTripFromApi(t: Record<string, unknown>) {
   };
 }
 
+function resolveTaskCreatorRole(
+  raw: Record<string, unknown>
+): "admin" | "engineer" {
+  const roleVal = String(
+    raw.created_by_role ??
+      raw.creator_role ??
+      raw.assigned_by_role ??
+      asObj(raw.created_by)?.role ??
+      asObj(raw.creator)?.role ??
+      asObj(raw.assigned_by)?.role ??
+      ""
+  )
+    .trim()
+    .toLowerCase();
+
+  if (roleVal === "admin" || Boolean(raw.is_admin_task ?? raw.assigned_by_admin)) {
+    return "admin";
+  }
+
+  const creatorId =
+    raw.created_by_id ?? asObj(raw.created_by)?.id ?? asObj(raw.creator)?.id;
+  const engineerId = raw.engineer_id ?? asObj(raw.engineer)?.id;
+  if (
+    creatorId != null &&
+    engineerId != null &&
+    Number(creatorId) !== Number(engineerId)
+  ) {
+    return "admin";
+  }
+
+  return "engineer";
+}
+
 export function mapTaskFromApi(t: Record<string, unknown>) {
   const dateStr = String(t.task_date ?? t.dateStr ?? "");
   const d = new Date(`${dateStr}T00:00:00`);
@@ -400,10 +433,10 @@ export function mapTaskFromApi(t: Record<string, unknown>) {
 
   const startDec = toDec(startTime);
   const endDec = toDec(endTime);
-  const prioRaw = String(t.priority_label ?? t.priority ?? "Normal");
-  const priority = (["High", "Normal", "Low"].find(
+  const prioRaw = String(t.priority_label ?? t.priority ?? "Normal").trim();
+  const priority = (["Urgent", "High", "Normal", "Low"].find(
     (p) => p.toLowerCase() === prioRaw.toLowerCase()
-  ) ?? "Normal") as "High" | "Normal" | "Low";
+  ) ?? "Normal") as "Urgent" | "High" | "Normal" | "Low";
 
   return {
     id: String(t.id ?? ""),
@@ -418,6 +451,7 @@ export function mapTaskFromApi(t: Record<string, unknown>) {
     startHourDecimal: Math.max(8, startDec),
     endHourDecimal: Math.max(startDec + 0.5, endDec),
     priority,
+    createdByRole: resolveTaskCreatorRole(t),
     completed: String(t.status ?? "").toLowerCase() === "completed" || Boolean(t.completed),
     engineerId:
       t.engineer_id != null
@@ -451,7 +485,9 @@ export function mapCalendarItemFromApi(item: Record<string, unknown>) {
   const startDec = Math.max(8, toDec(startTime));
   const endDec = Math.min(18, Math.max(startDec + 0.75, toDec(endTime)));
 
-  const prioRaw = String(item.priority ?? "Normal").toLowerCase();
+  const prioRaw = String(item.priority ?? item.priority_label ?? "Normal")
+    .trim()
+    .toLowerCase();
   const priority: "Normal" | "High" | "Urgent" | "Teal" | "Low" =
     itemType === "conference"
       ? "Teal"
@@ -491,6 +527,7 @@ export function mapCalendarItemFromApi(item: Record<string, unknown>) {
     endHourDecimal: endDec,
     isEvent: itemType === "conference",
     priority,
+    createdByRole: resolveTaskCreatorRole(item),
     completed: String(item.status ?? "").toLowerCase() === "completed",
     dayDoctorNames,
     dayDoctorName,

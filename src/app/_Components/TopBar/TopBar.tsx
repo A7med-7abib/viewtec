@@ -145,7 +145,7 @@ export default function TopBar({
             type="button"
             className={styles.mobileMenuBtn}
             onClick={onToggleMobileMenu}
-            aria-label={mobileMenuOpen ? "Close menu" : "Open menu"}
+            aria-label={t(mobileMenuOpen ? "Close menu" : "Open menu", locale)}
             aria-expanded={mobileMenuOpen}
           >
             <FontAwesomeIcon icon={mobileMenuOpen ? faXmark : faBars} />
@@ -185,10 +185,10 @@ export default function TopBar({
             <span
               className={`${styles.syncDot} ${backendOffline ? styles.syncDotOffline : ""}`}
             />
-            <span>{backendOffline ? t("Backend Offline", locale) : "Live"}</span>
+            <span>{backendOffline ? t("Backend Offline", locale) : t("Live", locale)}</span>
           </span>
 
-          <div className={styles.langSwitch} role="group" aria-label="Language switch">
+          <div className={styles.langSwitch} role="group" aria-label={t("Language switch", locale)}>
             <span
               aria-hidden="true"
               className={`${styles.langSlider} ${locale === "ar" ? styles.langSliderAr : ""}`}
@@ -219,7 +219,7 @@ export default function TopBar({
             <button
               type="button"
               className={styles.iconBtn}
-              aria-label="Notifications"
+              aria-label={t("Notifications", locale)}
               onClick={() => setNotifOpen((prev) => !prev)}
             >
               <FontAwesomeIcon icon={faBell} />
@@ -277,7 +277,9 @@ export default function TopBar({
                       );
                     })
                   ) : (
-                    <div className={styles.notifEmpty}>All caught up — no new notifications.</div>
+                    <div className={styles.notifEmpty}>
+                      {t("All caught up — no new notifications.", locale)}
+                    </div>
                   )}
                 </div>
               </div>
@@ -316,7 +318,7 @@ export default function TopBar({
                 type="text"
                 autoFocus
                 className={styles.paletteInput}
-                placeholder="Jump to page (Funnel, Centers, Doctors, Sales...)"
+                placeholder={t("Jump to page (Funnel, Centers, Doctors, Sales...)", locale)}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 onKeyDown={(e) => {
@@ -343,7 +345,9 @@ export default function TopBar({
                 </button>
               ))}
               {filteredPages.length === 0 && (
-                <div className={styles.notifEmpty}>No matching pages found.</div>
+                <div className={styles.notifEmpty}>
+                  {t("No matching pages found.", locale)}
+                </div>
               )}
             </div>
           </div>

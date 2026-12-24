@@ -751,6 +751,22 @@ export const AR_DICTIONARY: Record<string, string> = {
   "Hide": "إخفاء",
   "Module Access": "صلاحيات الوصول",
   "Opportunity Note": "ملاحظة الفرصة",
+
+  // TopBar & Navbar
+  "Search...": "بحث...",
+  "Live": "متصل",
+  "Notifications": "الإشعارات",
+  "Mark all as read": "تحديد الكل كمقروء",
+  "Mark as read": "تحديد كمقروء",
+  "All caught up — no new notifications.": "لا توجد إشعارات جديدة.",
+  "Jump to page (Funnel, Centers, Doctors, Sales...)": "الانتقال إلى صفحة (المسار، المراكز، الأطباء، المبيعات...)",
+  "No matching pages found.": "لا توجد صفحات مطابقة.",
+  "Close menu": "إغلاق القائمة",
+  "Open menu": "فتح القائمة",
+  "Language switch": "تبديل اللغة",
+  "Sales Representative": "مندوب مبيعات",
+  "Engineering": "مهندس",
+  "Management": "الإدارة",
   "No specific notes recorded.": "لا توجد ملاحظات مسجلة.",
 };
 

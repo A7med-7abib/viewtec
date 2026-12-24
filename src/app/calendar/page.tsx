@@ -52,6 +52,7 @@ interface CalendarTask {
   endHourDecimal: number; // 12.5
   isEvent?: boolean;
   priority: "Normal" | "High" | "Urgent" | "Teal" | "Low";
+  createdByRole?: "admin" | "engineer";
   completed: boolean;
   dayDoctorNames?: string[];
   dayDoctorName?: string;
@@ -450,6 +451,7 @@ export default function CalendarPage() {
               startHourDecimal: Math.max(8, startDec),
               endHourDecimal: Math.max(startDec + 0.5, endDec),
               priority: formPriority,
+              createdByRole: isAdmin ? "admin" : "engineer",
               completed: false,
             };
         setTasks([...tasks, newTask]);
@@ -615,17 +617,31 @@ function packDayTasks(
     };
   };
 
-  const getPriorityThemeClass = (p: CalendarTask["priority"]) => {
-    switch (p) {
-      case "High":
-        return styles.themeHigh;
+  const getTaskThemeClass = (task: CalendarTask) => {
+    const itemType = task.itemType ?? (task.isEvent ? "conference" : "task");
+    if (itemType === "conference" || task.isEvent) {
+      return `bg-success-subtle text-success-emphasis ${styles.themeEvent}`;
+    }
+    if (itemType === "demo") {
+      return `bg-warning-subtle text-warning-emphasis ${styles.themeDemo}`;
+    }
+    if (task.createdByRole === "admin") {
+      return `bg-danger-subtle text-danger-emphasis ${styles.themeAdmin}`;
+    }
+    return `bg-primary-subtle text-primary-emphasis ${styles.themeEngineer}`;
+  };
+
+  const getPriorityLineClass = (priority: CalendarTask["priority"]) => {
+    switch (priority) {
       case "Urgent":
-        return styles.themeUrgent;
-      case "Teal":
-        return styles.themeTeal;
+        return styles.prioUrgent;
+      case "High":
+        return styles.prioHigh;
+      case "Low":
+        return styles.prioLow;
       case "Normal":
       default:
-        return styles.themeNormal;
+        return styles.prioNormal;
     }
   };
 
@@ -796,9 +812,7 @@ function packDayTasks(
                       return (
                         <div
                           key={task.id}
-                          className={`${styles.taskCard} ${getPriorityThemeClass(
-                            task.priority
-                          )}`}
+                          className={`${styles.taskCard} ${getTaskThemeClass(task)} ${getPriorityLineClass(task.priority)}`}
                           style={getTaskStyle(
                             clampedStart,
                             clampedEnd,
